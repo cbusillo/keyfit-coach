@@ -49,3 +49,21 @@ def test_unpairing_from_the_mac_ends_the_device_access(pairing):
 def test_an_empty_or_missing_token_is_never_paired(pairing):
     assert not pairing.is_paired(None)
     assert not pairing.is_paired("")
+
+
+def test_a_request_nobody_answers_is_forgotten(pairing, monkeypatch):
+    asked = pairing.ask("iPad")
+    assert asked is not None
+    secret = asked[0]
+    later = pairing_module.time.monotonic() + pairing_module.REQUEST_LIFETIME_SECONDS + 1
+    monkeypatch.setattr(pairing_module.time, "monotonic", lambda: later)
+
+    assert pairing.waiting_requests() == []
+    assert pairing.answer(secret).state == "unknown"
+
+
+def test_a_crowd_of_strangers_cannot_fill_the_macs_screen(pairing):
+    for _ in range(pairing_module.MAX_WAITING_REQUESTS):
+        pairing.ask("stranger")
+
+    assert pairing.ask("one more") is None

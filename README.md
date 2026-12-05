@@ -94,11 +94,13 @@ uv run keyfit-coach --reload --ipad-url https://keyfit.example.com --ipad-listen
 - `--ipad-url` is that HTTPS address. `--ipad-listen` is where the proxy reaches the Mac, and it is
   open whenever the coach runs with these options. `--ipad-allow` (repeatable, optional) accepts
   connections only from those addresses, such as the proxy's.
-- Every device is paired once. A device that is not paired sees only the pairing page; it types the
-  six-digit code shown on the coach page on this Mac (`http://localhost:8765/`, Camera tab, Paired
-  devices) and printed when the coach starts. Codes last ten minutes, a few wrong guesses lock
-  pairing for a minute, and each device then stays paired (a cookie) until it is unpaired there.
-  `http://localhost:8765` is always trusted and needs no pairing.
+- Every device is paired once. A device that is not paired sees only the pairing page, which asks
+  the Mac and shows a name such as "iPad 47". The coach page on the Mac (`http://localhost:8765/`,
+  or any paired device) shows "iPad 47 wants to use the coach" with Allow and Deny. Requests last
+  ten minutes. As a fallback the pairing page takes the six-digit code shown on the coach page
+  (Camera tab, Paired devices) and printed when the coach starts; a code works once and lasts ten
+  minutes, and a few wrong guesses lock it for a minute. A device stays paired (a cookie) until it
+  is unpaired there. `http://localhost:8765` is always trusted and needs no pairing.
 - The proxy needs no WebSocket support: everything is ordinary requests. Keep it limited to the home
   network. Pages load MediaPipe from its public hosts, so they need internet access.
 - The iPad tracks the hand itself and sends only timestamped angles, its camera list and a small

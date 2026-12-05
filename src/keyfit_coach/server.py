@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
 from .live import LiveState
-from .pairing import Pairing
+from .pairing import PairAnswer, Pairing
 from .relay import RemoteRelay, server_time_ms
 from .reload import RELOAD_ENV
 from .reload import run as run_with_reload
@@ -37,10 +37,12 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SERVED_DIRECTORIES = ("web", "layout", "firmware")
 DEFAULT_PORT = 8765
 MAX_BODY_BYTES = 64 * 1024
+PAGE_LOAD_CONNECTIONS = 128
 TOKEN_COOKIE = "keyfit_token"
 TOKEN_COOKIE_SECONDS = 400 * 24 * 3600
 SHORT_PATHS = {"/": "/web/", "/ipad": "/web/remote.html", "/pair": "/web/pair.html"}
 PAIRING_PAGE_FILES = {"/web/pair.html", "/web/app.css", "/web/js/pair.js"}
+PAIRING_REQUESTS = {"/api/pair", "/api/pair/ask", "/api/pair/answer"}
 REMOTE_UPLOAD = "/api/remote/frames"
 
 RELAY = RemoteRelay()
@@ -86,7 +88,7 @@ class CoachHandler(SimpleHTTPRequestHandler):
         return cookie[TOKEN_COOKIE].value if TOKEN_COOKIE in cookie else None
 
     def is_pairing_route(self) -> bool:
-        return self.route in PAIRING_PAGE_FILES or self.route == "/pair" or self.route == "/api/pair"
+        return self.route in PAIRING_PAGE_FILES or self.route == "/pair" or self.route in PAIRING_REQUESTS
 
     def turn_away(self) -> None:
         if self.route.startswith("/api/"):
@@ -161,6 +163,7 @@ class CoachHandler(SimpleHTTPRequestHandler):
             "/api/pairing": lambda: {
                 "code": pairing().current_code(),
                 "devices": pairing().describe(),
+                "requests": pairing().waiting_requests(),
                 "lanUrl": Settings.lan_url,
             },
             "/api/remote/frames": lambda: {
@@ -172,8 +175,8 @@ class CoachHandler(SimpleHTTPRequestHandler):
 
     # noinspection PyPep8Naming
     def do_POST(self) -> None:
-        if self.route == "/api/pair":
-            self.pair_device()
+        if self.route in PAIRING_REQUESTS:
+            self.answer_pairing()
             return
         if not self.is_trusted():
             self.turn_away()
@@ -208,6 +211,10 @@ class CoachHandler(SimpleHTTPRequestHandler):
             return {"saved": True}
         if self.route == "/api/unpair":
             return {"unpaired": pairing().unpair(state.get("deviceId"))}
+        if self.route == "/api/pair/approve":
+            return {"approved": pairing().approve(state.get("requestId"))}
+        if self.route == "/api/pair/deny":
+            return {"denied": pairing().deny(state.get("requestId"))}
         return None
 
     def save_record(self, body: object) -> None:
@@ -223,15 +230,38 @@ class CoachHandler(SimpleHTTPRequestHandler):
             return
         self.send_json({"saved": True})
 
-    def pair_device(self) -> None:
+    def answer_pairing(self) -> None:
         body = self.read_json_body()
         state = body if isinstance(body, dict) else {}
+        if self.route == "/api/pair/ask":
+            self.ask_to_pair(state)
+        elif self.route == "/api/pair/answer":
+            self.send_pair_answer(pairing().answer(state.get("secret")))
+        else:
+            self.pair_with_code(state)
+
+    def ask_to_pair(self, state: dict) -> None:
+        asked = pairing().ask(state.get("name"))
+        if asked is None:
+            self.send_json({"asked": False}, HTTPStatus.TOO_MANY_REQUESTS)
+            return
+        secret, request = asked
+        print(f"{request.name} {request.tag} asked to pair; allow it on the coach page.", flush=True)
+        self.send_json({"asked": True, "secret": secret, "name": request.name, "tag": request.tag})
+
+    def send_pair_answer(self, answer: PairAnswer) -> None:
+        self.send_json({"state": answer.state}, cookie=token_cookie(answer.token) if answer.token else None)
+
+    def pair_with_code(self, state: dict) -> None:
         token = pairing().pair(state.get("code"), state.get("name"))
         if token is None:
             self.send_json({"paired": False}, HTTPStatus.FORBIDDEN)
             return
-        cookie = f"{TOKEN_COOKIE}={token}; Max-Age={TOKEN_COOKIE_SECONDS}; Path=/; Secure; HttpOnly; SameSite=Strict"
-        self.send_json({"paired": True}, cookie=cookie)
+        self.send_json({"paired": True}, cookie=token_cookie(token))
+
+
+def token_cookie(token: str) -> str:
+    return f"{TOKEN_COOKIE}={token}; Max-Age={TOKEN_COOKIE_SECONDS}; Path=/; Secure; HttpOnly; SameSite=Strict"
 
 
 class LocalHandler(CoachHandler):
@@ -242,7 +272,11 @@ class LanHandler(CoachHandler):
     trusted_without_pairing = False
 
 
-class LanServer(ThreadingHTTPServer):
+class CoachServer(ThreadingHTTPServer):
+    request_queue_size = PAGE_LOAD_CONNECTIONS
+
+
+class LanServer(CoachServer):
     def __init__(self, access: LanAccess) -> None:
         super().__init__((access.listen_host, access.listen_port), LanHandler)
         self.allowed_clients = access.allowed_clients
@@ -258,7 +292,7 @@ def start_lan_server(access: LanAccess) -> LanServer:
 
 
 def serve(port: int, open_browser: bool, access: LanAccess | None) -> None:
-    server = ThreadingHTTPServer(("127.0.0.1", port), LocalHandler)
+    server = CoachServer(("127.0.0.1", port), LocalHandler)
     url = f"http://localhost:{port}/"
     print(f"KeyFit coach at {url} (data in {pairing().path.parent}); Ctrl-C stops it.", flush=True)
     if access is not None:

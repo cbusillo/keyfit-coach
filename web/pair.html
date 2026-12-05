@@ -12,23 +12,26 @@
         <main>
             <section id="panel">
                 <p class="prompt">Pair this device</p>
-                <p class="hint">
-                    Type the six-digit code from the Mac: it is on the coach page on the Mac
-                    (http://localhost:8765, Camera tab, Paired devices) and in the window running
-                    the coach. This device then stays paired until you unpair it on the Mac.
-                </p>
-                <form id="pair-form" class="controls">
-                    <input
-                        id="pair-code"
-                        inputmode="numeric"
-                        autocomplete="one-time-code"
-                        maxlength="6"
-                        placeholder="Code"
-                        required
-                    />
-                    <input id="pair-name" placeholder="Name, e.g. iPad" />
-                    <button type="submit">Pair</button>
-                </form>
+                <p id="pair-waiting" class="hint">Asking the Mac…</p>
+                <p class="controls"><button id="pair-again" hidden>Ask again</button></p>
+                <details>
+                    <summary>Use a code instead</summary>
+                    <p class="hint">
+                        The six-digit code is on the coach page on the Mac (Camera tab, Paired
+                        devices) and in the window running the coach.
+                    </p>
+                    <form id="pair-form" class="controls">
+                        <input
+                            id="pair-code"
+                            inputmode="numeric"
+                            autocomplete="one-time-code"
+                            maxlength="6"
+                            placeholder="Code"
+                            required
+                        />
+                        <button type="submit">Pair</button>
+                    </form>
+                </details>
                 <p id="pair-status" class="hint"></p>
             </section>
         </main>

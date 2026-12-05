@@ -14,6 +14,9 @@ MAX_FAILED_ATTEMPTS = 5
 LOCKOUT_SECONDS = 60
 TOKEN_BYTES = 32
 MAX_NAME_LENGTH = 60
+REQUEST_LIFETIME_SECONDS = 600
+MAX_WAITING_REQUESTS = 5
+TAG_DIGITS = 2
 
 
 @dataclass(frozen=True)
@@ -21,6 +24,26 @@ class PairedDevice:
     device_id: str
     name: str
     paired_at: float
+
+
+@dataclass
+class PairRequest:
+    request_id: str
+    name: str
+    tag: str
+    asked_at: float
+    token: str | None = None
+    denied: bool = False
+
+
+@dataclass(frozen=True)
+class PairAnswer:
+    state: str
+    token: str | None = None
+
+
+def device_name(name: object) -> str:
+    return name.strip()[:MAX_NAME_LENGTH] if isinstance(name, str) and name.strip() else "Device"
 
 
 def token_hash(token: str) -> str:
@@ -35,6 +58,7 @@ class Pairing:
         self.code_expires = 0.0
         self.failed_attempts = 0
         self.locked_until = 0.0
+        self.requests: dict[str, PairRequest] = {}
 
     def read_devices(self) -> dict[str, dict]:
         return json.loads(self.path.read_text()) if self.path.exists() else {}
@@ -61,12 +85,77 @@ class Pairing:
                 return None
             self.code = None
             self.failed_attempts = 0
-            token = secrets.token_urlsafe(TOKEN_BYTES)
-            devices = self.read_devices()
-            label = name.strip()[:MAX_NAME_LENGTH] if isinstance(name, str) and name.strip() else "Device"
-            devices[token_hash(token)] = {"name": label, "paired_at": time.time()}
-            self.write_devices(devices)
-            return token
+            return self.add_device(device_name(name))
+
+    def add_device(self, name: str) -> str:
+        token = secrets.token_urlsafe(TOKEN_BYTES)
+        devices = self.read_devices()
+        devices[token_hash(token)] = {"name": name, "paired_at": time.time()}
+        self.write_devices(devices)
+        return token
+
+    def ask(self, name: object) -> tuple[str, PairRequest] | None:
+        with self.lock:
+            self.forget_old_requests()
+            if len(self.requests) >= MAX_WAITING_REQUESTS:
+                return None
+            secret = secrets.token_urlsafe(TOKEN_BYTES)
+            request = PairRequest(
+                request_id=secrets.token_hex(6),
+                name=device_name(name),
+                tag=f"{secrets.randbelow(10**TAG_DIGITS):0{TAG_DIGITS}d}",
+                asked_at=time.monotonic(),
+            )
+            self.requests[secret] = request
+            return secret, request
+
+    def answer(self, secret: object) -> PairAnswer:
+        if not isinstance(secret, str):
+            return PairAnswer("unknown")
+        with self.lock:
+            self.forget_old_requests()
+            request = self.requests.get(secret)
+            if request is None:
+                return PairAnswer("unknown")
+            if request.denied or request.token is not None:
+                del self.requests[secret]
+                return PairAnswer("denied") if request.denied else PairAnswer("approved", request.token)
+            return PairAnswer("waiting")
+
+    def waiting_requests(self) -> list[dict]:
+        with self.lock:
+            self.forget_old_requests()
+            return [
+                {"requestId": request.request_id, "name": request.name, "tag": request.tag}
+                for request in self.requests.values()
+                if request.token is None and not request.denied
+            ]
+
+    def approve(self, request_id: object) -> bool:
+        with self.lock:
+            request = self.find_request(request_id)
+            if request is None:
+                return False
+            request.token = self.add_device(f"{request.name} {request.tag}")
+            return True
+
+    def deny(self, request_id: object) -> bool:
+        with self.lock:
+            request = self.find_request(request_id)
+            if request is None:
+                return False
+            request.denied = True
+            return True
+
+    def find_request(self, request_id: object) -> PairRequest | None:
+        for request in self.requests.values():
+            if request.request_id == request_id and request.token is None and not request.denied:
+                return request
+        return None
+
+    def forget_old_requests(self) -> None:
+        oldest_allowed = time.monotonic() - REQUEST_LIFETIME_SECONDS
+        self.requests = {secret: request for secret, request in self.requests.items() if request.asked_at >= oldest_allowed}
 
     def matches_current_code(self, code: object) -> bool:
         if not isinstance(code, str) or self.code is None or time.monotonic() > self.code_expires:
