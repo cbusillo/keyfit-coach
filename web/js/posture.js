@@ -144,6 +144,7 @@ export function nearestArm(handLandmarks, poseLandmarks) {
 /**
  * @param {TrackingResult} result
  * @param {?TrackingResult} pose
+ * @param {"front" | "side"} view
  * @param {(index: number, arm: Arm, poseImage: ?any[], poseWorld: ?any[]) => object} measure
  */
 function eachHand(result, pose, view, measure) {
