@@ -14,6 +14,7 @@ function isConsole(device) {
     );
 }
 
+/** @returns {any} */
 function webHid() {
     return navigator["hid"];
 }

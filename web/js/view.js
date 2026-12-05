@@ -44,9 +44,11 @@ export class KeyboardView {
         }
         for (const key of this.layout.keys) {
             const group = element("g", { class: `key ${key.kind}` }, this.svg);
+            /** @type {number[][]} */
+            const outline = key.points;
             element(
                 "polygon",
-                { points: key.points.map((point) => svgPoint(point)).join(" ") },
+                { points: outline.map((point) => svgPoint(point)).join(" ") },
                 group,
             );
             const label = element("text", { x: key.center[0], y: -key.center[1] }, group);
