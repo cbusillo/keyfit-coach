@@ -159,3 +159,42 @@ test("two tracked hands give separate left and right postures", () => {
     assert.deepEqual(Object.keys(posture).sort(), ["left", "right"]);
     assert.equal(posture.right.wrist, null);
 });
+
+function facingPose({
+    rightShoulderX,
+    rightWristX,
+    leftShoulderX,
+    leftWristX,
+    rightIndex,
+    leftIndex,
+}) {
+    const pose = [];
+    const visible = (x, y) => ({ ...point(x, y), visibility: 0.9 });
+    pose[rightIndex.shoulder] = visible(rightShoulderX, 0.3);
+    pose[rightIndex.wrist] = visible(rightWristX, 0.7);
+    pose[leftIndex.shoulder] = visible(leftShoulderX, 0.3);
+    pose[leftIndex.wrist] = visible(leftWristX, 0.7);
+    return pose;
+}
+
+test("the iPad's second real-hand case: the right hand at x 0.6, its arm coming in from the left, is the right hand", () => {
+    const frame = { rightShoulderX: 0.3, rightWristX: 0.6, leftShoulderX: 0.75, leftWristX: 0.97 };
+    const anatomical = facingPose({
+        ...frame,
+        rightIndex: POSE_ARMS.right,
+        leftIndex: POSE_ARMS.left,
+    });
+    const mirroredLabels = facingPose({
+        ...frame,
+        rightIndex: POSE_ARMS.left,
+        leftIndex: POSE_ARMS.right,
+    });
+    const hand = handAt(0.6);
+    hand[HAND.wrist] = point(0.6, 0.7);
+    assert.deepEqual(handSides([hand], "front", anatomical), ["right"]);
+    assert.deepEqual(handSides([hand], "front", mirroredLabels), ["right"]);
+});
+
+test("without a visible arm, the iPad falls back to the hand's place in the picture", () => {
+    assert.deepEqual(handSides([handAt(0.3)], "front", []), ["right"]);
+});

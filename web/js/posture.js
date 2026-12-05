@@ -13,6 +13,7 @@ export const POSE_ARMS = {
     right: { shoulder: 12, elbow: 14, wrist: 16 },
 };
 const MIN_VISIBILITY = 0.5;
+const MIN_ARM_VISIBILITY = 0.3;
 
 /** @typedef {{ landmarks: any[][], worldLandmarks: any[][], handedness?: any[][] }} TrackingResult */
 /** @typedef {{ shoulder: number, elbow: number, wrist: number }} Arm */
@@ -114,7 +115,7 @@ function apparentSize(landmarks) {
     return Math.hypot(knuckle.x - wrist.x, knuckle.y - wrist.y);
 }
 
-export function handSides(hands, view) {
+function sidesByPosition(hands, view) {
     if (view === "front") {
         if (hands.length === 1) {
             return [hands[0][HAND.wrist].x < 0.5 ? "right" : "left"];
@@ -129,8 +130,38 @@ export function handSides(hands, view) {
     return hands.map((_, index) => (index === nearer ? "right" : "left"));
 }
 
+const isVisible = (landmark) =>
+    Boolean(landmark) && (landmark.visibility ?? 1) >= MIN_ARM_VISIBILITY;
+
+function armsWithVisibleWrist(pose) {
+    return Object.values(POSE_ARMS).filter((arm) => isVisible(pose?.[arm.wrist]));
+}
+
+function sideOfArmFacingCamera(arm, pose) {
+    const other = arm === POSE_ARMS.left ? POSE_ARMS.right : POSE_ARMS.left;
+    return pose[arm.shoulder].x < pose[other.shoulder].x ? "right" : "left";
+}
+
+function sidesByBody(hands, pose) {
+    const bothShoulders =
+        isVisible(pose?.[POSE_ARMS.left.shoulder]) && isVisible(pose?.[POSE_ARMS.right.shoulder]);
+    if (!bothShoulders || !armsWithVisibleWrist(pose).length) {
+        return null;
+    }
+    const sides = hands.map((hand) => sideOfArmFacingCamera(nearestArm(hand, pose), pose));
+    if (sides.length === 2 && sides[0] === sides[1]) {
+        return null;
+    }
+    return sides;
+}
+
+export function handSides(hands, view, pose = null) {
+    return (view === "front" && sidesByBody(hands, pose)) || sidesByPosition(hands, view);
+}
+
 export function nearestArm(handLandmarks, poseLandmarks) {
-    if (!poseLandmarks) {
+    const arms = poseLandmarks ? armsWithVisibleWrist(poseLandmarks) : [];
+    if (!arms.length) {
         return POSE_ARMS.right;
     }
     const distance = (arm) =>
@@ -138,7 +169,7 @@ export function nearestArm(handLandmarks, poseLandmarks) {
             poseLandmarks[arm.wrist].x - handLandmarks[HAND.wrist].x,
             poseLandmarks[arm.wrist].y - handLandmarks[HAND.wrist].y,
         );
-    return distance(POSE_ARMS.left) < distance(POSE_ARMS.right) ? POSE_ARMS.left : POSE_ARMS.right;
+    return arms.reduce((best, arm) => (distance(arm) < distance(best) ? arm : best));
 }
 
 /**
@@ -151,7 +182,7 @@ function eachHand(result, pose, view, measure) {
     const poseImage = pose?.landmarks.length ? pose.landmarks[0] : null;
     const poseWorld = pose?.worldLandmarks.length ? pose.worldLandmarks[0] : null;
     const hands = result.landmarks.slice(0, 2);
-    const sides = handSides(hands, view);
+    const sides = handSides(hands, view, poseImage);
     const measured = Object.fromEntries(
         hands.map((landmarks, index) => [
             sides[index],
