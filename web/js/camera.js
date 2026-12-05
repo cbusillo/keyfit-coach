@@ -80,6 +80,7 @@ export class CameraTracker {
         return this.stream !== null;
     }
 
+    /** @param {{ deviceId?: ?string, facingMode?: ?string }} [request] */
     async start({ deviceId = null, facingMode = null } = {}) {
         this.trackers ??= await loadTrackers();
         this.stopStream();
