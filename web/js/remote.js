@@ -9,10 +9,12 @@ const DEVICE_STATE_EVERY_MS = 1000;
 const PREVIEW_EVERY_MS = 500;
 const RESYNC_EVERY_MS = 10000;
 const STATUS_EVERY_MS = 250;
-const VIEW = "front";
 const CAMERA_CHOICE_KEY = "keyfit-coach-ipad-camera";
 const RUNNING_KEY = "keyfit-coach-ipad-running";
 const WATCHING_KEY = "keyfit-coach-ipad-watching";
+const VIEW_KEY = "keyfit-coach-device-view";
+const DEVICE_ID_KEY = "keyfit-coach-device-id";
+const VIEW_NAMES = { top: "looking down from above", front: "in front of the hands" };
 const PREVIEW_WIDTH = 320;
 const PREVIEW_QUALITY = 0.6;
 
@@ -21,6 +23,23 @@ const byId = (id) => document.getElementById(id);
 function cameraChoice() {
     return /** @type {HTMLSelectElement} */ (document.getElementById("camera-choice"));
 }
+function deviceName() {
+    if (/iPhone/.test(navigator.userAgent)) {
+        return "iPhone";
+    }
+    return /iPad|Macintosh.*Mobile/.test(navigator.userAgent) ? "iPad" : "Camera";
+}
+
+function deviceId() {
+    const saved = localStorage.getItem(DEVICE_ID_KEY);
+    if (saved) {
+        return saved;
+    }
+    const created = crypto.randomUUID();
+    localStorage.setItem(DEVICE_ID_KEY, created);
+    return created;
+}
+
 const degrees = (value) => (value === null || value === undefined ? "–" : `${Math.round(value)}°`);
 
 class RemoteCamera {
@@ -35,17 +54,20 @@ class RemoteCamera {
         this.needsTap = false;
         this.changing = false;
         this.watching = localStorage.getItem(WATCHING_KEY) ?? "right";
+        this.view = localStorage.getItem(VIEW_KEY) ?? (deviceName() === "iPhone" ? "top" : "front");
+        this.deviceId = deviceId();
+        this.name = deviceName();
+        this.showView();
         this.tracker = new CameraTracker({
             video: byId("camera-video"),
             canvas: byId("camera-overlay"),
             measure: (hands, pose, aspect) =>
-                measureView(hands, pose, aspect, { view: "front", watching: this.watching }),
+                measureView(hands, pose, aspect, { view: this.view, watching: this.watching }),
             onPosture: (captureMs, posture, status) => this.onPosture(captureMs, posture, status),
         });
         this.choice = new CameraChoice({
             select: cameraChoice(),
             storageKey: CAMERA_CHOICE_KEY,
-            role: "front",
             onSwitch: (deviceId) => this.switchCamera(deviceId, true),
         });
         byId("camera-start").addEventListener("click", () => this.startFromHere());
@@ -165,7 +187,12 @@ class RemoteCamera {
             return;
         }
         const now = performance.now();
-        const body = { view: VIEW, frames: this.queue.splice(0) };
+        const body = {
+            deviceId: this.deviceId,
+            name: this.name,
+            view: this.view,
+            frames: this.queue.splice(0),
+        };
         if (now - this.lastPreviewMs >= PREVIEW_EVERY_MS && this.tracker.running) {
             body.preview = this.previewImage();
             this.lastPreviewMs = now;
@@ -218,7 +245,13 @@ class RemoteCamera {
         if (this.changing) {
             return;
         }
-        const { wanted } = reply;
+        const wanted = reply.wanted ?? {};
+        if (wanted.view && wanted.view !== this.view) {
+            this.view = wanted.view;
+            this.queue = [];
+            localStorage.setItem(VIEW_KEY, wanted.view);
+            this.showView();
+        }
         if (wanted.watching && wanted.watching !== this.watching) {
             this.watching = wanted.watching;
             localStorage.setItem(WATCHING_KEY, wanted.watching);
@@ -269,6 +302,13 @@ class RemoteCamera {
             canvas.height,
         );
         return canvas.toDataURL("image/jpeg", PREVIEW_QUALITY);
+    }
+
+    showView() {
+        document.title = `KeyFit coach camera: ${this.name}`;
+        byId("device-title").textContent = `KeyFit coach camera: ${this.name}`;
+        byId("device-view").textContent =
+            `The Mac uses this camera as the view ${VIEW_NAMES[this.view]}.`;
     }
 
     showStatus(text, kind) {

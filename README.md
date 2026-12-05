@@ -41,19 +41,20 @@ keyboard's own console. Nothing types into the page.
 - **Hold keys**: a key that types one thing when tapped and switches layer when held (such as hold
   Space for Nav) is counted while the coach is connected: uses, holds, and likely misfires (a hold
   followed by Backspace within a second). Only those totals are kept.
-- **Cameras**: two views of the hand under test, tracked with MediaPipe hand and pose tracking in
-  the browser. Each turns on only when started, and no video is saved or sent; the pages load the
-  MediaPipe library and models from their public hosts the first time.
-  - **iPhone, from above** (on its mount over the right half, as the Mac's camera through Continuity
-    Camera): the thumb's spread and bends and the wrist's sideways bend, with the thumb, the ball
-    and the thumb keys in one picture.
-  - **iPad, from the front** (on its stand beyond the keyboard, raised a little and tilted down 20 to
-    30 degrees at the half under test): the thumb tip's height compared with resting on the ball,
-    and the thumb's bends. It tracks the hand itself and sends only timestamped angles to the Mac;
-    see [reaching the coach](#reaching-the-coach-from-chrome-and-the-ipad).
+- **Cameras**: two views of the hand under test, each from a phone or tablet running the coach's
+  camera page (`/camera`). Each device tracks the hand itself with MediaPipe hand and pose tracking
+  in Safari and sends only timestamped angles to the Mac; see
+  [reaching the coach](#reaching-the-coach-from-chrome-and-the-ipad). Each turns on only when
+  started, and no video is saved; the pages load the MediaPipe library and models from their public
+  hosts the first time.
+  - **From above** (usually the iPhone, on its mount over the right half): the thumb's spread and
+    bends and the wrist's sideways bend, with the thumb, the ball and the thumb keys in one picture.
+  - **From the front** (usually the iPad, on its stand beyond the keyboard, raised a little and
+    tilted down 20 to 30 degrees at the half under test): the thumb tip's height compared with
+    resting on the ball, and the thumb's bends.
 
-  On the Mac each camera is set to watch the right or left hand (the iPad can also watch both, using
-  the shoulders to tell them apart). With every key press on the watched hand's side and every
+  On the Mac each device is set to a view and to watch the right or left hand (or both, using the
+  shoulders to tell them apart). With every key press on the watched hand's side and every
   right-ball roll, the angles from both cameras are saved; Results shows the medians per thumb key
   and for the ball, each angle from the camera that sees it best. Without a calibration board each
   angle is within about 5 to 10 degrees, and the wrist's upward bend is rough from either view.
@@ -85,7 +86,8 @@ The console line formats are listed in the keymap above `housekeeping_task_user`
 
 Started with the network options, the coach is also served at one HTTPS address on the home
 network, through a proxy that forwards to plain HTTP on this Mac. The same address opens the full
-coach in Chrome on the Mac (`/`) and the iPad camera page (`/ipad`):
+coach in Chrome on the Mac (`/`) and the camera page for the iPhone and iPad (`/camera`; `/ipad`
+still works):
 
 ```bash
 uv run keyfit-coach --reload --ipad-url https://keyfit.example.com --ipad-listen 192.168.1.50:8766 --ipad-allow 192.168.1.2
@@ -103,13 +105,17 @@ uv run keyfit-coach --reload --ipad-url https://keyfit.example.com --ipad-listen
   is unpaired there. `http://localhost:8765` is always trusted and needs no pairing.
 - The proxy needs no WebSocket support: everything is ordinary requests. Keep it limited to the home
   network. Pages load MediaPipe from its public hosts, so they need internet access.
-- The iPad tracks the hand itself and sends only timestamped angles, its camera list and a small
-  preview for aiming (320 pixels wide, twice a second, kept only in memory on the Mac). The Mac
-  starts, stops and switches the iPad camera and sets which hand it watches; the iPad page reloads
-  itself after an update (never during a lesson or thumb test) and reconnects after restarts.
-- Set the iPad up once: open `/ipad`, pair it, add it to the Home Screen and open it from there, set
-  Camera to Allow for the site (aA, Website Settings), set Auto-Lock to Never and keep it on power.
-  If Safari still wants a tap after some event, the iPad shows one big button and the Mac says so.
+- Each camera device tracks the hand itself and sends only timestamped angles, its camera list and
+  a small preview for aiming (320 pixels wide, twice a second, kept only in memory on the Mac). The
+  Mac starts, stops and switches each device's camera and sets its view and the hand it watches; the
+  camera page reloads itself after an update (never during a lesson or thumb test) and reconnects
+  after restarts.
+- Set each device up once: open `/camera`, allow it on the Mac, add it to the Home Screen and open it
+  from there, set Camera to Allow for the site (aA, Website Settings), set Auto-Lock to Never and
+  keep it on power. If Safari still wants a tap after some event, the device shows one big button
+  and the Mac says so.
+- The cameras do not use Continuity Camera: Chrome often does not see the iPhone until another app
+  has opened it, and it drops out.
 
 ## Changing keys without flashing (VIA)
 

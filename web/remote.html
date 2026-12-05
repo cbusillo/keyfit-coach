@@ -3,13 +3,13 @@
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>KeyFit coach: iPad camera</title>
+        <title>KeyFit coach: camera</title>
         <link rel="stylesheet" href="app.css" />
         <script type="module" src="js/remote.js"></script>
     </head>
     <body>
         <header>
-            <h1>KeyFit coach: iPad camera</h1>
+            <h1 id="device-title">KeyFit coach: camera</h1>
             <div class="status"><span id="remote-link">Not connected</span></div>
         </header>
         <main>
@@ -20,10 +20,11 @@
                         <canvas id="camera-overlay"></canvas>
                     </div>
                     <div class="camera-side">
+                        <p id="device-view" class="hint"></p>
                         <p class="hint">
-                            This iPad tracks the hand itself and sends only the angles to the Mac.
-                            You can switch cameras while it runs; the choice is remembered. No video
-                            leaves the iPad. The camera turns on only when you press Start.
+                            This device tracks the hand itself and sends only the angles and a small
+                            picture for aiming to the Mac. No video is saved. The camera turns on
+                            only when you or the Mac press Start.
                         </p>
                         <div class="controls">
                             <select id="camera-choice"></select>
@@ -40,31 +41,39 @@
                         <p id="camera-status" class="hint"></p>
                         <p id="camera-readout" class="readout"></p>
                         <details open>
-                            <summary>Placing the iPad</summary>
+                            <summary>Setting this device up</summary>
                             <ol class="guide">
                                 <li>
                                     Set this page up once and leave it: the Mac starts, stops and
-                                    switches this camera, sets which hand it watches, and the page
-                                    updates and reconnects by itself.
+                                    switches this camera, sets which view it is and which hand it
+                                    watches, and the page updates and reconnects by itself.
                                 </li>
                                 <li>
                                     So it never needs a hand: in Safari tap Share, then Add to Home
                                     Screen, and open the coach from that icon; tap aA, then Website
                                     Settings, and set Camera to Allow; in Settings, set Display
-                                    &amp; Brightness, Auto-Lock to Never; keep the iPad on power.
-                                    Optional: Guided Access (Settings, Accessibility) keeps the iPad
-                                    on this page.
+                                    &amp; Brightness, Auto-Lock to Never; keep it on power.
+                                    Optional: Guided Access (Settings, Accessibility) keeps it on
+                                    this page.
                                 </li>
                                 <li>
-                                    Put the iPad on its stand beyond the keyboard, aimed at the half
-                                    under test, back camera facing your hands. Raise it a little and
-                                    tilt it down 20 to 30 degrees, so it looks over the knuckles at
-                                    the thumb and the thumb keys.
+                                    Looking down (usually the iPhone): on its mount above the right
+                                    half, straight down, about 35 to 45 cm above the trackball, so
+                                    the picture shows the whole hand, the ball and all the thumb
+                                    keys.
                                 </li>
                                 <li>
-                                    It uses the plain Back Camera; the ultra-wide skews the angles.
-                                    Keep the hand well inside the picture; aim it with the picture
-                                    on the Mac.
+                                    In front (usually the iPad): on its stand beyond the keyboard,
+                                    aimed at the half under test, raised a little and tilted down 20
+                                    to 30 degrees, so it looks over the knuckles at the thumb.
+                                </li>
+                                <li>
+                                    Use the plain back camera; the ultra-wide skews the angles. Aim
+                                    with the picture on the Mac.
+                                </li>
+                                <li>
+                                    The iPhone is also the face camera in OBS (LensLink). It can't
+                                    be both at once: close LensLink before starting it here.
                                 </li>
                                 <li>
                                     If Safari ever wants a tap to restart the camera, the Mac says

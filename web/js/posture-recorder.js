@@ -1,6 +1,5 @@
 const FRAME_HISTORY_MS = 2000;
 const MAX_FRAME_GAP_MS = 80;
-const LOCAL_FRAME_WAIT_MS = 500;
 const BALL_SAMPLE_EVERY_MS = 500;
 const FIRST_RIGHT_HALF_ROW = 7;
 const DECIMALS = 10000;
@@ -21,7 +20,7 @@ function rounded(value) {
 }
 
 export class PostureRecorder {
-    constructor({ clock, layout, save, view = "side", frameWaitMs = LOCAL_FRAME_WAIT_MS }) {
+    constructor({ clock, layout, save, view, frameWaitMs }) {
         Object.assign(this, { clock, layout, save, view, frameWaitMs });
         this.frames = [];
         this.waiting = [];

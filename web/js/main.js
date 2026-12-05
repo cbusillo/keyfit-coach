@@ -337,9 +337,6 @@ class App {
             panel.hidden = panel.dataset.panel !== name;
         }
         this.view.setRanking(new Map());
-        if (name === "camera") {
-            void this.cameraPanel.fillCameraChoices();
-        }
         if (name === "results") {
             void this.showResults();
         }

@@ -120,20 +120,23 @@ def test_a_paired_device_gets_the_whole_coach_until_it_is_unpaired(coach_url, la
     cookie = pair(coach_url, lan_url)
 
     assert request(f"{lan_url}/api/report", cookie=cookie)[0] == 200
-    assert request(f"{lan_url}/ipad", cookie=cookie)[1]["Location"] == "/web/remote.html"
+    assert request(f"{lan_url}/camera", cookie=cookie)[1]["Location"] == "/web/remote.html"
 
     [device] = request(f"{coach_url}/api/pairing")[2]["devices"]
     request(f"{coach_url}/api/unpair", {"deviceId": device["device_id"]})
     assert request(f"{lan_url}/api/report", cookie=cookie)[0] == 401
 
 
-def test_the_ipad_learns_the_macs_camera_choice_from_its_next_upload(coach_url, lan_url):
+def test_a_camera_device_learns_the_macs_choices_from_its_next_upload(coach_url, lan_url):
     cookie = pair(coach_url, lan_url)
-    request(f"{coach_url}/api/remote/control", {"camera": "ultra", "running": True})
+    upload = {"deviceId": "phone-12345678", "name": "iPhone", "view": "top", "frames": []}
+    request(f"{lan_url}/api/remote/frames", upload, cookie=cookie)
+    [device] = request(f"{coach_url}/api/remote/devices")[2]["devices"]
+    request(f"{coach_url}/api/remote/control", {"deviceId": device["deviceId"], "camera": "ultra", "view": "front"})
 
-    reply = request(f"{lan_url}/api/remote/frames", {"view": "front", "frames": []}, cookie=cookie)[2]
+    reply = request(f"{lan_url}/api/remote/frames", upload, cookie=cookie)[2]
 
-    assert reply["wanted"] == {"camera": "ultra", "running": True, "watching": None}
+    assert reply["wanted"] == {"view": "front", "camera": "ultra"}
 
 
 def test_the_network_listener_refuses_clients_that_are_not_the_proxy():

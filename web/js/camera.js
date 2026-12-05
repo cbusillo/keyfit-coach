@@ -30,13 +30,7 @@ async function openCamera(deviceId, facingMode) {
     return request(facingMode ? { facingMode: { ideal: facingMode } } : {});
 }
 
-export function preferredCamera(cameras, role) {
-    if (role === "side") {
-        return (
-            cameras.find((camera) => /iphone/i.test(camera.label) && !/desk/i.test(camera.label)) ??
-            null
-        );
-    }
+export function preferredCamera(cameras) {
     const back = cameras.filter((camera) => /back/i.test(camera.label));
     return (
         back.find((camera) => !/ultra|tele|dual|triple|lidar/i.test(camera.label)) ??

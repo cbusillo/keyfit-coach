@@ -1,14 +1,21 @@
 from __future__ import annotations
 
+import re
 import threading
 import time
 from collections import deque
+from dataclasses import dataclass, field
 
 MAX_FRAMES = 6000
 PREVIEW_PREFIX = "data:image/jpeg;base64,"
 MAX_PREVIEW_CHARACTERS = 60_000
 MAX_CAMERAS = 8
+MAX_DEVICES = 4
+MAX_NAME_LENGTH = 40
+DEVICE_FRESH_MS = 5000
 WATCHING = ("right", "left", "both")
+VIEWS = ("top", "front")
+DEVICE_ID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 
 
 def server_time_ms() -> float:
@@ -34,66 +41,112 @@ def device_state(state: object) -> dict | None:
     }
 
 
-DEVICE_FRESH_MS = 5000
+def first_view(name: str) -> str:
+    return "top" if "iphone" in name.lower() else "front"
+
+
+@dataclass
+class CameraDevice:
+    name: str
+    seen_at: float
+    state: dict | None = None
+    preview: dict | None = None
+    wanted: dict = field(default_factory=dict)
+
+    def is_fresh(self) -> bool:
+        return server_time_ms() - self.seen_at < DEVICE_FRESH_MS
 
 
 class RemoteRelay:
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.frames: deque[dict] = deque(maxlen=MAX_FRAMES)
-        self.preview: dict | None = None
-        self.device: dict | None = None
-        self.wanted: dict = {"camera": None, "running": None, "watching": None}
+        self.devices: dict[str, CameraDevice] = {}
 
-    def accept(self, body: dict) -> dict:
+    def accept(self, body: dict) -> dict | None:
+        device_id = body.get("deviceId")
+        if not isinstance(device_id, str) or not DEVICE_ID.match(device_id):
+            return None
         with self.lock:
-            self.take_frames(body.get("view"), body.get("frames"))
-            self.take_preview(body.get("preview"))
-            self.take_device_state(body.get("device"))
-            self.take_local_change(body.get("localChange"))
-            return dict(self.wanted)
+            device = self.known_device(device_id, body.get("name"))
+            self.take_frames(device_id, body.get("view"), body.get("frames"))
+            self.take_preview(device, body.get("preview"))
+            self.take_device_state(device, body.get("device"))
+            self.take_local_change(device, body.get("localChange"))
+            return dict(device.wanted)
 
-    def take_frames(self, view: object, frames: object) -> None:
-        if not isinstance(view, str) or not isinstance(frames, list):
+    def known_device(self, device_id: str, name: object) -> CameraDevice:
+        label = name.strip()[:MAX_NAME_LENGTH] if isinstance(name, str) and name.strip() else "Camera"
+        device = self.devices.get(device_id)
+        if device is None:
+            self.forget_oldest_devices()
+            device = CameraDevice(name=label, seen_at=server_time_ms(), wanted={"view": first_view(label)})
+            self.devices[device_id] = device
+        device.name = label
+        device.seen_at = server_time_ms()
+        return device
+
+    def forget_oldest_devices(self) -> None:
+        while len(self.devices) >= MAX_DEVICES:
+            oldest = min(self.devices, key=lambda device_id: self.devices[device_id].seen_at)
+            del self.devices[oldest]
+
+    def take_frames(self, device_id: str, view: object, frames: object) -> None:
+        if view not in VIEWS or not isinstance(frames, list):
             return
         for frame in frames:
             if isinstance(frame, dict) and isinstance(frame.get("t"), int | float):
-                self.frames.append({"t": frame["t"], "view": view, "posture": frame.get("posture")})
+                self.frames.append({"t": frame["t"], "view": view, "deviceId": device_id, "posture": frame.get("posture")})
 
-    def take_preview(self, image: object) -> None:
+    @staticmethod
+    def take_preview(device: CameraDevice, image: object) -> None:
         if isinstance(image, str) and image.startswith(PREVIEW_PREFIX) and len(image) <= MAX_PREVIEW_CHARACTERS:
-            self.preview = {"image": image, "at": server_time_ms()}
+            device.preview = {"image": image, "at": server_time_ms()}
 
-    def take_device_state(self, state: object) -> None:
+    @staticmethod
+    def take_device_state(device: CameraDevice, state: object) -> None:
         checked = device_state(state)
         if checked is not None:
-            self.device = {**checked, "at": server_time_ms()}
+            device.state = checked
 
-    def take_local_change(self, change: object) -> None:
+    @staticmethod
+    def take_local_change(device: CameraDevice, change: object) -> None:
         if not isinstance(change, dict):
             return
         if isinstance(change.get("running"), bool):
-            self.wanted["running"] = change["running"]
+            device.wanted["running"] = change["running"]
         if isinstance(change.get("camera"), str):
-            self.wanted["camera"] = change["camera"]
+            device.wanted["camera"] = change["camera"]
 
-    def want(self, camera: object = None, running: object = None, watching: object = None) -> None:
+    def want(self, device_id: object, wish: dict) -> bool:
         with self.lock:
-            if watching in WATCHING:
-                self.wanted["watching"] = watching
-            if isinstance(camera, str):
-                self.wanted["camera"] = camera
-            if isinstance(running, bool):
-                self.wanted["running"] = running
+            device = self.devices.get(device_id) if isinstance(device_id, str) else None
+            if device is None:
+                return False
+            if wish.get("watching") in WATCHING:
+                device.wanted["watching"] = wish["watching"]
+            if wish.get("view") in VIEWS:
+                device.wanted["view"] = wish["view"]
+            if isinstance(wish.get("camera"), str):
+                device.wanted["camera"] = wish["camera"]
+            if isinstance(wish.get("running"), bool):
+                device.wanted["running"] = wish["running"]
+            return True
 
     def snapshot(self) -> dict:
         with self.lock:
-            fresh = self.device is not None and server_time_ms() - self.device["at"] < DEVICE_FRESH_MS
             return {
-                "connected": fresh,
-                "preview": self.preview if fresh else None,
-                "device": self.device if fresh else None,
-                "wanted": dict(self.wanted),
+                "devices": [
+                    {
+                        "deviceId": device_id,
+                        "name": device.name,
+                        "state": device.state,
+                        "preview": device.preview,
+                        "wanted": dict(device.wanted),
+                    }
+                    for device_id, device in self.devices.items()
+                    if device.is_fresh()
+                ]
             }
 
     def frames_since(self, server_ms: float) -> list[dict]:

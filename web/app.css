@@ -403,14 +403,35 @@ th {
     margin: 12px 0;
 }
 
-#remote-preview {
+.camera-devices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+
+.camera-devices .remote-box {
+    flex: 1 1 340px;
+    max-width: 420px;
+}
+
+.camera-devices select {
+    font: inherit;
+    color: var(--ink);
+    background: #2c3038;
+    border: 1px solid #3b404a;
+    border-radius: 8px;
+    padding: 6px;
+    max-width: 18em;
+}
+
+.remote-preview {
     display: block;
     width: 100%;
-    max-width: 320px;
+    max-width: 400px;
     border-radius: 6px;
 }
 
-#remote-preview[hidden] {
+.remote-preview[hidden] {
     display: none;
 }
 

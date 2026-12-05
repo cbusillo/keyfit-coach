@@ -4,7 +4,11 @@ const REQUEST_KEY = "keyfit-pair-request";
 const byId = (id) => document.getElementById(id);
 const codeInput = /** @type {HTMLInputElement} */ (byId("pair-code"));
 const next = new URLSearchParams(location.search).get("next");
-const name = /iPad|Macintosh.*Mobile/.test(navigator.userAgent) ? "iPad" : "Mac";
+const name = /iPhone/.test(navigator.userAgent)
+    ? "iPhone"
+    : /iPad|Macintosh.*Mobile/.test(navigator.userAgent)
+      ? "iPad"
+      : "Mac";
 
 const post = (path, body) =>
     fetch(path, {

@@ -40,7 +40,7 @@ MAX_BODY_BYTES = 64 * 1024
 PAGE_LOAD_CONNECTIONS = 128
 TOKEN_COOKIE = "keyfit_token"
 TOKEN_COOKIE_SECONDS = 400 * 24 * 3600
-SHORT_PATHS = {"/": "/web/", "/ipad": "/web/remote.html", "/pair": "/web/pair.html"}
+SHORT_PATHS = {"/": "/web/", "/camera": "/web/remote.html", "/ipad": "/web/remote.html", "/pair": "/web/pair.html"}
 PAIRING_PAGE_FILES = {"/web/pair.html", "/web/app.css", "/web/js/pair.js"}
 PAIRING_REQUESTS = {"/api/pair", "/api/pair/ask", "/api/pair/answer"}
 REMOTE_UPLOAD = "/api/remote/frames"
@@ -159,7 +159,7 @@ class CoachHandler(SimpleHTTPRequestHandler):
                 "restartPending": LIVE.restart_pending,
             },
             "/api/status": lambda: {"busy": LIVE.page_is_testing()},
-            "/api/remote/device": RELAY.snapshot,
+            "/api/remote/devices": RELAY.snapshot,
             "/api/pairing": lambda: {
                 "code": pairing().current_code(),
                 "devices": pairing().describe(),
@@ -200,8 +200,7 @@ class CoachHandler(SimpleHTTPRequestHandler):
         if self.route == "/api/proposal/applied":
             return {"applied": mark_proposal_applied()}
         if self.route == "/api/remote/control":
-            RELAY.want(camera=state.get("camera"), running=state.get("running"), watching=state.get("watching"))
-            return {"saved": True}
+            return {"saved": RELAY.want(state.get("deviceId"), state)}
         if self.route == "/api/page-state":
             if isinstance(state.get("page"), str):
                 LIVE.report_page_state(state["page"], testing=state.get("testing") is True)

@@ -1,136 +1,170 @@
-import { CameraChoice } from "./camera-choice.js";
-import { CameraTracker } from "./camera.js";
-import { perHandReadout, trackingStatus } from "./hand-status.js";
-import { measureView } from "./posture.js";
 import { PostureRecorder } from "./posture-recorder.js";
 import { showPairing } from "./pairing-panel.js";
 import { RemoteView } from "./remote-view.js";
 import { fillTable } from "./tables.js";
 
-const STATUS_EVERY_MS = 250;
 const REMOTE_FRAME_WAIT_MS = 1500;
-const CAMERA_CHOICE_KEY = "keyfit-coach-camera";
-const CAMERA_RUNNING_KEY = "keyfit-coach-camera-running";
+const VIEWS = { top: "Looking down from above", front: "In front of the hands" };
+const WATCHING = {
+    right: "Watches the right hand",
+    left: "Watches the left hand",
+    both: "Watches both (needs shoulders in view)",
+};
 const MEASUREMENT_LIMITS =
-    "Each angle comes from the camera that sees it best: from above (iPhone), the thumb's spread and the wrist's sideways bend; from the front (iPad), the thumb tip's height compared with the ball. Thumb bends come from both. Wrist bending up is rough from either view. Without a calibration board each angle is within about 5 to 10 degrees. Heights are in hand lengths (wrist to middle knuckle).";
+    "Each angle comes from the camera that sees it best: from above, the thumb's spread and the wrist's sideways bend; from the front, the thumb tip's height compared with the ball. Thumb bends come from both. Wrist bending up is rough from either view. Without a calibration board each angle is within about 5 to 10 degrees. Heights are in hand lengths (wrist to middle knuckle).";
 
 const byId = (id) => document.getElementById(id);
-/** @returns {HTMLSelectElement} */
-function cameraChoice() {
-    return /** @type {HTMLSelectElement} */ (document.getElementById("camera-choice"));
-}
 const degrees = (value) => (value === null || value === undefined ? "–" : `${Math.round(value)}°`);
 
-/** @returns {HTMLSelectElement} */
-function watchSelect(id) {
-    return /** @type {HTMLSelectElement} */ (document.getElementById(id));
+function element(tag, properties = {}) {
+    return Object.assign(document.createElement(tag), properties);
 }
 
-function rememberChoice(select, storageKey) {
-    select.value = localStorage.getItem(storageKey) ?? select.value;
-    select.addEventListener("change", () => localStorage.setItem(storageKey, select.value));
+function options(select, choices) {
+    const wanted = choices.map(([value]) => value).join();
+    if ([...select.options].map((option) => option.value).join() === wanted) {
+        return;
+    }
+    select.replaceChildren(
+        ...choices.map(([value, textContent]) => element("option", { value, textContent })),
+    );
+}
+
+class DeviceCard {
+    constructor(deviceId, remote) {
+        this.root = element("div", { className: "remote-box" });
+        this.title = element("p", { className: "prompt" });
+        this.status = element("p", { className: "hint" });
+        this.view = element("select", { ariaLabel: "Which view this camera is" });
+        this.watching = element("select", { ariaLabel: "Which hand it watches" });
+        this.camera = element("select", { ariaLabel: "Which camera on the device" });
+        this.start = element("button", { textContent: "Start camera" });
+        this.stop = element("button", { textContent: "Stop camera", className: "secondary" });
+        this.preview = element("img", { className: "remote-preview", alt: "What it sees" });
+        options(this.view, Object.entries(VIEWS));
+        options(this.watching, Object.entries(WATCHING));
+        const control = (wish) => void remote.control(deviceId, wish);
+        this.view.addEventListener("change", () => control({ view: this.view.value }));
+        this.watching.addEventListener("change", () => control({ watching: this.watching.value }));
+        this.camera.addEventListener("change", () =>
+            control({ camera: this.camera.value, running: true }),
+        );
+        this.start.addEventListener("click", () => control({ running: true }));
+        this.stop.addEventListener("click", () => control({ running: false }));
+        const controls = element("div", { className: "controls" });
+        controls.append(this.view, this.watching, this.camera, this.start, this.stop);
+        this.root.append(this.title, controls, this.status, this.preview);
+    }
+
+    show(device, framesPerSecond) {
+        const state = device.state ?? { running: false, cameras: [], needsTap: false };
+        this.title.textContent = device.name;
+        this.view.value = device.wanted.view;
+        this.watching.value = state.watching ?? device.wanted.watching ?? "right";
+        options(
+            this.camera,
+            state.cameras.map((camera, index) => [
+                camera.deviceId,
+                camera.label || `Camera ${index + 1}`,
+            ]),
+        );
+        if (state.current) {
+            this.camera.value = state.current;
+        }
+        this.start.hidden = state.running;
+        this.stop.hidden = !state.running;
+        this.preview.hidden = !device.preview;
+        if (device.preview) {
+            this.preview.src = device.preview.image;
+        }
+        this.status.textContent = deviceStatus(device.name, state, framesPerSecond);
+    }
+}
+
+function deviceStatus(name, state, framesPerSecond) {
+    if (state.needsTap) {
+        return `The ${name} needs one tap: press the big button on its screen.`;
+    }
+    if (!state.running) {
+        return "Camera off. Start it here.";
+    }
+    if (framesPerSecond > 0) {
+        return `${Math.round(framesPerSecond)} angle readings a second.`;
+    }
+    return "Running, but it sees no hand yet. Aim it using the picture.";
 }
 
 export class CameraPanel {
     constructor({ clock, layout, save, newSessionId }) {
         this.newSessionId = newSessionId;
         this.session = null;
-        this.ipadConnected = false;
-        this.ipadDevice = null;
         this.lanUrl = null;
-        this.recorder = new PostureRecorder({ clock, layout, save, view: "top" });
-        this.topRecorder = new PostureRecorder({
-            clock,
-            layout,
-            save,
-            view: "front",
-            frameWaitMs: REMOTE_FRAME_WAIT_MS,
-        });
-        this.remote = new RemoteView({
-            onFrame: (pageMs, posture) => posture && this.topRecorder.addFrame(pageMs, posture),
-            onStatus: (framesPerSecond) => this.showRemoteRate(framesPerSecond),
-            onDevice: (snapshot) => this.showRemoteDevice(snapshot),
-        });
-        this.tracker = new CameraTracker({
-            video: byId("camera-video"),
-            canvas: byId("camera-overlay"),
-            measure: (hands, pose, aspect) =>
-                measureView(hands, pose, aspect, {
-                    view: "top",
-                    watching: watchSelect("camera-watch").value,
+        this.cards = new Map();
+        this.recorders = Object.fromEntries(
+            Object.keys(VIEWS).map((view) => [
+                view,
+                new PostureRecorder({
+                    clock,
+                    layout,
+                    save,
+                    view,
+                    frameWaitMs: REMOTE_FRAME_WAIT_MS,
                 }),
-            onPosture: (captureMs, posture, status) => this.onPosture(captureMs, posture, status),
-        });
-        this.lastStatusMs = 0;
-        rememberChoice(watchSelect("camera-watch"), "keyfit-coach-iphone-watching");
-        watchSelect("remote-watch").addEventListener("change", (event) => {
-            if (event.target instanceof HTMLSelectElement) {
-                void this.remote.control({ watching: event.target.value });
-            }
-        });
-        byId("camera-start").addEventListener("click", () => this.start());
-        byId("remote-camera-start").addEventListener("click", () =>
-            this.remote.control({ running: true }),
+            ]),
         );
-        byId("remote-camera-stop").addEventListener("click", () =>
-            this.remote.control({ running: false }),
-        );
-        byId("remote-camera").addEventListener("change", (event) => {
-            if (event.target instanceof HTMLSelectElement) {
-                void this.remote.control({ camera: event.target.value, running: true });
-            }
-        });
-        this.choice = new CameraChoice({
-            select: cameraChoice(),
-            storageKey: CAMERA_CHOICE_KEY,
-            role: "side",
-            onSwitch: (deviceId) => this.switchCamera(deviceId),
+        this.remote = new RemoteView({
+            onFrame: (pageMs, frame) =>
+                frame.posture && this.recorders[frame.view]?.addFrame(pageMs, frame.posture),
+            onDevices: (devices) => this.showDevices(devices),
         });
         showPairing((url) => (this.lanUrl = url));
-        byId("camera-refresh").addEventListener("click", () => this.fillCameraChoices());
-        navigator.mediaDevices.addEventListener("devicechange", () => this.fillCameraChoices());
-        void this.resumeAfterReload();
+        void this.remote.follow();
     }
 
-    async resumeAfterReload() {
-        await this.remote.follow();
-        if (localStorage.getItem(CAMERA_RUNNING_KEY) === "1") {
-            await this.start();
+    showDevices(devices) {
+        this.followRecorders(devices);
+        for (const [deviceId, card] of this.cards) {
+            if (!devices.some((device) => device.deviceId === deviceId)) {
+                card.root.remove();
+                this.cards.delete(deviceId);
+            }
         }
-    }
-
-    async fillCameraChoices() {
-        await this.choice.fill(
-            this.tracker.stream?.getVideoTracks()[0]?.getSettings().deviceId ?? null,
-        );
-    }
-
-    async switchCamera(deviceId) {
-        if (!this.tracker.running) {
-            return;
+        for (const device of devices) {
+            if (!this.cards.has(device.deviceId)) {
+                const card = new DeviceCard(device.deviceId, this.remote);
+                this.cards.set(device.deviceId, card);
+                byId("camera-devices").append(card.root);
+            }
+            this.cards
+                .get(device.deviceId)
+                .show(device, this.remote.framesPerSecond(device.deviceId));
         }
-        this.showStatus("Switching camera…", "");
-        const opened = await this.tracker.start({ deviceId });
-        this.recorder.camera = opened.label;
+        const open = this.lanUrl
+            ? `open ${this.lanUrl}/camera on it`
+            : "open the camera page on it";
+        byId("camera-status").textContent = devices.length
+            ? `To add another camera, ${open}.`
+            : `No camera connected. On the iPhone or iPad, ${open} and allow it here.`;
     }
 
-    async start() {
-        this.showStatus("Starting the camera and loading the hand tracker…", "");
-        try {
-            const opened = await this.tracker.start(this.choice.firstRequest());
-            this.recorder.start(this.sharedSession(), opened.label);
-            localStorage.setItem(CAMERA_RUNNING_KEY, "1");
-            await this.choice.fill(opened.deviceId);
-            byId("camera-start").hidden = true;
-            byId("camera-stop").hidden = false;
-        } catch (error) {
-            this.tracker.stop();
-            this.showStatus(`The camera did not start: ${error.message}`, "warn");
+    followRecorders(devices) {
+        for (const [view, recorder] of Object.entries(this.recorders)) {
+            const running = devices.filter(
+                (device) => device.wanted.view === view && device.state?.running,
+            );
+            if (running.length && !recorder.session) {
+                recorder.start(
+                    this.sharedSession(),
+                    running.map((device) => device.name).join(" + "),
+                );
+            } else if (!running.length && recorder.session) {
+                recorder.stop();
+            }
         }
     }
 
     sharedSession() {
-        if (!this.tracker.running && !this.ipadConnected) {
+        if (!Object.values(this.recorders).some((recorder) => recorder.session)) {
             this.session = null;
         }
         this.session ??= this.newSessionId();
@@ -138,115 +172,15 @@ export class CameraPanel {
     }
 
     onKey(event) {
-        this.recorder.onKey(event);
-        this.topRecorder.onKey(event);
+        for (const recorder of Object.values(this.recorders)) {
+            recorder.onKey(event);
+        }
     }
 
     onMove(event) {
-        this.recorder.onMove(event);
-        this.topRecorder.onMove(event);
-    }
-
-    /**
-     * @param {{ preview: ?{ image: string }, device: ?{ running: boolean, current: ?string, needsTap: boolean, watching: ?string,
-     *   cameras: { deviceId: string, label: string }[] } }} snapshot
-     */
-    showRemoteDevice({ preview, device }) {
-        this.ipadConnected = Boolean(device);
-        if (device && !this.topRecorder.session) {
-            this.topRecorder.start(this.sharedSession(), "iPad");
-        } else if (!device && this.topRecorder.session) {
-            this.topRecorder.stop();
+        for (const recorder of Object.values(this.recorders)) {
+            recorder.onMove(event);
         }
-        const image = /** @type {HTMLImageElement} */ (byId("remote-preview"));
-        image.hidden = !preview;
-        if (preview) {
-            image.src = preview.image;
-        }
-        this.ipadDevice = device;
-        byId("remote-controls").hidden = !device;
-        if (!device) {
-            return;
-        }
-        const select = /** @type {HTMLSelectElement} */ (byId("remote-camera"));
-        const listed = [...select.options].map((option) => option.value).join();
-        if (listed !== device.cameras.map((camera) => camera.deviceId).join()) {
-            select.replaceChildren(
-                ...device.cameras.map((camera, index) =>
-                    Object.assign(document.createElement("option"), {
-                        value: camera.deviceId,
-                        textContent: camera.label || `iPad camera ${index + 1}`,
-                    }),
-                ),
-            );
-        }
-        if (device.current) {
-            select.value = device.current;
-        }
-        if (device.watching) {
-            watchSelect("remote-watch").value = device.watching;
-        }
-        byId("remote-camera-start").hidden = device.running;
-        byId("remote-camera-stop").hidden = !device.running;
-    }
-
-    showRemoteRate(framesPerSecond) {
-        const status = byId("remote-status");
-        if (!this.ipadConnected) {
-            status.textContent = this.lanUrl
-                ? `No iPad page open. On the iPad, open ${this.lanUrl}/ipad (pair it once with the code below).`
-                : "No iPad page open.";
-        } else if (this.ipadDevice?.needsTap) {
-            status.textContent = "The iPad needs one tap: press the big button on its screen.";
-        } else if (!this.ipadDevice?.running) {
-            status.textContent = "iPad connected, camera off. Start it here.";
-        } else if (framesPerSecond > 0) {
-            status.textContent = `iPad connected: ${Math.round(framesPerSecond)} angle readings a second.`;
-        } else {
-            status.textContent =
-                "iPad connected, but it sees no hand yet. Aim it using the picture below.";
-        }
-    }
-
-    stop() {
-        localStorage.setItem(CAMERA_RUNNING_KEY, "0");
-        this.tracker.stop();
-        this.recorder.stop();
-        byId("camera-start").hidden = false;
-        byId("camera-stop").hidden = true;
-        this.showStatus("Camera off.", "");
-        byId("camera-readout").textContent = "";
-    }
-
-    onPosture(captureMs, posture, status) {
-        if (posture) {
-            this.recorder.addFrame(captureMs, posture);
-        }
-        const now = performance.now();
-        if (now - this.lastStatusMs < STATUS_EVERY_MS) {
-            return;
-        }
-        this.lastStatusMs = now;
-        this.showLiveStatus(posture, status);
-    }
-
-    showLiveStatus(posture, status) {
-        const { text, kind } = trackingStatus(status, "Check the placement steps below.");
-        this.showStatus(
-            kind === "good" ? `${text} Recording with every key press and ball roll.` : text,
-            kind,
-        );
-        byId("camera-readout").textContent = perHandReadout(
-            posture,
-            (hand) =>
-                `thumb bend ${degrees(hand.thumb.cmc)} / ${degrees(hand.thumb.mcp)} / ${degrees(hand.thumb.ip)}, ` +
-                `spread ${degrees(hand.spread)}, wrist sideways ${degrees(hand.wristSideways)}, up ${degrees(hand.wristUp)}.`,
-        );
-    }
-
-    showStatus(text, kind) {
-        byId("camera-status").textContent = text;
-        byId("camera-status").className = `hint ${kind}`;
     }
 
     /**
@@ -273,7 +207,7 @@ export class CameraPanel {
             `Right hand from the cameras (medians). ${MEASUREMENT_LIMITS}`,
             [
                 "Where",
-                "Samples (iPhone / iPad)",
+                "Samples (above / front)",
                 "Thumb base",
                 "Thumb middle",
                 "Thumb tip",

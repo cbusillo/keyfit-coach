@@ -1,10 +1,17 @@
+from keyfit_coach import relay as relay_module
 from keyfit_coach.relay import RemoteRelay
 
 JPEG = "data:image/jpeg;base64,AAAA"
+IPHONE = "iphone-0001"
+IPAD = "ipad-00000001"
 
 
-def upload(relay: RemoteRelay, **body: object) -> dict:
-    return relay.accept({"view": "front", "frames": [], **body})
+def upload(relay: RemoteRelay, device_id: str = IPAD, name: str = "iPad", **body: object) -> dict | None:
+    return relay.accept({"deviceId": device_id, "name": name, "view": "front", "frames": [], **body})
+
+
+def shown(relay: RemoteRelay) -> dict[str, dict]:
+    return {device["deviceId"]: device for device in relay.snapshot()["devices"]}
 
 
 def test_frames_are_handed_on_only_once_they_are_newer_than_the_last_read():
@@ -14,39 +21,62 @@ def test_frames_are_handed_on_only_once_they_are_newer_than_the_last_read():
     assert [frame["t"] for frame in relay.frames_since(10.0)] == [20.0]
 
 
+def test_each_frame_keeps_the_view_its_device_measured_it_from():
+    relay = RemoteRelay()
+    upload(relay, IPHONE, "iPhone", view="top", frames=[{"t": 1.0}])
+    upload(relay, frames=[{"t": 2.0}])
+
+    assert [(frame["deviceId"], frame["view"]) for frame in relay.frames_since(0)] == [(IPHONE, "top"), (IPAD, "front")]
+
+
+def test_a_new_iphone_starts_looking_down_and_any_other_device_from_the_front():
+    relay = RemoteRelay()
+
+    assert upload(relay, IPHONE, "iPhone") == {"view": "top"}
+    assert upload(relay) == {"view": "front"}
+
+
 def test_only_a_small_jpeg_preview_is_kept():
     relay = RemoteRelay()
-    upload(relay, preview=JPEG + "first", device={"running": True})
+    upload(relay, preview=JPEG + "first")
     upload(relay, preview="data:image/png;base64,AAAA")
     upload(relay, preview=JPEG + "A" * 100_000)
 
-    assert (relay.snapshot()["preview"] or {}).get("image") == JPEG + "first"
+    assert shown(relay)[IPAD]["preview"]["image"] == JPEG + "first"
 
 
-def test_the_mac_choice_of_camera_and_hand_reaches_the_ipad_in_its_next_reply():
+def test_the_macs_wishes_reach_only_the_device_they_were_for():
     relay = RemoteRelay()
-    upload(relay, device={"running": True, "current": "b", "cameras": [{"deviceId": "u", "label": "Back Ultra Wide Camera"}]})
-    relay.want(camera="u", running=True, watching="left")
-    relay.want(watching="nonsense")
+    upload(relay, IPHONE, "iPhone")
+    upload(relay, device={"running": True, "cameras": [{"deviceId": "u", "label": "Back Ultra Wide Camera"}]})
+    relay.want(IPAD, {"camera": "u", "running": True, "watching": "left", "view": "top"})
+    relay.want(IPAD, {"watching": "nonsense", "view": "sideways"})
 
-    assert upload(relay) == {"camera": "u", "running": True, "watching": "left"}
-    assert relay.snapshot()["device"]["cameras"][0]["label"] == "Back Ultra Wide Camera"
+    assert upload(relay) == {"view": "top", "camera": "u", "running": True, "watching": "left"}
+    assert upload(relay, IPHONE, "iPhone") == {"view": "top"}
+    assert shown(relay)[IPAD]["state"]["cameras"][0]["label"] == "Back Ultra Wide Camera"
 
 
-def test_a_stop_pressed_on_the_ipad_is_not_undone_by_an_older_mac_wish():
+def test_a_stop_pressed_on_the_device_is_not_undone_by_an_older_mac_wish():
     relay = RemoteRelay()
-    relay.want(running=True)
+    upload(relay)
+    relay.want(IPAD, {"running": True})
 
-    assert upload(relay, localChange={"running": False})["running"] is False
+    assert upload(relay, localChange={"running": False}) == {"view": "front", "running": False}
 
 
-def test_an_ipad_that_stopped_sending_shows_as_not_connected(monkeypatch):
+def test_an_upload_without_a_device_id_is_ignored():
     relay = RemoteRelay()
-    upload(relay, device={"running": True})
-    assert relay.snapshot()["connected"]
 
-    from keyfit_coach import relay as relay_module
+    assert relay.accept({"view": "front", "frames": [{"t": 1.0}]}) is None
+    assert relay.frames_since(0) == []
+
+
+def test_a_device_that_stopped_sending_disappears_from_the_mac(monkeypatch):
+    relay = RemoteRelay()
+    upload(relay)
+    assert IPAD in shown(relay)
 
     later = relay_module.server_time_ms() + relay_module.DEVICE_FRESH_MS + 1
     monkeypatch.setattr(relay_module, "server_time_ms", lambda: later)
-    assert not relay.snapshot()["connected"]
+    assert shown(relay) == {}

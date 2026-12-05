@@ -74,104 +74,20 @@
                 </div>
 
                 <div data-panel="camera" hidden>
-                    <div class="camera">
-                        <div class="camera-view">
-                            <video id="camera-video" playsinline muted></video>
-                            <canvas id="camera-overlay"></canvas>
-                        </div>
-                        <div class="camera-side">
-                            <p class="hint">
-                                The camera turns on only when you press Start and stays on this Mac:
-                                no video is saved or sent. Only the angles are saved, with each key
-                                press. Keep it running during lessons and the thumb test.
-                            </p>
-                            <div class="controls">
-                                <select id="camera-choice"></select>
-                                <button id="camera-refresh" class="secondary">
-                                    Refresh cameras
-                                </button>
-                                <select id="camera-watch" aria-label="Hand the iPhone watches">
-                                    <option value="right">Watches the right hand</option>
-                                    <option value="left">Watches the left hand</option>
-                                </select>
-                                <button id="camera-start">Start camera</button>
-                                <button id="camera-stop" class="secondary" hidden>
-                                    Stop camera
-                                </button>
-                            </div>
-                            <p id="camera-status" class="hint"></p>
-                            <p id="camera-readout" class="readout"></p>
-                            <div class="remote-box">
-                                <p class="hint">
-                                    Second view: the iPad, in front of the hands. It tracks the hand
-                                    itself and sends only angles to this Mac; no video leaves it.
-                                </p>
-
-                                <p id="remote-status" class="hint"></p>
-                                <div id="remote-controls" class="controls" hidden>
-                                    <select id="remote-camera"></select>
-                                    <select id="remote-watch" aria-label="Hand the iPad watches">
-                                        <option value="right">Watches the right hand</option>
-                                        <option value="left">Watches the left hand</option>
-                                        <option value="both">
-                                            Watches both (needs shoulders in view)
-                                        </option>
-                                    </select>
-                                    <button id="remote-camera-start">Start iPad camera</button>
-                                    <button id="remote-camera-stop" class="secondary" hidden>
-                                        Stop iPad camera
-                                    </button>
-                                </div>
-                                <img id="remote-preview" alt="What the iPad sees" hidden />
-                                <details>
-                                    <summary>Paired devices</summary>
-                                    <p id="pairing-code" class="hint"></p>
-                                    <ul id="paired-devices" class="paired-devices"></ul>
-                                </details>
-                            </div>
-                            <details open>
-                                <summary>Placing the iPhone</summary>
-                                <ol class="guide">
-                                    <li>
-                                        Put the iPhone on its mount above the right half, looking
-                                        straight down, about 35 to 45 cm above the trackball.
-                                    </li>
-                                    <li>
-                                        The picture should show the whole right hand, the trackball
-                                        and all the thumb keys. From above it sees the thumb, which
-                                        hides under the palm from the side.
-                                    </li>
-                                    <li>
-                                        Pick the iPhone in the camera list (Continuity Camera: the
-                                        iPhone near the Mac, same Apple Account), and set it to
-                                        watch the right hand.
-                                    </li>
-                                </ol>
-                            </details>
-                            <details>
-                                <summary>Placing the iPad</summary>
-                                <ol class="guide">
-                                    <li>
-                                        Put the iPad on its stand beyond the keyboard, aimed at the
-                                        half under test, back camera facing your hands. Raise it a
-                                        little and tilt it down 20 to 30 degrees, so it looks over
-                                        the knuckles at the thumb and the thumb keys.
-                                    </li>
-                                    <li>
-                                        It uses the plain Back Camera (the ultra-wide skews the
-                                        angles). Keep the hand well inside the picture shown here,
-                                        and set it to watch that hand.
-                                    </li>
-                                    <li>
-                                        Once: start the coach with the iPad options (see the
-                                        README), press Connect the iPad, open the link on the iPad,
-                                        and in Safari set Camera to Allow for the site (aA, Website
-                                        Settings). After that, run the iPad camera from here.
-                                    </li>
-                                </ol>
-                            </details>
-                        </div>
-                    </div>
+                    <p class="hint">
+                        The cameras are an iPhone and an iPad, each running the coach's camera page.
+                        Each one tracks the hand itself and sends only angles and a small picture
+                        for aiming; no video is saved. One looks down from above, the other from in
+                        front. Run them from here; keep them running during lessons and the thumb
+                        test.
+                    </p>
+                    <p id="camera-status" class="hint"></p>
+                    <div id="camera-devices" class="camera-devices"></div>
+                    <details>
+                        <summary>Paired devices</summary>
+                        <p id="pairing-code" class="hint"></p>
+                        <ul id="paired-devices" class="paired-devices"></ul>
+                    </details>
                 </div>
 
                 <div data-panel="results" hidden>

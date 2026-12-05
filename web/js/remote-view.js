@@ -2,11 +2,11 @@ import { ServerClock } from "./server-clock.js";
 
 const POLL_EVERY_MS = 150;
 const RATE_WINDOW_MS = 2000;
-const DEVICE_EVERY_N_POLLS = 3;
+const DEVICES_EVERY_N_POLLS = 3;
 
 export class RemoteView {
-    constructor({ onFrame, onStatus, onDevice }) {
-        Object.assign(this, { onFrame, onStatus, onDevice });
+    constructor({ onFrame, onDevices }) {
+        Object.assign(this, { onFrame, onDevices });
         this.pollCount = 0;
         this.clock = new ServerClock();
         this.timer = null;
@@ -21,12 +21,17 @@ export class RemoteView {
         this.timer = setInterval(() => this.poll().catch(() => null), POLL_EVERY_MS);
     }
 
-    control(wish) {
+    control(deviceId, wish) {
         return fetch("/api/remote/control", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(wish),
+            body: JSON.stringify({ deviceId, ...wish }),
         });
+    }
+
+    framesPerSecond(deviceId) {
+        const count = this.recentFrames.filter((frame) => frame.deviceId === deviceId).length;
+        return count / (RATE_WINDOW_MS / 1000);
     }
 
     async poll() {
@@ -34,18 +39,18 @@ export class RemoteView {
             cache: "no-store",
         });
         const { frames } = await response.json();
+        const now = performance.now();
         for (const frame of frames) {
             this.lastServerMs = Math.max(this.lastServerMs, frame.t);
-            this.onFrame(this.clock.pageTimeAt(frame.t), frame.posture);
+            this.recentFrames.push({ at: now, deviceId: frame.deviceId });
+            this.onFrame(this.clock.pageTimeAt(frame.t), frame);
         }
-        const now = performance.now();
-        this.recentFrames.push(...frames.map(() => now));
-        this.recentFrames = this.recentFrames.filter((at) => at > now - RATE_WINDOW_MS);
-        this.onStatus(this.recentFrames.length / (RATE_WINDOW_MS / 1000));
+        this.recentFrames = this.recentFrames.filter((frame) => frame.at > now - RATE_WINDOW_MS);
         this.pollCount += 1;
-        if (this.pollCount % DEVICE_EVERY_N_POLLS === 0) {
-            const device = await fetch("/api/remote/device", { cache: "no-store" });
-            this.onDevice(await device.json());
+        if (this.pollCount % DEVICES_EVERY_N_POLLS === 0) {
+            const reply = await fetch("/api/remote/devices", { cache: "no-store" });
+            const { devices } = await reply.json();
+            this.onDevices(devices);
         }
     }
 }

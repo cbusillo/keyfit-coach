@@ -1,8 +1,8 @@
 import { listCameras, preferredCamera } from "./camera.js";
 
 export class CameraChoice {
-    constructor({ select, storageKey, role, onSwitch }) {
-        Object.assign(this, { select, storageKey, role, onSwitch });
+    constructor({ select, storageKey, onSwitch }) {
+        Object.assign(this, { select, storageKey, onSwitch });
         select.addEventListener("change", () => {
             localStorage.setItem(storageKey, select.value);
             void this.onSwitch(select.value);
@@ -20,7 +20,7 @@ export class CameraChoice {
         if (saved) {
             return { deviceId: saved };
         }
-        return this.role === "front" ? { facingMode: "environment" } : {};
+        return { facingMode: "environment" };
     }
 
     async fill(currentDeviceId) {
@@ -34,7 +34,7 @@ export class CameraChoice {
             ),
         );
         this.select.value = currentDeviceId ?? "";
-        const preferred = preferredCamera(cameras, this.role);
+        const preferred = preferredCamera(cameras);
         if (!this.saved && preferred && preferred.deviceId !== currentDeviceId) {
             this.select.value = preferred.deviceId;
             localStorage.setItem(this.storageKey, preferred.deviceId);
