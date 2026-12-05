@@ -117,7 +117,7 @@ class RemoteListener:
         self.server: IpadServer | None = None
         self.access: IpadAccess | None = None
 
-    def start(self, code: str) -> str:
+    def start(self, code: str) -> str | None:
         if self.access is None:
             raise RemoteSetupError("Start the coach with --ipad-url and --ipad-listen to let the iPad connect.")
         if self.server is None:

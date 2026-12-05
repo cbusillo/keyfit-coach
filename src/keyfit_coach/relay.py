@@ -19,7 +19,9 @@ def server_time_ms() -> float:
 def device_state(state: object) -> dict | None:
     if not isinstance(state, dict):
         return None
-    cameras = state.get("cameras") if isinstance(state.get("cameras"), list) else []
+    cameras = state.get("cameras")
+    if not isinstance(cameras, list):
+        cameras = []
     return {
         "running": state.get("running") is True,
         "current": state.get("current") if isinstance(state.get("current"), str) else None,

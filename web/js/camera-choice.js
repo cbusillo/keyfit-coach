@@ -9,13 +9,16 @@ export class CameraChoice {
         });
     }
 
+    /** @returns {?string} */
     get saved() {
         return localStorage.getItem(this.storageKey);
     }
 
+    /** @returns {{ deviceId?: string, facingMode?: string }} */
     firstRequest() {
-        if (this.saved) {
-            return { deviceId: this.saved };
+        const saved = this.saved;
+        if (saved) {
+            return { deviceId: saved };
         }
         return this.role === "front" ? { facingMode: "environment" } : {};
     }
