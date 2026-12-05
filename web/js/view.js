@@ -5,7 +5,7 @@ const FLASH_MS = 450;
 function element(name, attributes, parent) {
     const node = document.createElementNS(SVG, name);
     for (const [key, value] of Object.entries(attributes)) {
-        node.setAttribute(key, value);
+        node.setAttribute(key, String(value));
     }
     parent?.appendChild(node);
     return node;
@@ -44,7 +44,11 @@ export class KeyboardView {
         }
         for (const key of this.layout.keys) {
             const group = element("g", { class: `key ${key.kind}` }, this.svg);
-            element("polygon", { points: key.points.map(svgPoint).join(" ") }, group);
+            element(
+                "polygon",
+                { points: key.points.map((point) => svgPoint(point)).join(" ") },
+                group,
+            );
             const label = element("text", { x: key.center[0], y: -key.center[1] }, group);
             this.keyNodes.set(key.id, { group, label });
         }

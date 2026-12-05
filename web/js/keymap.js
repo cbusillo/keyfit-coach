@@ -66,12 +66,12 @@ const LABELS = {
 
 export function parseKeymap(source) {
     const layerNames = source
-        .match(/enum layers \{([^}]*)\}/)[1]
+        .match(/enum layers \{([^}]*)}/)[1]
         .split(",")
         .map((name) => name.trim());
     const layers = [];
-    for (const block of source.matchAll(/\[(_\w+)\] = \{[^\n]*\n([\s\S]*?)\n\s*\},/g)) {
-        const grid = [...block[2].matchAll(/\{([^{}]*)\}/g)].map((row) =>
+    for (const block of source.matchAll(/\[(_\w+)] = \{[^\n]*\n([\s\S]*?)\n\s*},/g)) {
+        const grid = [...block[2].matchAll(/\{([^{}]*)}/g)].map((row) =>
             row[1].split(",").map((code) => code.trim()),
         );
         layers[layerNames.indexOf(block[1])] = { name: block[1].slice(1), grid };
@@ -81,7 +81,7 @@ export function parseKeymap(source) {
 
 export function resolveKey(layers, mask, row, col) {
     for (let index = layers.length - 1; index >= 0; index -= 1) {
-        const active = index === 0 || (mask >> index) & 1;
+        const active = index === 0 || ((mask >> index) & 1) === 1;
         const code = active ? layers[index].grid[row][col] : TRANSPARENT;
         if (code !== TRANSPARENT) {
             return { code, layer: index };

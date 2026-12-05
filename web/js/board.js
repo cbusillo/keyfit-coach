@@ -14,6 +14,10 @@ function isConsole(device) {
     );
 }
 
+function webHid() {
+    return navigator["hid"];
+}
+
 export class Board extends EventTarget {
     device = null;
     pending = "";
@@ -25,7 +29,7 @@ export class Board extends EventTarget {
     }
 
     async reconnect() {
-        const devices = await navigator.hid.getDevices();
+        const devices = await webHid().getDevices();
         const found = devices.find(isConsole);
         if (found) {
             await this.open(found);
@@ -33,7 +37,7 @@ export class Board extends EventTarget {
     }
 
     async choose() {
-        const devices = await navigator.hid.requestDevice({ filters: [FILTER] });
+        const devices = await webHid().requestDevice({ filters: [FILTER] });
         const found = devices.find(isConsole);
         if (found) {
             await this.open(found);
@@ -41,11 +45,11 @@ export class Board extends EventTarget {
     }
 
     watchPlugging() {
-        navigator.hid.addEventListener(
+        webHid().addEventListener(
             "connect",
             (event) => isConsole(event.device) && this.open(event.device),
         );
-        navigator.hid.addEventListener("disconnect", (event) => {
+        webHid().addEventListener("disconnect", (event) => {
             if (event.device === this.device) {
                 this.device = null;
                 this.dispatchEvent(new CustomEvent("status", { detail: { connected: false } }));

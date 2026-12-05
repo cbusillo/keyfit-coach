@@ -9,7 +9,7 @@ import { KeyboardView } from "./view.js";
 
 const WHEEL_MATCH_MS = 300;
 
-const $ = (id) => document.getElementById(id);
+const byId = (id) => document.getElementById(id);
 
 async function fetchText(path) {
     const response = await fetch(path);
@@ -40,7 +40,7 @@ async function saveTrial(trial) {
         body: JSON.stringify(trial),
     });
     if (!response.ok) {
-        $("learn-feedback").textContent =
+        byId("learn-feedback").textContent =
             "Could not save that result; is the coach server still running?";
     }
 }
@@ -66,7 +66,7 @@ class App {
         this.layout = layout;
         this.board = new Board();
         this.state = new KeyboardState(layers);
-        this.view = new KeyboardView($("keyboard"), layout);
+        this.view = new KeyboardView(byId("keyboard"), layout);
         const save = (trial) => saveTrial(trial);
         this.lessons = new LessonRunner({
             board: this.board,
@@ -103,20 +103,20 @@ class App {
         this.board.addEventListener("SCROLL", (event) =>
             this.lessons.onScroll(event.detail, this.recentWheelDirection()),
         );
-        $("connect").addEventListener("click", () => this.board.choose());
-        $("learn-start").addEventListener("click", () => this.startLessons());
-        $("learn-stop").addEventListener("click", () => this.stopRuns());
-        $("thumb-start").addEventListener("click", () => this.startThumbTest());
-        $("thumb-stop").addEventListener("click", () => this.stopRuns());
+        byId("connect").addEventListener("click", () => this.board.choose());
+        byId("learn-start").addEventListener("click", () => this.startLessons());
+        byId("learn-stop").addEventListener("click", () => this.stopRuns());
+        byId("thumb-start").addEventListener("click", () => this.startThumbTest());
+        byId("thumb-stop").addEventListener("click", () => this.stopRuns());
         for (const tab of document.querySelectorAll("nav button")) {
             tab.addEventListener("click", () => this.showTab(tab.dataset.tab));
         }
         this.keepKeysOnThePage();
         if (this.board.supported) {
             this.board.watchPlugging();
-            this.board.reconnect();
+            void this.board.reconnect();
         } else {
-            $("connection").textContent =
+            byId("connection").textContent =
                 "This browser cannot read the keyboard; open the page in Chrome";
         }
     }
@@ -155,7 +155,7 @@ class App {
         this.view.setPressed(id, event.pressed);
         if (event.pressed) {
             const resolved = this.state.press(event.row, event.col, event.boardMs);
-            $("last-key").textContent = describeKey(
+            byId("last-key").textContent = describeKey(
                 this.layers,
                 this.layout,
                 event.row,
@@ -181,14 +181,16 @@ class App {
             };
         });
         const name = this.layers[highest]?.name ?? "BASE";
-        $("layer-name").textContent = `${name.charAt(0)}${name.slice(1).toLowerCase()} layer`;
+        byId("layer-name").textContent = `${name.charAt(0)}${name.slice(1).toLowerCase()} layer`;
     }
 
     showConnection(connected) {
-        $("connection").textContent = connected ? "Keyboard connected" : "Keyboard not connected";
-        $("connection").className = connected ? "on" : "off";
-        $("learn-start").disabled = !connected;
-        $("thumb-start").disabled = !connected;
+        byId("connection").textContent = connected
+            ? "Keyboard connected"
+            : "Keyboard not connected";
+        byId("connection").className = connected ? "on" : "off";
+        byId("learn-start").disabled = !connected;
+        byId("thumb-start").disabled = !connected;
         if (!connected) {
             this.stopRuns();
             this.state.reset();
@@ -207,17 +209,17 @@ class App {
         }
         this.view.setRanking(new Map());
         if (name === "results") {
-            this.showResults();
+            void this.showResults();
         }
     }
 
     setRunning(running, stopButtonId) {
         document.body.classList.toggle("running", running);
         for (const id of ["learn-start", "thumb-start"]) {
-            $(id).hidden = running;
+            byId(id).hidden = running;
         }
         for (const id of ["learn-stop", "thumb-stop"]) {
-            $(id).hidden = !(running && id === stopButtonId);
+            byId(id).hidden = !(running && id === stopButtonId);
         }
     }
 
@@ -239,9 +241,9 @@ class App {
     }
 
     showChallenge(challenge, scheduler) {
-        $("learn-prompt").textContent = challenge.prompt;
-        $("learn-hint").textContent = challenge.hint;
-        const progress = $("learn-progress");
+        byId("learn-prompt").textContent = challenge.prompt;
+        byId("learn-hint").textContent = challenge.hint;
+        const progress = byId("learn-progress");
         progress.replaceChildren(
             ...LESSON_ITEMS.slice(0, scheduler.unlocked).map((item, index) => {
                 const entry = document.createElement("li");
@@ -257,15 +259,15 @@ class App {
     }
 
     showWrong(challenge) {
-        $("learn-feedback").textContent = `Not that one. The lit key is ${challenge.prompt}.`;
-        $("learn-feedback").className = "feedback wrong";
+        byId("learn-feedback").textContent = `Not that one. The lit key is ${challenge.prompt}.`;
+        byId("learn-feedback").className = "feedback wrong";
     }
 
     showRight(trial, unlocked) {
         const extra = unlocked ? ` New: ${unlocked.prompt.replace(" {letter}", "s")}.` : "";
-        $("learn-feedback").textContent =
+        byId("learn-feedback").textContent =
             `${(trial.ms / 1000).toFixed(2)} s${trial.errors ? "" : ", first try"}.${extra}`;
-        $("learn-feedback").className = "feedback right";
+        byId("learn-feedback").className = "feedback right";
     }
 
     showThumbStep({ phase, key, index, total, message }) {
@@ -275,10 +277,10 @@ class App {
             go: "Press the lit key",
             done: "Done. Open Results to see the ranking.",
         };
-        $("thumb-prompt").textContent = prompts[phase];
-        $("thumb-hint").textContent =
+        byId("thumb-prompt").textContent = prompts[phase];
+        byId("thumb-hint").textContent =
             message || (phase === "arm" ? "Roll it a little to start the next press." : "");
-        $("thumb-meter").style.width = `${phase === "done" ? 100 : (100 * index) / total}%`;
+        byId("thumb-meter").style.width = `${phase === "done" ? 100 : (100 * index) / total}%`;
         if (phase === "done") {
             this.setRunning(false);
         }
@@ -288,7 +290,7 @@ class App {
         const report = await fetchJson("/api/report");
         this.renderThumbResults(report.thumb_positions);
         this.renderLessonResults(report.lesson_items);
-        $("results-summary").textContent = summarize(report, this.layout);
+        byId("results-summary").textContent = summarize(report, this.layout);
     }
 
     renderThumbResults(positions) {
@@ -322,7 +324,7 @@ class App {
         });
         this.view.setRanking(ranks);
         fillTable(
-            $("thumb-results"),
+            byId("thumb-results"),
             "Thumb keys (colors on the drawing: green is best)",
             [
                 "Half",
@@ -347,7 +349,7 @@ class App {
             layerNote(item),
         ]);
         fillTable(
-            $("lesson-results"),
+            byId("lesson-results"),
             "Lessons, slowest first",
             ["Action", "Recent ms", "Errors", "Tries", "Layer (ms after its key)"],
             rows,
@@ -360,6 +362,12 @@ function actionName(itemId) {
     return item ? item.prompt.replace(" {letter}", "s") : itemId;
 }
 
+/**
+ * @typedef {{ item: string, attempts: number, error_rate: number, recent_median_ms: number,
+ *   layer: ?string, recent_layer_median_ms: ?number, recent: number[][] }} LessonItem
+ */
+
+/** @param {LessonItem} item */
 function layerNote(item) {
     if (!item.layer) {
         return "";
@@ -407,6 +415,6 @@ function summarize(report, layout) {
 try {
     window.coach = new App(await loadModel());
 } catch (error) {
-    $("learn-prompt").textContent = "The coach could not start.";
-    $("learn-hint").textContent = error.message;
+    byId("learn-prompt").textContent = "The coach could not start.";
+    byId("learn-hint").textContent = error.message;
 }

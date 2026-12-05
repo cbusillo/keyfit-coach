@@ -21,7 +21,7 @@ const realLayout = () =>
 
 test("every layer the firmware declares is read as a full matrix", () => {
     const source = repoFile("firmware/thumbfit/keymaps/thumbfit/keymap.c");
-    const declared = source.match(/enum layers \{([^}]*)\}/)[1].split(",").length;
+    const declared = source.match(/enum layers \{([^}]*)}/)[1].split(",").length;
     const layers = firmwareLayers();
     assert.equal(layers.filter(Boolean).length, declared);
     const shape = (layer) => layer.grid.map((row) => row.length).join();

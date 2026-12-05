@@ -15,7 +15,7 @@ export class LessonRunner {
         this.session = session;
         this.scheduler = new Scheduler(LESSON_ITEMS, history);
         this.running = true;
-        this.nextChallenge();
+        void this.nextChallenge();
     }
 
     stop() {
