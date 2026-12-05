@@ -1,6 +1,3 @@
-# /// script
-# dependencies = ["hidapi"]
-# ///
 # Print and optionally save the Thumb Fit console (the line formats are listed in the keymap).
 # Usage: uv run firmware/tools/console.py [seconds] [logfile]
 import sys

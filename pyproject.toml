@@ -9,7 +9,7 @@ dependencies = []
 keyfit-coach = "keyfit_coach.server:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.8"]
+dev = ["hidapi>=0.14", "pytest>=8", "ruff>=0.8"]
 
 [build-system]
 requires = ["hatchling"]
