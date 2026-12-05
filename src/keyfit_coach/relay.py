@@ -83,10 +83,6 @@ def camera_health(health: object) -> dict | None:
     }
 
 
-def first_view(name: str) -> str:
-    return "top" if "iphone" in name.lower() else "front"
-
-
 @dataclass
 class CameraDevice:
     name: str
@@ -110,19 +106,19 @@ class RemoteRelay:
         if not isinstance(device_id, str) or not DEVICE_ID.match(device_id):
             return None
         with self.lock:
-            device = self.known_device(device_id, body.get("name"))
+            device = self.known_device(device_id, body.get("name"), body.get("view"))
             self.take_frames(device_id, body.get("view"), body.get("frames"), camera_setup(body.get("setup")))
             self.take_preview(device, body.get("preview"))
             self.take_device_state(device, body.get("device"))
             self.take_local_change(device, body.get("localChange"))
             return dict(device.wanted)
 
-    def known_device(self, device_id: str, name: object) -> CameraDevice:
+    def known_device(self, device_id: str, name: object, view: object) -> CameraDevice:
         label = name.strip()[:MAX_NAME_LENGTH] if isinstance(name, str) and name.strip() else "Camera"
         device = self.devices.get(device_id)
         if device is None:
             self.forget_oldest_devices()
-            device = CameraDevice(name=label, seen_at=server_time_ms(), wanted={"view": first_view(label)})
+            device = CameraDevice(name=label, seen_at=server_time_ms(), wanted={"view": view if view in VIEWS else "front"})
             self.devices[device_id] = device
         device.name = label
         device.seen_at = server_time_ms()
@@ -174,6 +170,9 @@ class RemoteRelay:
             if isinstance(wish.get("camera"), str) and wish["camera"] != device.wanted.get("camera"):
                 device.wanted["camera"] = wish["camera"]
                 device.wanted.pop("zoom", None)
+            name = wish.get("name")
+            if isinstance(name, str) and name.strip():
+                device.wanted["name"] = name.strip()[:MAX_NAME_LENGTH]
             if number(wish.get("zoom")) is not None:
                 device.wanted["zoom"] = number(wish["zoom"])
             if isinstance(wish.get("running"), bool):

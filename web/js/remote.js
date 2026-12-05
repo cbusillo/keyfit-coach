@@ -14,6 +14,7 @@ const RUNNING_KEY = "keyfit-coach-ipad-running";
 const WATCHING_KEY = "keyfit-coach-ipad-watching";
 const VIEW_KEY = "keyfit-coach-device-view";
 const DEVICE_ID_KEY = "keyfit-coach-device-id";
+const NAME_KEY = "keyfit-coach-device-name";
 const ZOOM_KEY_PREFIX = "keyfit-coach-zoom-";
 const ZOOM_TOLERANCE = 0.01;
 const HEALTH_EVERY_MS = 1000;
@@ -29,6 +30,10 @@ function cameraChoice() {
     return /** @type {HTMLSelectElement} */ (document.getElementById("camera-choice"));
 }
 function deviceName() {
+    return localStorage.getItem(NAME_KEY) ?? deviceKind();
+}
+
+function deviceKind() {
     if (/iPhone/.test(navigator.userAgent)) {
         return "iPhone";
     }
@@ -60,7 +65,7 @@ class RemoteCamera {
         this.needsTap = false;
         this.changing = false;
         this.watching = localStorage.getItem(WATCHING_KEY) ?? "right";
-        this.view = localStorage.getItem(VIEW_KEY) ?? (deviceName() === "iPhone" ? "top" : "front");
+        this.view = localStorage.getItem(VIEW_KEY) ?? (deviceKind() === "iPhone" ? "top" : "front");
         this.deviceId = deviceId();
         this.name = deviceName();
         this.showView();
@@ -309,7 +314,7 @@ class RemoteCamera {
         this.needsTap = true;
         this.showRunning(false);
         const multitasking =
-            this.name === "iPad" ? " this iPad isn't in Split View or Stage Manager and" : "";
+            deviceKind() === "iPad" ? " this iPad isn't in Split View or Stage Manager and" : "";
         this.showStatus(
             `The camera sends only black. Tap the big button once; if it stays black, check that${multitasking} no other app (such as LensLink) uses the camera.`,
             "warn",
@@ -401,6 +406,11 @@ class RemoteCamera {
             return;
         }
         const wanted = reply.wanted ?? {};
+        if (wanted.name && wanted.name !== this.name) {
+            this.name = wanted.name;
+            localStorage.setItem(NAME_KEY, wanted.name);
+            this.showView();
+        }
         if (wanted.view && wanted.view !== this.view) {
             this.view = wanted.view;
             this.queue = [];

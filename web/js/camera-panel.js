@@ -64,50 +64,50 @@ function options(select, choices) {
 
 class DeviceCard {
     constructor(deviceId, remote) {
-        this.root = element("div", { className: "remote-box" });
-        this.title = element("p", { className: "prompt" });
+        const control = (wish) => void remote.control(deviceId, wish);
+        this.root = element("article", { className: "camera-card" });
+        this.name = element("input", { className: "camera-name", ariaLabel: "Device name" });
+        this.start = element("button", { textContent: "Start" });
+        this.stop = element("button", { textContent: "Stop", className: "secondary" });
         this.status = element("p", { className: "hint" });
+        this.preview = element("img", { alt: "What it sees" });
+        this.aiming = element("p", { className: "hint" });
+        this.camera = element("select", { ariaLabel: "Lens" });
+        this.zoom = element("input", { type: "range", ariaLabel: "Zoom" });
         this.view = element("select", { ariaLabel: "Which view this camera is" });
         this.watching = element("select", { ariaLabel: "Which hand it watches" });
-        this.camera = element("select", { ariaLabel: "Which camera on the device" });
-        this.start = element("button", { textContent: "Start camera" });
-        this.stop = element("button", { textContent: "Stop camera", className: "secondary" });
-        this.preview = element("img", { className: "remote-preview", alt: "What it sees" });
         this.lensLabel = null;
-        this.zoom = element("input", { type: "range", ariaLabel: "Zoom" });
-        this.zoomLabel = element("span", { className: "hint" });
-        this.aiming = element("p", { className: "hint" });
-        this.zooming = element("div", { className: "controls" });
+        this.cameraOpen = false;
         options(this.view, Object.entries(VIEWS));
         options(this.watching, Object.entries(WATCHING));
-        const control = (wish) => void remote.control(deviceId, wish);
-        this.view.addEventListener("change", () => control({ view: this.view.value }));
-        this.watching.addEventListener("change", () => control({ watching: this.watching.value }));
+        this.name.addEventListener("change", () => control({ name: this.name.value.trim() }));
+        this.start.addEventListener("click", () => control({ running: true }));
+        this.stop.addEventListener("click", () => control({ running: false }));
         this.camera.addEventListener("change", () =>
             control({ camera: this.camera.value, running: true }),
         );
-        this.start.addEventListener("click", () => control({ running: true }));
-        this.stop.addEventListener("click", () => control({ running: false }));
-        this.zoom.addEventListener("input", () => {
-            this.zoomLabel.textContent = `Zoom ${zoomText(Number(this.zoom.value), this.lensLabel)}`;
-        });
+        this.zoom.addEventListener("input", () => this.showAiming(Number(this.zoom.value)));
         this.zoom.addEventListener("change", () => control({ zoom: Number(this.zoom.value) }));
-        const controls = element("div", { className: "controls" });
-        controls.append(this.view, this.watching, this.camera, this.start, this.stop);
-        this.zooming.append(this.zoom, this.zoomLabel);
-        this.root.append(
-            this.title,
-            controls,
-            this.status,
-            this.preview,
-            this.aiming,
-            this.zooming,
-        );
+        this.view.addEventListener("change", () => control({ view: this.view.value }));
+        this.watching.addEventListener("change", () => control({ watching: this.watching.value }));
+        const head = element("div", { className: "camera-card-head" });
+        head.append(this.name, this.start, this.stop);
+        const frame = element("div", { className: "camera-frame" });
+        frame.append(this.preview);
+        this.zooming = element("label", { className: "camera-zoom" });
+        this.zooming.append("Zoom", this.zoom);
+        const lens = element("div", { className: "controls" });
+        lens.append(this.camera, this.zooming);
+        const role = element("div", { className: "controls" });
+        role.append(this.view, this.watching);
+        this.root.append(head, this.status, frame, this.aiming, lens, role);
     }
 
     show(device, framesPerSecond) {
         const state = device.state ?? { running: false, cameras: [], needsTap: false };
-        this.title.textContent = device.name;
+        if (document.activeElement !== this.name) {
+            this.name.value = device.name;
+        }
         this.view.value = device.wanted.view;
         this.watching.value = state.watching ?? device.wanted.watching ?? "right";
         options(
@@ -122,7 +122,7 @@ class DeviceCard {
         }
         this.start.hidden = state.cameraOpen;
         this.stop.hidden = !state.cameraOpen;
-        this.preview.hidden = !device.preview;
+        this.preview.hidden = !device.preview || !state.cameraOpen;
         if (device.preview) {
             this.preview.src = device.preview.image;
         }
@@ -131,12 +131,14 @@ class DeviceCard {
     }
 
     showZoom(state) {
-        const lens = state.cameras.find((camera) => camera.deviceId === state.current)?.label;
-        this.aiming.hidden = !state.cameraOpen;
-        this.lensLabel = lens;
-        this.aiming.textContent = `${lens ? lensName(lens) : "Camera"}, zoom ${zoomText(state.zoom?.value, lens)}`;
+        this.lensLabel = state.cameras.find((camera) => camera.deviceId === state.current)?.label;
+        this.cameraOpen = state.cameraOpen;
         this.zooming.hidden = !state.cameraOpen || !state.zoom;
-        if (!state.zoom || document.activeElement === this.zoom) {
+        if (document.activeElement === this.zoom) {
+            return;
+        }
+        this.showAiming(state.zoom?.value);
+        if (!state.zoom) {
             return;
         }
         Object.assign(this.zoom, {
@@ -145,7 +147,13 @@ class DeviceCard {
             step: String(state.zoom.step ?? 0.1),
             value: String(state.zoom.value ?? state.zoom.min),
         });
-        this.zoomLabel.textContent = `Zoom ${zoomText(state.zoom.value, lens)}`;
+    }
+
+    showAiming(zoom) {
+        const lens = this.lensLabel ? lensName(this.lensLabel) : "Camera";
+        this.aiming.textContent = this.cameraOpen
+            ? `${lens}, zoom ${zoomText(zoom, this.lensLabel)}`
+            : "Camera off.";
     }
 }
 

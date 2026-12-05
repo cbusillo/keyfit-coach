@@ -117,20 +117,26 @@ export class CameraTracker {
 
     /** @param {{ deviceId?: ?string, facingMode?: ?string }} [request] */
     async start({ deviceId = null, facingMode = null } = {}) {
-        this.trackers ??= await loadTrackers(this.delegate);
         this.stopStream();
         this.stream = await openCamera(deviceId, facingMode);
         this.generation += 1;
-        this.firstLuma = null;
         this.lastError = null;
         const generation = this.generation;
         this.video.srcObject = this.stream;
         await this.video.play();
+        this.firstLuma = await this.lumaOfNextFrame();
+        this.trackers ??= await loadTrackers(this.delegate);
         this.video.requestVideoFrameCallback((now, metadata) =>
             this.track(now, metadata, generation),
         );
         const track = this.stream.getVideoTracks()[0];
         return { label: track?.label ?? "camera", deviceId: track?.getSettings().deviceId ?? null };
+    }
+
+    lumaOfNextFrame() {
+        return new Promise((resolve) =>
+            this.video.requestVideoFrameCallback(() => resolve(meanLuma(this.video))),
+        );
     }
 
     stopStream() {

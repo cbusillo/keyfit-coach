@@ -29,10 +29,10 @@ def test_each_frame_keeps_the_view_its_device_measured_it_from():
     assert [(frame["deviceId"], frame["view"]) for frame in relay.frames_since(0)] == [(IPHONE, "top"), (IPAD, "front")]
 
 
-def test_a_new_iphone_starts_looking_down_and_any_other_device_from_the_front():
+def test_a_new_device_keeps_the_view_it_chose_until_the_mac_changes_it():
     relay = RemoteRelay()
 
-    assert upload(relay, IPHONE, "iPhone") == {"view": "top"}
+    assert upload(relay, IPHONE, "iPhone", view="top") == {"view": "top"}
     assert upload(relay) == {"view": "front"}
 
 
@@ -47,13 +47,13 @@ def test_only_a_small_jpeg_preview_is_kept():
 
 def test_the_macs_wishes_reach_only_the_device_they_were_for():
     relay = RemoteRelay()
-    upload(relay, IPHONE, "iPhone")
+    upload(relay, IPHONE, "iPhone", view="top")
     upload(relay, device={"running": True, "cameras": [{"deviceId": "u", "label": "Back Ultra Wide Camera"}]})
     relay.want(IPAD, {"camera": "u", "running": True, "watching": "left", "view": "top"})
     relay.want(IPAD, {"watching": "nonsense", "view": "sideways"})
 
     assert upload(relay) == {"view": "top", "camera": "u", "running": True, "watching": "left"}
-    assert upload(relay, IPHONE, "iPhone") == {"view": "top"}
+    assert upload(relay, IPHONE, "iPhone", view="top") == {"view": "top"}
     assert shown(relay)[IPAD]["state"]["cameras"][0]["label"] == "Back Ultra Wide Camera"
 
 
@@ -114,3 +114,12 @@ def test_the_mac_hears_why_a_camera_that_is_open_sends_nothing_useful():
 
     state = shown(relay)[IPAD]["state"]
     assert (state["running"], state["cameraOpen"], state["health"]["problem"]) == (False, True, "black")
+
+
+def test_a_name_given_on_the_mac_reaches_the_device():
+    relay = RemoteRelay()
+    upload(relay)
+    relay.want(IPAD, {"name": "  iPad on the stand  "})
+    relay.want(IPAD, {"name": "   "})
+
+    assert upload(relay) == {"view": "front", "name": "iPad on the stand"}
