@@ -11,8 +11,8 @@
   "qualityGate": {
     "test": {
       "local": "uv run pytest {test_paths}",
-      "ci": "uv run pytest -q && node --test web/test/",
-      "web": "node --test web/test/",
+      "ci": "uv run pytest -q && node --test web/test/*.test.js",
+      "web": "node --test web/test/*.test.js",
       "firmwareBuild": "firmware/flash.sh left --build-only"
     },
     "lint": {

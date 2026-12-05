@@ -56,5 +56,5 @@ uv run pytest -q
 ```
 
 ```bash
-node --test web/test/
+node --test web/test/*.test.js
 ```
