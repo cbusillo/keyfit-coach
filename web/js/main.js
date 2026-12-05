@@ -121,32 +121,35 @@ class App {
         this.listen();
     }
 
+    onBoard(type, handler) {
+        this.board.addEventListener(type, (event) =>
+            handler(/** @type {CustomEvent} */ (event).detail),
+        );
+    }
+
     listen() {
-        this.board.addEventListener("status", (event) =>
-            this.showConnection(event.detail.connected),
-        );
-        this.board.addEventListener(
-            "via",
-            (event) => event.detail.available && this.keymapSync.connect(),
-        );
-        this.board.addEventListener("KEY", (event) => this.onKey(event.detail));
-        this.board.addEventListener("LAYER", (event) => {
-            this.state.setFirmwareLayers(event.detail.mask);
+        this.onBoard("status", (detail) => this.showConnection(detail.connected));
+        this.onBoard("via", (detail) => detail.available && this.keymapSync.connect());
+        this.onBoard("KEY", (detail) => this.onKey(detail));
+        this.onBoard("LAYER", (detail) => {
+            this.state.setFirmwareLayers(detail.mask);
             this.refreshLabels();
         });
-        this.board.addEventListener("MOVE", (event) => {
-            this.view.flashBall(event.detail.side);
-            this.thumbTest.onMove(event.detail);
+        this.onBoard("MOVE", (detail) => {
+            this.view.flashBall(detail.side);
+            this.thumbTest.onMove(detail);
         });
-        this.board.addEventListener("SCROLL", (event) =>
-            this.lessons.onScroll(event.detail, this.recentWheelDirection()),
+        this.onBoard("SCROLL", (detail) =>
+            this.lessons.onScroll(detail, this.recentWheelDirection()),
         );
         byId("connect").addEventListener("click", () => this.board.choose());
         byId("learn-start").addEventListener("click", () => this.startLessons());
         byId("learn-stop").addEventListener("click", () => this.stopRuns());
         byId("thumb-start").addEventListener("click", () => this.startThumbTest());
         byId("thumb-stop").addEventListener("click", () => this.stopRuns());
-        for (const tab of document.querySelectorAll("nav button")) {
+        for (const tab of /** @type {NodeListOf<HTMLElement>} */ (
+            document.querySelectorAll("nav button")
+        )) {
             tab.addEventListener("click", () => this.showTab(tab.dataset.tab));
         }
         this.keepKeysOnThePage();
@@ -180,7 +183,11 @@ class App {
                 passive: false,
             },
         );
-        document.addEventListener("click", (event) => event.target.closest("button")?.blur());
+        document.addEventListener("click", (event) => {
+            if (event.target instanceof Element) {
+                event.target.closest("button")?.blur();
+            }
+        });
     }
 
     recentWheelDirection() {
@@ -239,10 +246,14 @@ class App {
 
     showTab(name) {
         this.stopRuns();
-        for (const tab of document.querySelectorAll("nav button")) {
+        for (const tab of /** @type {NodeListOf<HTMLElement>} */ (
+            document.querySelectorAll("nav button")
+        )) {
             tab.classList.toggle("active", tab.dataset.tab === name);
         }
-        for (const panel of document.querySelectorAll("[data-panel]")) {
+        for (const panel of /** @type {NodeListOf<HTMLElement>} */ (
+            document.querySelectorAll("[data-panel]")
+        )) {
             panel.hidden = panel.dataset.panel !== name;
         }
         this.view.setRanking(new Map());

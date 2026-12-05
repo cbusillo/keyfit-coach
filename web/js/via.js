@@ -2,7 +2,7 @@ export const VIA_USAGE_PAGE = 0xff60;
 const REPORT_LENGTH = 32;
 const BUFFER_CHUNK = 28;
 const ANSWER_TIMEOUT_MS = 1000;
-const COMMAND = { layerCount: 0x11, getBuffer: 0x12, setKeycode: 0x05 };
+const COMMAND = { getBuffer: 0x12, setKeycode: 0x05 };
 
 export class ViaClient {
     constructor(device) {
@@ -42,10 +42,6 @@ export class ViaClient {
             report.set(bytes);
             this.device.sendReport(0, report).catch(reject);
         });
-    }
-
-    async layerCount() {
-        return (await this.command([COMMAND.layerCount]))[1];
     }
 
     async readKeymap(layerCount, rows, cols) {

@@ -23,7 +23,7 @@ const keycodes = () =>
 test("every key in the firmware keymap reads back from the board under the same name", () => {
     const table = keycodes();
     for (const code of new Set(firmwareLayers.flatMap((layer) => layer.grid.flat()))) {
-        assert.equal(table.nameOf(table.valueOf(code)), code);
+        assert.equal(table.nameFor(table.numberFor(code)), code);
     }
 });
 
@@ -35,7 +35,7 @@ test("the board's keymap buffer is read layer by layer, high byte first", () => 
 test("a firmware keymap read from the board matches the firmware file", () => {
     const table = keycodes();
     const values = firmwareLayers.map((layer) =>
-        layer.grid.map((row) => row.map((code) => table.valueOf(code))),
+        layer.grid.map((row) => row.map((code) => table.numberFor(code))),
     );
     assert.deepEqual(
         layoutChanges(firmwareLayers, layersFromBoard(values, table, firmwareLayers)),

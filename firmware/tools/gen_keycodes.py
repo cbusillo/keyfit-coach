@@ -12,6 +12,7 @@ ENUM_ENTRY = re.compile(r"^\s+(\w+)\s*=\s*(0x[0-9A-Fa-f]+|\w+),", re.MULTILINE)
 SIMPLE_DEFINE = re.compile(r"^#define\s+(\w+)\s+(0x[0-9A-Fa-f]+|\w+|S\(\w+\)|LSFT\(\w+\))\s*(?://.*)?$", re.MULTILINE)
 SHIFTED = re.compile(r"^(?:S|LSFT)\((\w+)\)$")
 SHIFT_BIT = 0x0200
+MAX_KEYCODE = 0xFFFF
 
 
 def read_definitions(qmk_tree: Path) -> dict[str, str]:
@@ -39,8 +40,12 @@ def resolve(name: str, definitions: dict[str, str], seen: frozenset[str] = froze
 
 def keycode_table(qmk_tree: Path) -> dict[str, int]:
     definitions = read_definitions(qmk_tree)
-    resolved = {name: resolve(name, definitions) for name in definitions}
-    return {name: value for name, value in sorted(resolved.items()) if value is not None and value <= 0xFFFF}
+    table: dict[str, int] = {}
+    for name in sorted(definitions):
+        value = resolve(name, definitions)
+        if value is not None and value <= MAX_KEYCODE:
+            table[name] = value
+    return table
 
 
 if __name__ == "__main__":

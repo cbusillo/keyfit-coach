@@ -24,7 +24,7 @@ export class Keycodes {
         }
     }
 
-    valueOf(name) {
+    numberFor(name) {
         if (name === NO_KEY) {
             return this.table.KC_NO;
         }
@@ -45,7 +45,8 @@ export class Keycodes {
         throw new Error(`Unknown keycode ${name}`);
     }
 
-    nameOf(value) {
+    /** @param {number} value */
+    nameFor(value) {
         if (value === this.table.KC_NO) {
             return NO_KEY;
         }

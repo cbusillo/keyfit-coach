@@ -90,6 +90,12 @@ export class KeymapSync {
         );
     }
 
+    boardHas(changes) {
+        return (
+            layoutChanges(this.boardLayers, applyChanges(this.boardLayers, changes)).length === 0
+        );
+    }
+
     async write(changes, proposal) {
         this.notice.show("Changing keys on the keyboard…");
         try {
@@ -98,13 +104,23 @@ export class KeymapSync {
                     change.layer,
                     change.row,
                     change.col,
-                    this.keycodes.valueOf(change.code),
+                    this.keycodes.numberFor(change.code),
                 );
             }
             await this.readBoard();
-            if (layoutChanges(this.boardLayers, applyChanges(this.boardLayers, changes)).length) {
-                throw new Error("the keyboard did not keep every change");
-            }
+        } catch (error) {
+            this.notice.show(
+                `Changing keys failed: ${error.message}. Nothing was saved as your layout.`,
+            );
+            return;
+        }
+        if (!this.boardHas(changes)) {
+            this.notice.show(
+                "The keyboard did not keep every change. Nothing was saved as your layout.",
+            );
+            return;
+        }
+        try {
             await postJson("/api/layout", { layers: this.boardLayers });
             if (proposal) {
                 await postJson("/api/proposal/applied", {});
@@ -113,9 +129,7 @@ export class KeymapSync {
                 `Done: ${count(changes.length, "key")} changed and saved as your layout.`,
             );
         } catch (error) {
-            this.notice.show(
-                `Changing keys failed: ${error.message}. Nothing was saved as your layout.`,
-            );
+            this.notice.show(`The keys changed, but saving your layout failed: ${error.message}.`);
         }
     }
 }

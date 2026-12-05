@@ -1,7 +1,7 @@
 export function layersFromBoard(values, keycodes, firmwareLayers) {
     return firmwareLayers.map((layer, index) => ({
         name: layer.name,
-        grid: values[index].map((row) => row.map((value) => keycodes.nameOf(value))),
+        grid: values[index].map((row) => row.map((value) => keycodes.nameFor(value))),
     }));
 }
 
