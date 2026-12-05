@@ -176,5 +176,5 @@ def test_the_ipad_learns_the_macs_camera_choice_from_its_next_upload(coach_url, 
 
     reply = post_json_reply(f"{ipad_url}/api/remote/frames", {"code": code, "view": "front", "frames": []})
 
-    assert reply["wanted"] == {"camera": "ultra", "running": True}
+    assert reply["wanted"] == {"camera": "ultra", "running": True, "watching": None}
     post_json(f"{coach_url}/api/remote/stop", {})

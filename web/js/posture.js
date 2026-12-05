@@ -172,47 +172,69 @@ export function nearestArm(handLandmarks, poseLandmarks) {
     return arms.reduce((best, arm) => (distance(arm) < distance(best) ? arm : best));
 }
 
-/**
- * @param {TrackingResult} result
- * @param {?TrackingResult} pose
- * @param {"front" | "side"} view
- * @param {(index: number, arm: Arm, poseImage: ?any[], poseWorld: ?any[]) => object} measure
- */
-function eachHand(result, pose, view, measure) {
-    const poseImage = pose?.landmarks.length ? pose.landmarks[0] : null;
-    const poseWorld = pose?.worldLandmarks.length ? pose.worldLandmarks[0] : null;
-    const hands = result.landmarks.slice(0, 2);
-    const sides = handSides(hands, view, poseImage);
-    const measured = Object.fromEntries(
-        hands.map((landmarks, index) => [
-            sides[index],
-            measure(index, nearestArm(landmarks, poseImage), poseImage, poseWorld),
-        ]),
+const NEAR_ARM_HAND_LENGTHS = 2;
+
+function isNearAnArm(hand, pose) {
+    const wrists = armsWithVisibleWrist(pose).map((arm) => pose[arm.wrist]);
+    if (!wrists.length) {
+        return true;
+    }
+    const reach = NEAR_ARM_HAND_LENGTHS * apparentSize(hand);
+    return wrists.some(
+        (wrist) => Math.hypot(wrist.x - hand[HAND.wrist].x, wrist.y - hand[HAND.wrist].y) <= reach,
     );
-    return hands.length ? measured : null;
+}
+
+function labelHands(hands, pose, view, watching) {
+    if (watching === "right" || watching === "left") {
+        const biggest = hands.reduce((best, hand) =>
+            apparentSize(hand) > apparentSize(best) ? hand : best,
+        );
+        return [[watching, biggest]];
+    }
+    const sides = handSides(hands, view === "top" ? "front" : view, pose);
+    return hands.map((hand, index) => [sides[index], hand]);
+}
+
+function measureHand(result, index, pose, poseWorld, aspect) {
+    const image = result.landmarks[index];
+    const world = result.worldLandmarks[index];
+    const arm = nearestArm(image, pose);
+    return {
+        thumb: thumbFlexion(world),
+        spread: thumbSpread(image, aspect),
+        wristSideways: sidewaysWristBend(pose, arm, image, aspect),
+        wristUp: poseWorld ? (wristAngles(poseWorld, arm, world)?.extension ?? null) : null,
+        ...imagePoints(image, aspect),
+    };
 }
 
 /**
  * @param {TrackingResult} result
- * @param {?TrackingResult} pose
+ * @param {?TrackingResult} poseResult
  * @param {number} aspect
+ * @param {{ view: "front" | "top", watching: "right" | "left" | "both" }} options
  */
-export function postureFrom(result, pose, aspect) {
-    return eachHand(result, pose, "side", (index, arm, poseImage, poseWorld) => ({
-        thumb: thumbFlexion(result.worldLandmarks[index]),
-        wrist: poseWorld ? wristAngles(poseWorld, arm, result.worldLandmarks[index]) : null,
-        ...imagePoints(result.landmarks[index], aspect),
-    }));
-}
-
-/**
- * @param {TrackingResult} result
- * @param {?TrackingResult} pose
- * @param {number} aspect
- */
-export function topViewFrom(result, pose, aspect) {
-    return eachHand(result, pose, "front", (index, arm, poseImage) => ({
-        thumbSpread: thumbSpread(result.landmarks[index], aspect),
-        wristSideways: sidewaysWristBend(poseImage, arm, result.landmarks[index], aspect),
-    }));
+export function measureView(result, poseResult, aspect, { view, watching }) {
+    const pose = poseResult?.landmarks.length ? poseResult.landmarks[0] : null;
+    const poseWorld = poseResult?.worldLandmarks.length ? poseResult.worldLandmarks[0] : null;
+    const real = result.landmarks
+        .map((landmarks, index) => ({ landmarks, index }))
+        .filter(({ landmarks }) => isNearAnArm(landmarks, pose))
+        .slice(0, 2);
+    if (!real.length) {
+        return null;
+    }
+    const labelled = labelHands(
+        real.map(({ landmarks }) => landmarks),
+        pose,
+        view,
+        watching,
+    );
+    return Object.fromEntries(
+        labelled.map(([side, landmarks]) => {
+            const { index } = real.find((hand) => hand.landmarks === landmarks);
+            return [side, measureHand(result, index, pose, poseWorld, aspect)];
+        }),
+    );
 }

@@ -1,4 +1,4 @@
-import { HAND, POSE_ARMS, postureFrom } from "./posture.js";
+import { HAND, POSE_ARMS } from "./posture.js";
 
 const VISION_VERSION = "1.3.0";
 const VISION_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VISION_VERSION}`;
@@ -7,6 +7,8 @@ const HAND_MODEL =
 const POSE_MODEL =
     "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
 const POSE_EVERY_N_FRAMES = 2;
+const HAND_CONFIDENCE = 0.7;
+const HAND_TRACKING_CONFIDENCE = 0.6;
 const ELBOW_VISIBLE = 0.5;
 const ARM_SEGMENTS = Object.values(POSE_ARMS).flatMap((arm) => [
     [arm.shoulder, arm.elbow],
@@ -36,7 +38,11 @@ export function preferredCamera(cameras, role) {
         );
     }
     const back = cameras.filter((camera) => /back/i.test(camera.label));
-    return back.find((camera) => /ultra/i.test(camera.label)) ?? back[0] ?? null;
+    return (
+        back.find((camera) => !/ultra|tele|dual|triple|lidar/i.test(camera.label)) ??
+        back[0] ??
+        null
+    );
 }
 
 export async function listCameras() {
@@ -53,7 +59,13 @@ async function loadTrackers() {
         runningMode: "VIDEO",
     });
     const [hand, pose] = await Promise.all([
-        vision.HandLandmarker.createFromOptions(files, { ...options(HAND_MODEL), numHands: 2 }),
+        vision.HandLandmarker.createFromOptions(files, {
+            ...options(HAND_MODEL),
+            numHands: 2,
+            minHandDetectionConfidence: HAND_CONFIDENCE,
+            minHandPresenceConfidence: HAND_CONFIDENCE,
+            minTrackingConfidence: HAND_TRACKING_CONFIDENCE,
+        }),
         vision.PoseLandmarker.createFromOptions(files, { ...options(POSE_MODEL), numPoses: 1 }),
     ]);
     return { hand, pose, handConnections: vision.HandLandmarker.HAND_CONNECTIONS };
@@ -65,7 +77,7 @@ async function loadTrackers() {
  */
 
 export class CameraTracker {
-    constructor({ video, canvas, onPosture, measure = postureFrom }) {
+    constructor({ video, canvas, onPosture, measure }) {
         Object.assign(this, { video, canvas, onPosture, measure });
         /** @type {?Trackers} */
         this.trackers = null;

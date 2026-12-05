@@ -29,18 +29,22 @@ keyboard's own console. Nothing types into the page.
   press it. Each of the 12 thumb keys comes up four times. Timing uses the keyboard's clock.
   On v1 only the 10° keys (Space, Backspace) are within comfortable reach, so the other ten are
   measured for the v2 placement rather than used for typing.
-- **Camera**: watches the right hand from the side (an iPhone on a mount, used as the Mac's
-  camera through Continuity Camera) with MediaPipe hand and pose tracking in the browser. It turns
-  on only when you press Start camera, and no video is saved or sent; the page loads the MediaPipe
-  library and models from their public hosts the first time. With every right-half key press and
-  every right-ball roll it saves, for the hand on that key's side, the thumb's joint bends, the wrist's bend up and sideways, and
-  where the thumb tip sits compared with resting on the ball. Results shows the medians per thumb
-  key and for the ball. One side camera reads joint angles to within about 5 to 10 degrees;
-  sideways wrist bend is rough from the side.
-- **Second camera (iPad)**: the iPad, on its stand in front of the hands, opens its own page and
-  runs the hand tracking itself; it sends only timestamped angles (thumb spread, a rough sideways
-  wrist bend) to the Mac, and no video leaves it. Clocks are matched by quick round trips, so its
-  angles line up with key presses. See [iPad access](#ipad-access).
+- **Cameras**: two views of the hand under test, tracked with MediaPipe hand and pose tracking in
+  the browser. Each turns on only when started, and no video is saved or sent; the pages load the
+  MediaPipe library and models from their public hosts the first time.
+  - **iPhone, from above** (on its mount over the right half, as the Mac's camera through Continuity
+    Camera): the thumb's spread and bends and the wrist's sideways bend, with the thumb, the ball
+    and the thumb keys in one picture.
+  - **iPad, from the front** (on its stand beyond the keyboard, raised a little and tilted down 20 to
+    30 degrees at the half under test): the thumb tip's height compared with resting on the ball,
+    and the thumb's bends. It tracks the hand itself and sends only timestamped angles to the Mac;
+    see [iPad access](#ipad-access).
+
+  On the Mac each camera is set to watch the right or left hand (the iPad can also watch both, using
+  the shoulders to tell them apart). With every key press on the watched hand's side and every
+  right-ball roll, the angles from both cameras are saved; Results shows the medians per thumb key
+  and for the ball, each angle from the camera that sees it best. Without a calibration board each
+  angle is within about 5 to 10 degrees, and the wrist's upward bend is rough from either view.
 - **Results**: thumb keys ranked per half (colored on the drawing, green best) and lessons slowest
   first. `uv run keyfit-coach report` prints the same in a terminal.
 

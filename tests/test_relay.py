@@ -50,7 +50,7 @@ def test_the_mac_choice_of_camera_reaches_the_ipad_in_its_next_reply():
     upload(relay, code, device={"running": True, "current": "b", "cameras": [{"deviceId": "u", "label": "Back Ultra Wide Camera"}]})
     relay.want(camera="u", running=True)
 
-    assert upload(relay, code) == {"camera": "u", "running": True}
+    assert upload(relay, code) == {"camera": "u", "running": True, "watching": None}
     assert relay.snapshot()["device"]["cameras"][0]["label"] == "Back Ultra Wide Camera"
 
 
@@ -59,7 +59,7 @@ def test_a_stop_pressed_on_the_ipad_is_not_undone_by_an_older_mac_wish():
     code = relay.start()
     relay.want(running=True)
 
-    assert upload(relay, code, localChange={"running": False}) == {"camera": None, "running": False}
+    assert upload(relay, code, localChange={"running": False}) == {"camera": None, "running": False, "watching": None}
 
 
 def test_a_resumed_session_keeps_its_code_so_the_ipad_reconnects_by_itself():
@@ -69,3 +69,12 @@ def test_a_resumed_session_keeps_its_code_so_the_ipad_reconnects_by_itself():
     restarted.resume(code)
 
     assert upload(restarted, code) is not None
+
+
+def test_the_mac_tells_the_ipad_which_hand_it_watches():
+    relay = RemoteRelay()
+    code = relay.start()
+    relay.want(watching="left")
+    relay.want(watching="nonsense")
+
+    assert (upload(relay, code) or {}).get("watching") == "left"

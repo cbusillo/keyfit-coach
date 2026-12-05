@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import statistics
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -33,16 +34,16 @@ class LessonItem:
 @dataclass(frozen=True)
 class PostureGroup:
     label: str
-    side_samples: int
+    front_samples: int
     top_samples: int
     thumb_cmc: float | None
     thumb_mcp: float | None
     thumb_ip: float | None
-    wrist_extension: float | None
-    tip_height_vs_ball: float | None
     thumb_spread: float | None
     wrist_sideways: float | None
     wrist_sideways_from: str | None
+    wrist_up: float | None
+    tip_height_vs_ball: float | None
 
 
 @dataclass(frozen=True)
@@ -119,14 +120,17 @@ def median_or_none(values: list[float]) -> float | None:
     return round(statistics.median(values), 1) if values else None
 
 
-def is_side_view(sample: dict) -> bool:
-    return sample.get("view", "side") == "side"
+FRONT_VIEWS = {"front", "side"}
+
+
+def is_front_view(sample: dict) -> bool:
+    return sample.get("view", "side") in FRONT_VIEWS
 
 
 def ball_rest_heights(samples: list[dict]) -> dict[str, float]:
     by_session: dict[str, list[float]] = defaultdict(list)
     for sample in samples:
-        if sample["source"] == "ball" and is_side_view(sample):
+        if sample["source"] == "ball" and is_front_view(sample):
             by_session[sample["session"]].append(sample["tip"][1])
     return {session: statistics.median(heights) for session, heights in by_session.items()}
 
@@ -149,31 +153,38 @@ def summarize_posture(trials: list[dict]) -> list[PostureGroup]:
     return [summarize_posture_group(label, group, ball_heights) for label, group in sorted(by_label.items())]
 
 
+def numbers(samples: list[dict], read: Callable[[dict], object]) -> list[float]:
+    return [value for sample in samples if isinstance(value := read(sample), int | float)]
+
+
 def summarize_posture_group(label: str, samples: list[dict], ball_heights: dict[str, float]) -> PostureGroup:
-    side = [sample for sample in samples if is_side_view(sample)]
-    top = [sample for sample in samples if not is_side_view(sample)]
+    front = [sample for sample in samples if is_front_view(sample)]
+    top = [sample for sample in samples if not is_front_view(sample)]
 
     def joint(name: str) -> float | None:
-        return median_or_none([sample["thumb"][name] for sample in side])
+        return median_or_none(numbers(samples, lambda sample: (sample.get("thumb") or {}).get(name)))
 
-    def side_wrist(name: str) -> list[float]:
-        return [sample["wrist"][name] for sample in side if sample.get("wrist")]
+    def from_top_else_front(name: str) -> tuple[float | None, str | None]:
+        from_top = numbers(top, lambda sample: sample.get(name))
+        if from_top:
+            return median_or_none(from_top), "iPhone, from above"
+        from_front = numbers(front, lambda sample: sample.get(name))
+        return median_or_none(from_front), "iPad, rough" if from_front else None
 
-    heights = [height for sample in side if (height := tip_height_vs_ball(sample, ball_heights)) is not None]
-    top_sideways = [sample["wristSideways"] for sample in top if sample.get("wristSideways") is not None]
-    side_sideways = [abs(value) for value in side_wrist("deviation")]
+    heights = [height for sample in front if (height := tip_height_vs_ball(sample, ball_heights)) is not None]
+    wrist_sideways, wrist_sideways_from = from_top_else_front("wristSideways")
     return PostureGroup(
         label=label,
-        side_samples=len(side),
+        front_samples=len(front),
         top_samples=len(top),
         thumb_cmc=joint("cmc"),
         thumb_mcp=joint("mcp"),
         thumb_ip=joint("ip"),
-        wrist_extension=median_or_none(side_wrist("extension")),
+        thumb_spread=from_top_else_front("spread")[0],
+        wrist_sideways=wrist_sideways,
+        wrist_sideways_from=wrist_sideways_from,
+        wrist_up=median_or_none(numbers(front, lambda sample: sample.get("wristUp"))),
         tip_height_vs_ball=round(statistics.median(heights), 2) if heights else None,
-        thumb_spread=median_or_none([sample["thumbSpread"] for sample in top if sample.get("thumbSpread") is not None]),
-        wrist_sideways=median_or_none(top_sideways or side_sideways),
-        wrist_sideways_from="iPad, rough" if top_sideways else "iPhone, rough" if side_sideways else None,
     )
 
 
@@ -203,8 +214,8 @@ def format_report(report: Report) -> str:
     for group in report.posture:
         lines.append(
             f"  {group.label:<22} thumb base/middle/tip {group.thumb_cmc}/{group.thumb_mcp}/{group.thumb_ip} deg"
-            f"  spread {group.thumb_spread}  wrist up {group.wrist_extension} sideways {group.wrist_sideways}"
+            f"  spread {group.thumb_spread}  wrist up {group.wrist_up} (rough) sideways {group.wrist_sideways}"
             f" ({group.wrist_sideways_from})  tip vs ball {group.tip_height_vs_ball} hand lengths"
-            f"  ({group.side_samples} side, {group.top_samples} top samples)"
+            f"  ({group.front_samples} iPad, {group.top_samples} iPhone samples)"
         )
     return "\n".join(lines)

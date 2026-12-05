@@ -10,6 +10,7 @@ CODE_DIGITS = 6
 PREVIEW_PREFIX = "data:image/jpeg;base64,"
 MAX_PREVIEW_CHARACTERS = 60_000
 MAX_CAMERAS = 8
+WATCHING = ("right", "left", "both")
 
 
 def server_time_ms() -> float:
@@ -26,6 +27,7 @@ def device_state(state: object) -> dict | None:
         "running": state.get("running") is True,
         "current": state.get("current") if isinstance(state.get("current"), str) else None,
         "needsTap": state.get("needsTap") is True,
+        "watching": state.get("watching") if state.get("watching") in WATCHING else None,
         "cameras": [
             {"deviceId": str(camera.get("deviceId", "")), "label": str(camera.get("label", ""))}
             for camera in cameras[:MAX_CAMERAS]
@@ -61,7 +63,7 @@ class RemoteRelay:
         self.frames.clear()
         self.preview = None
         self.device = None
-        self.wanted = {"camera": None, "running": None}
+        self.wanted = {"camera": None, "running": None, "watching": None}
 
     def is_current(self, code: object) -> bool:
         return isinstance(code, str) and self.code is not None and secrets.compare_digest(code, self.code)
@@ -100,8 +102,10 @@ class RemoteRelay:
         if isinstance(change.get("camera"), str):
             self.wanted["camera"] = change["camera"]
 
-    def want(self, camera: object = None, running: object = None) -> None:
+    def want(self, camera: object = None, running: object = None, watching: object = None) -> None:
         with self.lock:
+            if watching in WATCHING:
+                self.wanted["watching"] = watching
             if isinstance(camera, str):
                 self.wanted["camera"] = camera
             if isinstance(running, bool):

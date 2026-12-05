@@ -6,9 +6,8 @@ import {
     POSE_ARMS,
     flexionAt,
     handSides,
-    topViewFrom,
+    measureView,
     nearestArm,
-    postureFrom,
     sidewaysWristBend,
     thumbFlexion,
     thumbSpread,
@@ -88,14 +87,14 @@ test("from above, a hand in line with the forearm has no sideways bend", () => {
     close(sidewaysWristBend(pose, POSE_RIGHT_ARM, hand, 1), 45);
 });
 
-test("the iPad, close to the hands, uses its back ultra-wide camera", async () => {
+test("the iPad uses its plain back camera: the ultra-wide skews the angles", async () => {
     const { preferredCamera } = await import("../js/camera.js");
     const cameras = [
         { deviceId: "f", label: "Front Camera" },
         { deviceId: "u", label: "Back Ultra Wide Camera" },
         { deviceId: "b", label: "Back Camera" },
     ];
-    assert.equal(preferredCamera(cameras, "front").deviceId, "u");
+    assert.equal(preferredCamera(cameras, "front").deviceId, "b");
     assert.equal(
         preferredCamera(
             [
@@ -126,7 +125,10 @@ test("the iPad's first real-hand case: the owner's right hand on the left of the
         worldLandmarks: [hand],
         handedness: [[{ categoryName: "Right", score: 0.97 }]],
     };
-    assert.deepEqual(Object.keys(topViewFrom(result, null, 16 / 9)), ["right"]);
+    assert.deepEqual(
+        Object.keys(measureView(result, null, 16 / 9, { view: "front", watching: "both" })),
+        ["right"],
+    );
 });
 
 test("from the iPhone at the owner's right side, the nearer, bigger hand is the right one", () => {
@@ -155,9 +157,9 @@ test("two tracked hands give separate left and right postures", () => {
             [{ categoryName: "Right", score: 0.9 }],
         ],
     };
-    const posture = postureFrom(result, null, 1);
+    const posture = measureView(result, null, 1, { view: "front", watching: "both" });
     assert.deepEqual(Object.keys(posture).sort(), ["left", "right"]);
-    assert.equal(posture.right.wrist, null);
+    assert.equal(posture.right.wristUp, null);
 });
 
 function facingPose({
@@ -197,4 +199,44 @@ test("the iPad's second real-hand case: the right hand at x 0.6, its arm coming 
 
 test("without a visible arm, the iPad falls back to the hand's place in the picture", () => {
     assert.deepEqual(handSides([handAt(0.3)], "front", []), ["right"]);
+});
+
+const poseResult = (landmarks) => ({ landmarks: [landmarks], worldLandmarks: [landmarks] });
+
+test("a frame with no hand gives no readings", () => {
+    assert.equal(
+        measureView({ landmarks: [], worldLandmarks: [] }, null, 1, {
+            view: "front",
+            watching: "right",
+        }),
+        null,
+    );
+});
+
+test("a hand drawn on the torso, far from both wrists the pose sees, is dropped", () => {
+    const pose = facingPose({
+        rightShoulderX: 0.3,
+        rightWristX: 0.2,
+        leftShoulderX: 0.7,
+        leftWristX: 0.8,
+        rightIndex: POSE_ARMS.right,
+        leftIndex: POSE_ARMS.left,
+    });
+    const torsoHand = handAt(0.5, 0.05);
+    torsoHand[HAND.wrist] = point(0.5, 0.35);
+    torsoHand[HAND.middleMcp] = point(0.5, 0.3);
+    const result = { landmarks: [torsoHand], worldLandmarks: [torsoHand] };
+    assert.equal(
+        measureView(result, poseResult(pose), 1, { view: "front", watching: "both" }),
+        null,
+    );
+});
+
+test("a camera set to watch the right hand labels what it sees right, wherever it sits in the picture", () => {
+    const hand = handAt(0.9);
+    const result = { landmarks: [hand], worldLandmarks: [hand] };
+    assert.deepEqual(
+        Object.keys(measureView(result, null, 1, { view: "top", watching: "right" })),
+        ["right"],
+    );
 });

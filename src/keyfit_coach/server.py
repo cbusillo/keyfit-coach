@@ -274,7 +274,7 @@ class TutorHandler(CoachHandler):
         if self.path == "/api/remote/control":
             body = self.read_json_body()
             if isinstance(body, dict):
-                RELAY.want(camera=body.get("camera"), running=body.get("running"))
+                RELAY.want(camera=body.get("camera"), running=body.get("running"), watching=body.get("watching"))
             self.send_json({"saved": True})
             return
         if self.path == "/api/page-state":

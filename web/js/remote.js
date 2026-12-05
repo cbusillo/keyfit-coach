@@ -1,7 +1,7 @@
 import { CameraChoice } from "./camera-choice.js";
 import { CameraTracker, listCameras } from "./camera.js";
 import { perHandReadout, trackingStatus } from "./hand-status.js";
-import { topViewFrom } from "./posture.js";
+import { measureView } from "./posture.js";
 import { ServerClock } from "./server-clock.js";
 
 const TICK_MS = 100;
@@ -12,6 +12,7 @@ const STATUS_EVERY_MS = 250;
 const VIEW = "front";
 const CAMERA_CHOICE_KEY = "keyfit-coach-ipad-camera";
 const RUNNING_KEY = "keyfit-coach-ipad-running";
+const WATCHING_KEY = "keyfit-coach-ipad-watching";
 const PREVIEW_WIDTH = 320;
 const PREVIEW_QUALITY = 0.6;
 
@@ -34,10 +35,12 @@ class RemoteCamera {
         this.localChange = null;
         this.needsTap = false;
         this.changing = false;
+        this.watching = localStorage.getItem(WATCHING_KEY) ?? "right";
         this.tracker = new CameraTracker({
             video: byId("camera-video"),
             canvas: byId("camera-overlay"),
-            measure: topViewFrom,
+            measure: (hands, pose, aspect) =>
+                measureView(hands, pose, aspect, { view: "front", watching: this.watching }),
             onPosture: (captureMs, posture, status) => this.onPosture(captureMs, posture, status),
         });
         this.choice = new CameraChoice({
@@ -142,7 +145,8 @@ class RemoteCamera {
         byId("camera-readout").textContent = perHandReadout(
             posture,
             (hand) =>
-                `thumb spread ${degrees(hand.thumbSpread)}, wrist sideways ${degrees(hand.wristSideways)}.`,
+                `thumb bend ${degrees(hand.thumb.cmc)} / ${degrees(hand.thumb.mcp)} / ${degrees(hand.thumb.ip)}, ` +
+                `spread ${degrees(hand.spread)}, wrist sideways ${degrees(hand.wristSideways)}, up ${degrees(hand.wristUp)}.`,
         );
     }
 
@@ -152,6 +156,7 @@ class RemoteCamera {
             running: this.tracker.running,
             current: this.tracker.stream?.getVideoTracks()[0]?.getSettings().deviceId ?? null,
             needsTap: this.needsTap,
+            watching: this.watching,
             cameras: cameras.map((camera) => ({ deviceId: camera.deviceId, label: camera.label })),
         };
     }
@@ -217,6 +222,10 @@ class RemoteCamera {
             return;
         }
         const { wanted } = reply;
+        if (wanted.watching && wanted.watching !== this.watching) {
+            this.watching = wanted.watching;
+            localStorage.setItem(WATCHING_KEY, wanted.watching);
+        }
         if (wanted.running === true && !this.tracker.running && !this.needsTap) {
             await this.start(wanted.camera);
         } else if (wanted.running === false && this.tracker.running) {
