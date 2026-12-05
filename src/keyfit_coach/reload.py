@@ -77,12 +77,11 @@ def watch(server: subprocess.Popen, root: Path, port: int) -> None:
 
 def run(server_args: list[str], port: int, root: Path) -> None:
     args = server_args
-    server: subprocess.Popen | None = None
-    try:
-        while True:
-            server = start_server(args)
-            args = [*server_args, "--no-browser"]
+    while True:
+        server = start_server(args)
+        args = [*server_args, "--no-browser"]
+        try:
             watch(server, root, port)
-    except KeyboardInterrupt:
-        if server is not None:
+        except KeyboardInterrupt:
             stop_server(server)
+            return
