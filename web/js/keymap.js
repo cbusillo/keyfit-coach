@@ -2,7 +2,14 @@ const TRANSPARENT = "____";
 const NO_KEY = "XXXX";
 const MODIFIER = /^KC_[LR](SFT|CTL|ALT|GUI)$/;
 const LAYER_KEY = /^MO\((\w+)\)$/;
-const MOUSE_SETTING_KEYS = new Set(["SNIPE", "DRAG_SCROLL", "SPD_DN", "SPD_UP"]);
+const MOUSE_SETTING_KEYS = new Set([
+    "SNIPE",
+    "DRAG_SCROLL",
+    "SPD_DN",
+    "SPD_UP",
+    "SCRL_DN",
+    "SCRL_UP",
+]);
 
 const LABELS = {
     KC_SPC: "Space",
@@ -60,6 +67,8 @@ const LABELS = {
     DRAG_SCROLL: "Scroll",
     SPD_DN: "Slower",
     SPD_UP: "Faster",
+    SCRL_DN: "Scroll slower",
+    SCRL_UP: "Scroll faster",
     QK_BOOT: "Flash",
     [NO_KEY]: "",
 };

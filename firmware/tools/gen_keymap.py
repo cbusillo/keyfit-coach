@@ -81,7 +81,7 @@ def nav_layer() -> Grid:
             SIX_BLANKS,
             ["KC_HOME", "KC_PGDN", "KC_PGUP", "KC_END", None, None],
             ["KC_LEFT", "KC_DOWN", "KC_UP", "KC_RGHT", None, None],
-            SIX_BLANKS,
+            [None, None, "SCRL_DN", "SCRL_UP", None, None],
         ],
         SIX_BLANKS,
     )
@@ -152,7 +152,11 @@ def keymaps_block() -> str:
         "// Raw matrix [row][col], 14 x 7, measured Dec 4 2026 (firmware/tools/gen_keymap.py writes this block).\n"
         "const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {\n"
         + layer_block("_BASE", base_layer(), "keys match the printed caps; thumbs are placeholders for the thumb test")
-        + layer_block("_NAV", nav_layer(), "hold left thumb 210 deg: arrows on HJKL, page keys on YUIO; B = flashing mode (left)")
+        + layer_block(
+            "_NAV",
+            nav_layer(),
+            "hold left thumb 210 deg: arrows on HJKL, pages on YUIO, left-ball scroll speed on , and .; B = flashing mode (left)",
+        )
         + layer_block(
             "_SYM",
             sym_layer(),
