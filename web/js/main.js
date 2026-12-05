@@ -1,4 +1,5 @@
 import { Board } from "./board.js";
+import { CameraPanel } from "./camera-panel.js";
 import { Keycodes, parseCustomKeycodes } from "./keycodes.js";
 import { LABELED_CODES, labelFor, parseKeymap, parseLayerNames, resolveKey } from "./keymap.js";
 import { KeymapSync } from "./keymap-sync.js";
@@ -7,6 +8,7 @@ import { LessonRunner } from "./lesson-runner.js";
 import { LESSON_ITEMS } from "./lessons.js";
 import { KeyboardState } from "./state.js";
 import { ThumbTest } from "./thumb-test.js";
+import { fillTable } from "./tables.js";
 import { KeyboardView } from "./view.js";
 
 const WHEEL_MATCH_MS = 300;
@@ -117,6 +119,12 @@ class App {
             ui: this,
             save,
         });
+        this.cameraPanel = new CameraPanel({
+            clock: { offset: () => this.board.clock.offset() },
+            layout,
+            save,
+            newSessionId,
+        });
         this.refreshLabels();
         this.listen();
     }
@@ -131,7 +139,10 @@ class App {
     listen() {
         this.onBoard("status", (detail) => this.showConnection(detail.connected));
         this.onBoard("via", (detail) => detail.available && this.keymapSync.connect());
-        this.onBoard("KEY", (detail) => this.onKey(detail));
+        this.onBoard("KEY", (detail) => {
+            this.onKey(detail);
+            this.cameraPanel.recorder.onKey(detail);
+        });
         this.onBoard("LAYER", (detail) => {
             this.state.setFirmwareLayers(detail.mask);
             this.refreshLabels();
@@ -139,6 +150,7 @@ class App {
         this.onBoard("MOVE", (detail) => {
             this.view.flashBall(detail.side);
             this.thumbTest.onMove(detail);
+            this.cameraPanel.recorder.onMove(detail);
         });
         this.onBoard("SCROLL", (detail) =>
             this.lessons.onScroll(detail, this.recentWheelDirection()),
@@ -258,6 +270,9 @@ class App {
             panel.hidden = panel.dataset.panel !== name;
         }
         this.view.setRanking(new Map());
+        if (name === "camera") {
+            void this.cameraPanel.fillCameraChoices();
+        }
         if (name === "results") {
             void this.showResults();
         }
@@ -340,6 +355,7 @@ class App {
         const report = await fetchJson("/api/report");
         this.renderThumbResults(report.thumb_positions);
         this.renderLessonResults(report.lesson_items);
+        this.cameraPanel.renderResults(report.posture);
         byId("results-summary").textContent = summarize(report, this.layout);
     }
 
@@ -426,20 +442,6 @@ function layerNote(item) {
     return item.recent_layer_median_ms === null
         ? name
         : `${name}: ${item.recent_layer_median_ms} ms`;
-}
-
-function fillTable(table, caption, headings, rows) {
-    const cell = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
-    const row = (tag, values) => {
-        const tr = document.createElement("tr");
-        tr.append(...values.map((value) => cell(tag, value)));
-        return tr;
-    };
-    table.replaceChildren(
-        cell("caption", caption),
-        row("th", headings),
-        ...rows.map((values) => row("td", values)),
-    );
 }
 
 function summarize(report, layout) {

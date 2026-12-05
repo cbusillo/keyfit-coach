@@ -36,6 +36,8 @@ Evidence: [README.md](README.md).
 - Practice results live outside the repo (`~/Library/Application Support/keyfit-coach`).
   The repository is public: never commit results, recordings, hand scans or
   anything about the Director's health.
+- The camera turns on only when the Director presses Start camera. Never store or send video;
+  posture numbers stay in the data folder with the other results.
 - Flash only the USB (left) half, and only when the Director has put it in
   flashing mode or asked.
 - Use `.github/github.json` for repo commands and quality gates.

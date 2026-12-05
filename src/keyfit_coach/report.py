@@ -31,10 +31,23 @@ class LessonItem:
 
 
 @dataclass(frozen=True)
+class PostureGroup:
+    label: str
+    samples: int
+    thumb_cmc: float | None
+    thumb_mcp: float | None
+    thumb_ip: float | None
+    wrist_extension: float | None
+    wrist_deviation: float | None
+    tip_height_vs_ball: float | None
+
+
+@dataclass(frozen=True)
 class Report:
     sessions: int
     thumb_positions: list[ThumbPosition]
     lesson_items: list[LessonItem]
+    posture: list[PostureGroup]
 
     def to_json(self) -> dict:
         return asdict(self)
@@ -90,11 +103,68 @@ def summarize_lesson_item(item: str, trials: list[dict]) -> LessonItem:
     )
 
 
+def posture_label(sample: dict) -> str:
+    if sample["source"] == "ball":
+        return "Ball (right)"
+    if sample.get("keyKind") == "thumb":
+        return f"Right thumb key {sample['angle']}°"
+    return "Right finger keys"
+
+
+def median_or_none(values: list[float]) -> float | None:
+    return round(statistics.median(values), 1) if values else None
+
+
+def ball_rest_heights(samples: list[dict]) -> dict[str, float]:
+    by_session: dict[str, list[float]] = defaultdict(list)
+    for sample in samples:
+        if sample["source"] == "ball":
+            by_session[sample["session"]].append(sample["tip"][1])
+    return {session: statistics.median(heights) for session, heights in by_session.items()}
+
+
+def tip_height_vs_ball(sample: dict, ball_heights: dict[str, float]) -> float | None:
+    ball_height = ball_heights.get(sample["session"])
+    if ball_height is None or not sample["handLength"]:
+        return None
+    return (ball_height - sample["tip"][1]) / sample["handLength"]
+
+
+def summarize_posture(trials: list[dict]) -> list[PostureGroup]:
+    samples = [trial for trial in trials if trial.get("kind") == "posture"]
+    ball_heights = ball_rest_heights(samples)
+    by_label: dict[str, list[dict]] = defaultdict(list)
+    for sample in samples:
+        by_label[posture_label(sample)].append(sample)
+    return [summarize_posture_group(label, group, ball_heights) for label, group in sorted(by_label.items())]
+
+
+def summarize_posture_group(label: str, samples: list[dict], ball_heights: dict[str, float]) -> PostureGroup:
+    def joint(name: str) -> float | None:
+        return median_or_none([sample["thumb"][name] for sample in samples])
+
+    def wrist(name: str) -> float | None:
+        return median_or_none([sample["wrist"][name] for sample in samples if sample.get("wrist")])
+
+    heights = [height for sample in samples if (height := tip_height_vs_ball(sample, ball_heights)) is not None]
+    return PostureGroup(
+        label=label,
+        samples=len(samples),
+        thumb_cmc=joint("cmc"),
+        thumb_mcp=joint("mcp"),
+        thumb_ip=joint("ip"),
+        wrist_extension=wrist("extension"),
+        wrist_deviation=wrist("deviation"),
+        tip_height_vs_ball=round(statistics.median(heights), 2) if heights else None,
+    )
+
+
 def build_report(trials: list[dict]) -> Report:
     return Report(
         sessions=len({trial["session"] for trial in trials}),
         thumb_positions=rank_thumb_positions(trials),
         lesson_items=summarize_lesson_items(trials),
+        posture=summarize_posture(trials),
     )
 
 
@@ -110,5 +180,12 @@ def format_report(report: Report) -> str:
         layer = f"  via {item.layer}: {item.recent_layer_median_ms} ms after the layer key" if item.layer else ""
         lines.append(
             f"  {item.item:<14} {item.recent_median_ms:>5} ms  errors {item.error_rate:.0%}  ({item.attempts} tries){layer}"
+        )
+    lines += ["", "Right hand from the camera (medians; one side camera, joint angles within about 5 to 10 degrees)"]
+    for group in report.posture:
+        lines.append(
+            f"  {group.label:<22} thumb base/middle/tip {group.thumb_cmc}/{group.thumb_mcp}/{group.thumb_ip} deg"
+            f"  wrist up {group.wrist_extension} sideways {group.wrist_deviation} deg"
+            f"  tip vs ball {group.tip_height_vs_ball} hand lengths  ({group.samples} samples)"
         )
     return "\n".join(lines)

@@ -25,6 +25,14 @@ keyboard's own console. Nothing types into the page.
   press it. Each of the 12 thumb keys comes up four times. Timing uses the keyboard's clock.
   On v1 only the 10° keys (Space, Backspace) are within comfortable reach, so the other ten are
   measured for the v2 placement rather than used for typing.
+- **Camera**: watches the right hand from the side (an iPhone on a mount, used as the Mac's
+  camera through Continuity Camera) with MediaPipe hand and pose tracking in the browser. It turns
+  on only when you press Start camera, and no video is saved or sent; the page loads the MediaPipe
+  library and models from their public hosts the first time. With every right-half key press and
+  every right-ball roll it saves the thumb's joint bends, the wrist's bend up and sideways, and
+  where the thumb tip sits compared with resting on the ball. Results shows the medians per thumb
+  key and for the ball. One side camera reads joint angles to within about 5 to 10 degrees;
+  sideways wrist bend is rough from the side.
 - **Results**: thumb keys ranked per half (colored on the drawing, green best) and lessons slowest
   first. `uv run keyfit-coach report` prints the same in a terminal.
 

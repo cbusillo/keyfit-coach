@@ -29,3 +29,32 @@ def test_lesson_item_speed_reflects_recent_attempts_not_the_first_slow_ones():
 
     assert report.lesson_items[0].recent_median_ms == 400
     assert report.sessions == 2
+
+
+def posture(source: str, tip_y: float, cmc: float, extension: float | None = 20.0, **key: object) -> dict:
+    wrist = {"extension": extension, "deviation": 0.0} if extension is not None else None
+    sample = {"kind": "posture", "session": "s1", "source": source, "tip": [0.5, tip_y], "handLength": 0.2}
+    return {**sample, "thumb": {"cmc": cmc, "mcp": 10.0, "ip": 5.0}, "wrist": wrist, **key}
+
+
+def test_a_thumb_key_reached_by_dropping_the_thumb_shows_below_the_ball():
+    trials = [
+        posture("ball", 0.50, 10.0),
+        posture("ball", 0.52, 12.0),
+        posture("key", 0.61, 30.0, keyKind="thumb", angle=110),
+    ]
+
+    groups = {group.label: group for group in build_report(trials).posture}
+
+    assert groups["Right thumb key 110°"].tip_height_vs_ball == -0.5
+    assert groups["Right thumb key 110°"].thumb_cmc == 30.0
+    assert groups["Ball (right)"].samples == 2
+
+
+def test_wrist_angles_ignore_frames_where_the_elbow_was_out_of_view():
+    trials = [posture("key", 0.5, 10.0, keyKind="finger"), posture("key", 0.5, 10.0, extension=None, keyKind="finger")]
+
+    group = build_report(trials).posture[0]
+
+    assert group.wrist_extension == 20.0
+    assert group.tip_height_vs_ball is None

@@ -339,3 +339,59 @@ th {
 #keymap-source {
     font-size: 13px;
 }
+
+.camera {
+    display: flex;
+    gap: 24px;
+    align-items: flex-start;
+}
+
+.camera-view {
+    position: relative;
+    width: min(55vw, 720px);
+    aspect-ratio: 16 / 9;
+    background: #0d0f12;
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.camera-view video,
+.camera-view canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.camera-side {
+    flex: 1;
+    max-width: 52ch;
+}
+
+.camera-side select {
+    font: inherit;
+    color: var(--ink);
+    background: #2c3038;
+    border: 1px solid #3b404a;
+    border-radius: 8px;
+    padding: 6px;
+    max-width: 18em;
+}
+
+#camera-status.good {
+    color: var(--right);
+}
+
+#camera-status.warn {
+    color: var(--target);
+}
+
+.readout {
+    font-variant-numeric: tabular-nums;
+}
+
+.guide {
+    color: var(--muted);
+    padding-left: 1.2em;
+}

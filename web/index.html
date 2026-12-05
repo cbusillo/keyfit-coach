@@ -12,6 +12,7 @@
             <nav>
                 <button data-tab="learn" class="active">Learn</button>
                 <button data-tab="thumb">Thumb test</button>
+                <button data-tab="camera">Camera</button>
                 <button data-tab="results">Results</button>
             </nav>
             <div class="status">
@@ -54,11 +55,67 @@
                     </div>
                 </div>
 
+                <div data-panel="camera" hidden>
+                    <div class="camera">
+                        <div class="camera-view">
+                            <video id="camera-video" playsinline muted></video>
+                            <canvas id="camera-overlay"></canvas>
+                        </div>
+                        <div class="camera-side">
+                            <p class="hint">
+                                The camera turns on only when you press Start and stays on this Mac:
+                                no video is saved or sent. Only the angles are saved, with each key
+                                press. Keep it running during lessons and the thumb test.
+                            </p>
+                            <div class="controls">
+                                <select id="camera-choice"></select>
+                                <button id="camera-start">Start camera</button>
+                                <button id="camera-stop" class="secondary" hidden>
+                                    Stop camera
+                                </button>
+                            </div>
+                            <p id="camera-status" class="hint"></p>
+                            <p id="camera-readout" class="readout"></p>
+                            <details open>
+                                <summary>Placing the iPhone</summary>
+                                <ol class="guide">
+                                    <li>
+                                        Put the iPhone on its mount to the right of the right half,
+                                        landscape, about 40 to 50 cm from the trackball.
+                                    </li>
+                                    <li>
+                                        Lens about 8 to 10 cm above the desk, level with the top of
+                                        the trackball. Keep the phone straight up, not tilted down.
+                                    </li>
+                                    <li>
+                                        Aim it straight across at the right hand, from the side.
+                                    </li>
+                                    <li>
+                                        In the picture you should see the fingertips, the whole
+                                        thumb, the wrist and the elbow. If the elbow is cut off,
+                                        move the phone back.
+                                    </li>
+                                    <li>
+                                        Light from the front or above; a plain wall behind the hand
+                                        helps.
+                                    </li>
+                                    <li>
+                                        Pick the iPhone in the camera list (Continuity Camera: the
+                                        iPhone near the Mac, same Apple Account). The status line
+                                        turns green when the hand and the elbow are both found.
+                                    </li>
+                                </ol>
+                            </details>
+                        </div>
+                    </div>
+                </div>
+
                 <div data-panel="results" hidden>
                     <p class="hint" id="results-summary"></p>
                     <div class="results">
                         <table id="thumb-results"></table>
                         <table id="lesson-results"></table>
+                        <table id="posture-results"></table>
                     </div>
                 </div>
             </section>

@@ -67,7 +67,7 @@ def append_trial(trial: dict) -> None:
 
 
 def is_valid_trial(trial: object) -> TypeGuard[dict]:
-    return isinstance(trial, dict) and trial.get("kind") in {"thumb", "lesson"} and isinstance(trial.get("session"), str)
+    return isinstance(trial, dict) and trial.get("kind") in {"thumb", "lesson", "posture"} and isinstance(trial.get("session"), str)
 
 
 def is_valid_layout(layout: object) -> TypeGuard[dict]:
