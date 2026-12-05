@@ -14,6 +14,8 @@ const RUNNING_KEY = "keyfit-coach-ipad-running";
 const WATCHING_KEY = "keyfit-coach-ipad-watching";
 const VIEW_KEY = "keyfit-coach-device-view";
 const DEVICE_ID_KEY = "keyfit-coach-device-id";
+const ZOOM_KEY_PREFIX = "keyfit-coach-zoom-";
+const ZOOM_TOLERANCE = 0.01;
 const VIEW_NAMES = { top: "looking down from above", front: "in front of the hands" };
 const PREVIEW_WIDTH = 320;
 const PREVIEW_QUALITY = 0.6;
@@ -109,6 +111,7 @@ class RemoteCamera {
                 deviceId ? { deviceId } : this.choice.firstRequest(),
             );
             await this.choice.fill(opened.deviceId);
+            await this.applySavedZoom();
             localStorage.setItem(RUNNING_KEY, "1");
             this.needsTap = false;
             this.showRunning(true);
@@ -141,6 +144,7 @@ class RemoteCamera {
         this.changing = true;
         try {
             const opened = await this.tracker.start({ deviceId });
+            await this.applySavedZoom();
             cameraChoice().value = opened.deviceId ?? deviceId;
         } finally {
             this.changing = false;
@@ -171,11 +175,60 @@ class RemoteCamera {
         );
     }
 
+    /** @returns {?MediaStreamTrack} */
+    videoTrack() {
+        return this.tracker.stream?.getVideoTracks()[0] ?? null;
+    }
+
+    /** @returns {?{ min: number, max: number, step: number, value: ?number }} */
+    zoomRange() {
+        const track = this.videoTrack();
+        const capabilities = /** @type {{ zoom?: { min: number, max: number, step: number } }} */ (
+            track?.getCapabilities?.() ?? {}
+        );
+        if (!capabilities.zoom || capabilities.zoom.min >= capabilities.zoom.max) {
+            return null;
+        }
+        /** @type {{ zoom?: number }} */
+        const settings = track.getSettings();
+        return { ...capabilities.zoom, value: settings.zoom ?? null };
+    }
+
+    async applyZoom(zoom) {
+        const range = this.zoomRange();
+        if (!range) {
+            return;
+        }
+        const clamped = Math.min(range.max, Math.max(range.min, zoom));
+        await this.videoTrack().applyConstraints(
+            /** @type {MediaTrackConstraints} */ ({ advanced: [{ zoom: clamped }] }),
+        );
+        localStorage.setItem(
+            ZOOM_KEY_PREFIX + this.videoTrack().getSettings().deviceId,
+            String(clamped),
+        );
+    }
+
+    async applySavedZoom() {
+        const saved = localStorage.getItem(
+            ZOOM_KEY_PREFIX + this.videoTrack()?.getSettings().deviceId,
+        );
+        if (saved !== null) {
+            await this.applyZoom(Number(saved));
+        }
+    }
+
+    setup() {
+        const track = this.videoTrack();
+        return track ? { lens: track.label, zoom: this.zoomRange()?.value ?? null } : null;
+    }
+
     async deviceState() {
         const cameras = await listCameras();
         return {
             running: this.tracker.running,
-            current: this.tracker.stream?.getVideoTracks()[0]?.getSettings().deviceId ?? null,
+            current: this.videoTrack()?.getSettings().deviceId ?? null,
+            zoom: this.zoomRange(),
             needsTap: this.needsTap,
             watching: this.watching,
             cameras: cameras.map((camera) => ({ deviceId: camera.deviceId, label: camera.label })),
@@ -192,6 +245,7 @@ class RemoteCamera {
             name: this.name,
             view: this.view,
             frames: this.queue.splice(0),
+            setup: this.setup(),
         };
         if (now - this.lastPreviewMs >= PREVIEW_EVERY_MS && this.tracker.running) {
             body.preview = this.previewImage();
@@ -266,11 +320,23 @@ class RemoteCamera {
         } else if (wanted.running === false && this.tracker.running) {
             this.stop();
         } else if (wanted.camera && this.tracker.running) {
-            const current = this.tracker.stream?.getVideoTracks()[0]?.getSettings().deviceId;
+            const current = this.videoTrack()?.getSettings().deviceId;
             if (current && current !== wanted.camera) {
                 localStorage.setItem(CAMERA_CHOICE_KEY, wanted.camera);
                 await this.switchCamera(wanted.camera, false);
             }
+        }
+        await this.followZoom(wanted.zoom);
+    }
+
+    async followZoom(zoom) {
+        const current = this.zoomRange()?.value;
+        if (
+            typeof zoom === "number" &&
+            current != null &&
+            Math.abs(current - zoom) > ZOOM_TOLERANCE
+        ) {
+            await this.applyZoom(zoom);
         }
     }
 

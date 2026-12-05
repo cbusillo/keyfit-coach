@@ -39,8 +39,8 @@ export class PostureRecorder {
         this.session = null;
     }
 
-    addFrame(captureMs, posture) {
-        this.frames.push({ captureMs, posture });
+    addFrame(captureMs, posture, setup = null) {
+        this.frames.push({ captureMs, posture, setup });
         while (this.frames[0].captureMs < captureMs - FRAME_HISTORY_MS) {
             this.frames.shift();
         }
@@ -118,6 +118,8 @@ export class PostureRecorder {
             session: this.session,
             at: new Date().toISOString(),
             camera: this.camera,
+            lens: nearest.setup?.lens ?? null,
+            zoom: nearest.setup?.zoom ?? null,
             frameGapMs: Math.round(gapMs),
             eventPageMs: Math.round(pageMs),
             hand,

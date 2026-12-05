@@ -33,12 +33,35 @@ def device_state(state: object) -> dict | None:
         "current": state.get("current") if isinstance(state.get("current"), str) else None,
         "needsTap": state.get("needsTap") is True,
         "watching": state.get("watching") if state.get("watching") in WATCHING else None,
+        "zoom": zoom_range(state.get("zoom")),
         "cameras": [
             {"deviceId": str(camera.get("deviceId", "")), "label": str(camera.get("label", ""))}
             for camera in cameras[:MAX_CAMERAS]
             if isinstance(camera, dict)
         ],
     }
+
+
+def number(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value)
+
+
+def zoom_range(zoom: object) -> dict | None:
+    if not isinstance(zoom, dict):
+        return None
+    checked = {name: number(zoom.get(name)) for name in ("min", "max", "step", "value")}
+    if None in (checked["min"], checked["max"]) or checked["min"] >= checked["max"]:
+        return None
+    return checked
+
+
+def camera_setup(setup: object) -> dict | None:
+    if not isinstance(setup, dict):
+        return None
+    lens = setup.get("lens")
+    return {"lens": lens[:MAX_NAME_LENGTH] if isinstance(lens, str) else None, "zoom": number(setup.get("zoom"))}
 
 
 def first_view(name: str) -> str:
@@ -69,7 +92,7 @@ class RemoteRelay:
             return None
         with self.lock:
             device = self.known_device(device_id, body.get("name"))
-            self.take_frames(device_id, body.get("view"), body.get("frames"))
+            self.take_frames(device_id, body.get("view"), body.get("frames"), camera_setup(body.get("setup")))
             self.take_preview(device, body.get("preview"))
             self.take_device_state(device, body.get("device"))
             self.take_local_change(device, body.get("localChange"))
@@ -91,12 +114,14 @@ class RemoteRelay:
             oldest = min(self.devices, key=lambda device_id: self.devices[device_id].seen_at)
             del self.devices[oldest]
 
-    def take_frames(self, device_id: str, view: object, frames: object) -> None:
+    def take_frames(self, device_id: str, view: object, frames: object, setup: dict | None) -> None:
         if view not in VIEWS or not isinstance(frames, list):
             return
         for frame in frames:
             if isinstance(frame, dict) and isinstance(frame.get("t"), int | float):
-                self.frames.append({"t": frame["t"], "view": view, "deviceId": device_id, "posture": frame.get("posture")})
+                self.frames.append(
+                    {"t": frame["t"], "view": view, "deviceId": device_id, "setup": setup, "posture": frame.get("posture")}
+                )
 
     @staticmethod
     def take_preview(device: CameraDevice, image: object) -> None:
@@ -127,8 +152,11 @@ class RemoteRelay:
                 device.wanted["watching"] = wish["watching"]
             if wish.get("view") in VIEWS:
                 device.wanted["view"] = wish["view"]
-            if isinstance(wish.get("camera"), str):
+            if isinstance(wish.get("camera"), str) and wish["camera"] != device.wanted.get("camera"):
                 device.wanted["camera"] = wish["camera"]
+                device.wanted.pop("zoom", None)
+            if number(wish.get("zoom")) is not None:
+                device.wanted["zoom"] = number(wish["zoom"])
             if isinstance(wish.get("running"), bool):
                 device.wanted["running"] = wish["running"]
             return True

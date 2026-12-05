@@ -104,7 +104,8 @@ uv run keyfit-coach --reload --public-url https://keyfit.example.com --listen 19
   network. Pages load MediaPipe from its public hosts, so they need internet access.
 - Each camera device tracks the hand itself and sends only timestamped angles, its camera list and
   a small preview for aiming (320 pixels wide, twice a second, kept only in memory on the Mac). The
-  Mac starts, stops and switches each device's camera and sets its view and the hand it watches; the
+  Mac starts, stops and switches each device's camera (lens) and sets its zoom where Safari offers
+  one, its view and the hand it watches; lens and zoom are saved with every reading. The
   camera page reloads itself after an update (never during a lesson or thumb test) and reconnects
   after restarts.
 - Set each device up once: open `/camera`, sign in, add it to the Home Screen and open it

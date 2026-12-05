@@ -51,3 +51,10 @@ test("ball rolls are sampled at most twice a second", () => {
     }
     assert.equal(saved.length, 2);
 });
+
+test("each saved sample records the lens and zoom of the frame it came from", () => {
+    const { recorder, saved } = recorderAt(1000);
+    recorder.addFrame(2000, posture(0.4), { lens: "Back Ultra Wide Camera", zoom: 1.3 });
+    recorder.onKey({ row: 13, col: 0, pressed: true, boardMs: 1000 });
+    assert.deepEqual([saved[0].lens, saved[0].zoom], ["Back Ultra Wide Camera", 1.3]);
+});

@@ -80,3 +80,28 @@ def test_a_device_that_stopped_sending_disappears_from_the_mac(monkeypatch):
     later = relay_module.server_time_ms() + relay_module.DEVICE_FRESH_MS + 1
     monkeypatch.setattr(relay_module, "server_time_ms", lambda: later)
     assert shown(relay) == {}
+
+
+def test_each_frame_keeps_the_lens_and_zoom_it_was_measured_with():
+    relay = RemoteRelay()
+    upload(relay, frames=[{"t": 1.0}], setup={"lens": "Back Ultra Wide Camera", "zoom": 1.4})
+
+    assert relay.frames_since(0)[0]["setup"] == {"lens": "Back Ultra Wide Camera", "zoom": 1.4}
+
+
+def test_a_zoom_slider_is_offered_only_for_a_camera_that_reports_a_zoom_range():
+    relay = RemoteRelay()
+    upload(relay, device={"running": True, "zoom": {"min": 1, "max": 1}})
+    assert shown(relay)[IPAD]["state"]["zoom"] is None
+
+    upload(relay, device={"running": True, "zoom": {"min": 1, "max": 6, "step": 0.1, "value": 2}})
+    assert shown(relay)[IPAD]["state"]["zoom"] == {"min": 1.0, "max": 6.0, "step": 0.1, "value": 2.0}
+
+
+def test_choosing_another_lens_drops_the_zoom_set_for_the_last_one():
+    relay = RemoteRelay()
+    upload(relay)
+    relay.want(IPAD, {"camera": "wide", "zoom": 2})
+    relay.want(IPAD, {"camera": "ultra"})
+
+    assert upload(relay) == {"view": "front", "camera": "ultra"}

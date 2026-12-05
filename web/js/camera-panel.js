@@ -15,6 +15,19 @@ const MEASUREMENT_LIMITS =
 const byId = (id) => document.getElementById(id);
 const degrees = (value) => (value === null || value === undefined ? "–" : `${Math.round(value)}°`);
 
+const LENS_NAMES = [
+    [/ultra wide/i, "Ultra Wide 0.5×"],
+    [/tele/i, "Telephoto"],
+    [/front/i, "Front"],
+    [/^back camera$/i, "Wide 1×"],
+];
+
+export function lensName(label) {
+    return LENS_NAMES.find(([pattern]) => pattern.test(label))?.[1] ?? label;
+}
+
+const zoomText = (zoom) => (typeof zoom === "number" ? `${zoom.toFixed(1)}×` : "–");
+
 function element(tag, properties = {}) {
     return Object.assign(document.createElement(tag), properties);
 }
@@ -40,6 +53,10 @@ class DeviceCard {
         this.start = element("button", { textContent: "Start camera" });
         this.stop = element("button", { textContent: "Stop camera", className: "secondary" });
         this.preview = element("img", { className: "remote-preview", alt: "What it sees" });
+        this.zoom = element("input", { type: "range", ariaLabel: "Zoom" });
+        this.zoomLabel = element("span", { className: "hint" });
+        this.aiming = element("p", { className: "hint" });
+        this.zooming = element("div", { className: "controls" });
         options(this.view, Object.entries(VIEWS));
         options(this.watching, Object.entries(WATCHING));
         const control = (wish) => void remote.control(deviceId, wish);
@@ -50,9 +67,21 @@ class DeviceCard {
         );
         this.start.addEventListener("click", () => control({ running: true }));
         this.stop.addEventListener("click", () => control({ running: false }));
+        this.zoom.addEventListener("input", () => {
+            this.zoomLabel.textContent = `Zoom ${zoomText(Number(this.zoom.value))}`;
+        });
+        this.zoom.addEventListener("change", () => control({ zoom: Number(this.zoom.value) }));
         const controls = element("div", { className: "controls" });
         controls.append(this.view, this.watching, this.camera, this.start, this.stop);
-        this.root.append(this.title, controls, this.status, this.preview);
+        this.zooming.append(this.zoom, this.zoomLabel);
+        this.root.append(
+            this.title,
+            controls,
+            this.status,
+            this.preview,
+            this.aiming,
+            this.zooming,
+        );
     }
 
     show(device, framesPerSecond) {
@@ -64,7 +93,7 @@ class DeviceCard {
             this.camera,
             state.cameras.map((camera, index) => [
                 camera.deviceId,
-                camera.label || `Camera ${index + 1}`,
+                lensName(camera.label) || `Camera ${index + 1}`,
             ]),
         );
         if (state.current) {
@@ -77,6 +106,24 @@ class DeviceCard {
             this.preview.src = device.preview.image;
         }
         this.status.textContent = deviceStatus(device.name, state, framesPerSecond);
+        this.showZoom(state);
+    }
+
+    showZoom(state) {
+        const lens = state.cameras.find((camera) => camera.deviceId === state.current)?.label;
+        this.aiming.hidden = !state.running;
+        this.aiming.textContent = `${lens ? lensName(lens) : "Camera"}, zoom ${zoomText(state.zoom?.value)}`;
+        this.zooming.hidden = !state.running || !state.zoom;
+        if (!state.zoom || document.activeElement === this.zoom) {
+            return;
+        }
+        Object.assign(this.zoom, {
+            min: String(state.zoom.min),
+            max: String(state.zoom.max),
+            step: String(state.zoom.step ?? 0.1),
+            value: String(state.zoom.value ?? state.zoom.min),
+        });
+        this.zoomLabel.textContent = `Zoom ${zoomText(state.zoom.value)}`;
     }
 }
 
@@ -113,7 +160,8 @@ export class CameraPanel {
         );
         this.remote = new RemoteView({
             onFrame: (pageMs, frame) =>
-                frame.posture && this.recorders[frame.view]?.addFrame(pageMs, frame.posture),
+                frame.posture &&
+                this.recorders[frame.view]?.addFrame(pageMs, frame.posture, frame.setup),
             onDevices: ({ devices, publicUrl }) => {
                 this.publicUrl = publicUrl;
                 this.showDevices(devices);
