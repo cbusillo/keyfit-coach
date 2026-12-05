@@ -14,7 +14,14 @@ function isConsole(device) {
     );
 }
 
-/** @returns {any} */
+/**
+ * @typedef {object} WebHid
+ * @property {() => Promise<any[]>} getDevices
+ * @property {(options: { filters: object[] }) => Promise<any[]>} requestDevice
+ * @property {(type: string, listener: (event: any) => void) => void} addEventListener
+ */
+
+/** @returns {WebHid} */
 function webHid() {
     return navigator["hid"];
 }
