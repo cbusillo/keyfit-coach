@@ -16,8 +16,8 @@ IDLE_SLEEP_SECONDS = 0.005
 
 def open_console() -> hid.device:
     found = next((info for info in hid.enumerate(VENDOR_ID, PRODUCT_ID) if info["usage_page"] == CONSOLE_USAGE_PAGE), None)
-    if not found:
-        sys.exit("Thumb Fit console not found (is the left half plugged in?)")
+    if found is None:
+        raise SystemExit("Thumb Fit console not found (is the left half plugged in?)")
     console = hid.device()
     console.open_path(found["path"])
     console.set_nonblocking(True)

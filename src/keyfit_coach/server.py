@@ -9,6 +9,7 @@ import webbrowser
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import TypeGuard
 
 from .report import build_report, format_report, read_trials
 
@@ -34,7 +35,7 @@ def append_trial(trial: dict) -> None:
         trials_file.write(json.dumps(trial, separators=(",", ":")) + "\n")
 
 
-def is_valid_trial(trial: object) -> bool:
+def is_valid_trial(trial: object) -> TypeGuard[dict]:
     return isinstance(trial, dict) and trial.get("kind") in {"thumb", "lesson"} and isinstance(trial.get("session"), str)
 
 
@@ -42,6 +43,7 @@ class TutorHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args: object, **kwargs: object) -> None:
         super().__init__(*args, directory=str(REPO_ROOT), **kwargs)
 
+    # noinspection PyPep8Naming
     def do_GET(self) -> None:
         if self.path == "/":
             self.send_response(HTTPStatus.FOUND)
@@ -56,6 +58,7 @@ class TutorHandler(SimpleHTTPRequestHandler):
             return
         super().do_GET()
 
+    # noinspection PyPep8Naming
     def do_POST(self) -> None:
         if self.path != "/api/trials":
             self.send_error(HTTPStatus.NOT_FOUND)
@@ -90,10 +93,6 @@ class TutorHandler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def log_message(self, format: str, *args: object) -> None:
-        if not self.path.startswith("/api/report"):
-            super().log_message(format, *args)
-
 
 def serve(port: int, open_browser: bool) -> None:
     server = ThreadingHTTPServer(("127.0.0.1", port), TutorHandler)
@@ -108,7 +107,7 @@ def serve(port: int, open_browser: bool) -> None:
 
 
 def open_in_chrome(url: str) -> None:
-    opened = subprocess.run(["open", "-a", "Google Chrome", url], check=False, capture_output=True)
+    opened = subprocess.run(["open", "-a", "Google Chrome", url], capture_output=True)
     if opened.returncode:
         webbrowser.open(url)
 

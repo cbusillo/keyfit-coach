@@ -36,7 +36,10 @@
           "testRoots": [
             "tests"
           ],
-          "sync": true
+          "sync": true,
+          "pep723Scripts": [
+            "firmware/tools/console.py"
+          ]
         }
       },
       "lanes": [

@@ -34,6 +34,7 @@ node_modules/
 trials.jsonl
 data/
 
-# IDE state stays local; only the shared inspection profile is tracked.
+# IDE state stays local; only the shared inspection profile and dictionary are tracked.
 .idea/*
 !.idea/inspectionProfiles/
+!.idea/dictionaries/
