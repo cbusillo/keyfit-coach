@@ -7,7 +7,7 @@ const STATUS_EVERY_MS = 250;
 const REMOTE_FRAME_WAIT_MS = 1500;
 const CAMERA_CHOICE_KEY = "keyfit-coach-camera";
 const MEASUREMENT_LIMITS =
-    "Each camera measures what it sees best: the iPhone's side view the thumb bends, wrist up and thumb height; the iPad's view the thumb spread and wrist sideways. Without a calibration board each angle is within about 5 to 10 degrees. Heights are in hand lengths (wrist to middle knuckle).";
+    "Each camera measures what it sees best: the iPhone's side view the thumb bends, wrist up and thumb height; the iPad's front view the thumb spread (and a rough sideways wrist bend). Without a calibration board each angle is within about 5 to 10 degrees. Heights are in hand lengths (wrist to middle knuckle).";
 
 const byId = (id) => document.getElementById(id);
 /** @returns {HTMLSelectElement} */
@@ -25,7 +25,7 @@ export class CameraPanel {
             clock,
             layout,
             save,
-            view: "top",
+            view: "front",
             frameWaitMs: REMOTE_FRAME_WAIT_MS,
         });
         this.remote = new RemoteView({

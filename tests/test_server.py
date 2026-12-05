@@ -101,8 +101,8 @@ def test_ipad_frames_reach_the_mac_page_only_with_the_session_code(coach_url, ip
     session = post_json_reply(f"{coach_url}/api/remote/start", {})
     frame = {"t": 100.0, "posture": {"thumbSpread": 30.0}}
 
-    assert post_json(f"{ipad_url}/api/remote/frames", {"code": "nope", "view": "top", "frames": [frame]}) == 403
-    assert post_json(f"{ipad_url}/api/remote/frames", {"code": session["code"], "view": "top", "frames": [frame]}) == 200
+    assert post_json(f"{ipad_url}/api/remote/frames", {"code": "nope", "view": "front", "frames": [frame]}) == 403
+    assert post_json(f"{ipad_url}/api/remote/frames", {"code": session["code"], "view": "front", "frames": [frame]}) == 200
 
     assert get_json(f"{coach_url}/api/remote/frames?since=0")["frames"][0]["posture"] == {"thumbSpread": 30.0}
     post_json(f"{coach_url}/api/remote/stop", {})

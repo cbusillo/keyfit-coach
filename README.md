@@ -34,8 +34,8 @@ keyboard's own console. Nothing types into the page.
   key and for the ball. One side camera reads joint angles to within about 5 to 10 degrees;
   sideways wrist bend is rough from the side.
 - **Second camera (iPad)**: start the coach with `uv run keyfit-coach --ipad`, press **Connect the
-  iPad** on the Camera tab, and open the link it shows in Safari on the iPad. The iPad runs the
-  hand tracking itself and sends only timestamped angles (thumb spread, sideways wrist bend) to the
+  iPad** on the Camera tab, and open the link it shows in Safari on the iPad. The iPad, on its stand in front of
+  the hands, runs the hand tracking itself and sends only timestamped angles (thumb spread, sideways wrist bend) to the
   Mac; no video leaves it. Clocks are matched by quick round trips, so its angles line up with key
   presses. Without `--ipad` nothing listens beyond this Mac. With it, the coach listens for the
   iPad only while a two-camera session runs, accepts only that session's six-digit code, and

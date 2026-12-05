@@ -170,7 +170,7 @@ def summarize_posture_group(label: str, samples: list[dict], ball_heights: dict[
         tip_height_vs_ball=round(statistics.median(heights), 2) if heights else None,
         thumb_spread=median_or_none([sample["thumbSpread"] for sample in top if sample.get("thumbSpread") is not None]),
         wrist_sideways=median_or_none(top_sideways or side_sideways),
-        wrist_sideways_from="iPad" if top_sideways else "iPhone (rough)" if side_sideways else None,
+        wrist_sideways_from="iPad, rough" if top_sideways else "iPhone, rough" if side_sideways else None,
     )
 
 

@@ -5,7 +5,7 @@ import { ServerClock } from "./server-clock.js";
 const SEND_EVERY_MS = 100;
 const RESYNC_EVERY_MS = 10000;
 const STATUS_EVERY_MS = 250;
-const VIEW = "top";
+const VIEW = "front";
 
 const byId = (id) => document.getElementById(id);
 /** @returns {HTMLSelectElement} */

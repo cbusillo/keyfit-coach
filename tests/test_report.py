@@ -65,7 +65,7 @@ def test_sideways_wrist_bend_comes_from_the_ipad_when_it_saw_the_key_press():
     side["wrist"]["deviation"] = -30.0
     top = {
         "kind": "posture",
-        "view": "top",
+        "view": "front",
         "session": "s1",
         "source": "key",
         "keyKind": "finger",
@@ -75,5 +75,5 @@ def test_sideways_wrist_bend_comes_from_the_ipad_when_it_saw_the_key_press():
 
     group = build_report([side, top]).posture[0]
 
-    assert (group.wrist_sideways, group.wrist_sideways_from, group.thumb_spread) == (12.0, "iPad", 40.0)
+    assert (group.wrist_sideways, group.wrist_sideways_from, group.thumb_spread) == (12.0, "iPad, rough", 40.0)
     assert group.thumb_cmc == 10.0
