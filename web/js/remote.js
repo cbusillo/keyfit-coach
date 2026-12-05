@@ -68,6 +68,7 @@ class RemoteCamera {
         this.lastFramesSeen = 0;
         this.stillChecks = 0;
         this.blackChecks = 0;
+        this.restartedBlack = false;
         this.tracker = new CameraTracker({
             video: byId("camera-video"),
             canvas: byId("camera-overlay"),
@@ -103,6 +104,7 @@ class RemoteCamera {
     }
 
     async startFromHere() {
+        this.restartedBlack = false;
         this.localChange = { running: true };
         await this.start();
     }
@@ -280,15 +282,38 @@ class RemoteCamera {
             }
             return;
         }
-        const brightAtFirst = (this.health.firstLuma ?? 0) >= BLACK_LUMA;
-        if (problem === "black" && brightAtFirst && this.tracker.delegate === "GPU") {
-            this.blackChecks = 0;
-            this.showStatus(
-                "The picture went black during tracking; switching to the CPU…",
-                "warn",
-            );
-            await this.tracker.useCpu();
+        if (problem !== "black") {
+            return;
         }
+        this.blackChecks = 0;
+        if ((this.health.firstLuma ?? 0) >= BLACK_LUMA) {
+            if (this.tracker.delegate === "GPU") {
+                this.showStatus(
+                    "The picture went black during tracking; switching to the CPU…",
+                    "warn",
+                );
+                await this.tracker.useCpu();
+            }
+            return;
+        }
+        await this.restartBlackCamera();
+    }
+
+    async restartBlackCamera() {
+        if (!this.restartedBlack) {
+            this.restartedBlack = true;
+            await this.start(this.videoTrack()?.getSettings().deviceId ?? null);
+            return;
+        }
+        this.tracker.stop();
+        this.needsTap = true;
+        this.showRunning(false);
+        const multitasking =
+            this.name === "iPad" ? " this iPad isn't in Split View or Stage Manager and" : "";
+        this.showStatus(
+            `The camera sends only black. Tap the big button once; if it stays black, check that${multitasking} no other app (such as LensLink) uses the camera.`,
+            "warn",
+        );
     }
 
     async deviceState() {
