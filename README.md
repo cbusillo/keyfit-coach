@@ -33,7 +33,7 @@ keyboard's own console. Nothing types into the page.
   camera through Continuity Camera) with MediaPipe hand and pose tracking in the browser. It turns
   on only when you press Start camera, and no video is saved or sent; the page loads the MediaPipe
   library and models from their public hosts the first time. With every right-half key press and
-  every right-ball roll it saves the thumb's joint bends, the wrist's bend up and sideways, and
+  every right-ball roll it saves, for the hand on that key's side, the thumb's joint bends, the wrist's bend up and sideways, and
   where the thumb tip sits compared with resting on the ball. Results shows the medians per thumb
   key and for the ball. One side camera reads joint angles to within about 5 to 10 degrees;
   sideways wrist bend is rough from the side.
@@ -79,8 +79,12 @@ uv run keyfit-coach --ipad-url https://keyfit.example.com --ipad-listen 192.168.
   proxy's.
 - The listener opens only while a two-camera session runs (Connect the iPad on the Camera tab) and
   closes when it stops. Each session has a new six-digit code, and frames without it are refused.
-- It serves the iPad only `/web/remote.html`, `/web/app.css`, `/web/js/*`, `GET /api/time`, and
-  `POST /api/remote/frames` (JSON bodies up to 64 KiB, about ten a second). Nothing else, results
+- It serves the iPad only `/web/remote.html`, `/web/app.css`, `/web/js/*`, `GET /api/time`,
+  `POST /api/remote/frames` (angles, about ten a second) and `POST /api/remote/preview` (JSON bodies
+  up to 64 KiB).
+- For aiming, the iPad also sends a small preview (320 pixels wide, twice a second) with its tracking
+  drawn on. The Mac keeps only the latest one in memory and shows it on the Camera tab; it is never
+  written to disk and goes away when the session stops. Nothing else, results
   and keymaps included, is reachable through it.
 - The proxy needs no WebSocket support: the iPad uses ordinary requests. Keep the proxy limited to the
   home network.

@@ -77,3 +77,12 @@ def test_sideways_wrist_bend_comes_from_the_ipad_when_it_saw_the_key_press():
 
     assert (group.wrist_sideways, group.wrist_sideways_from, group.thumb_spread) == (12.0, "iPad, rough", 40.0)
     assert group.thumb_cmc == 10.0
+
+
+def test_left_hand_keys_get_their_own_rows_without_a_ball_height():
+    trials = [posture("ball", 0.5, 10.0), posture("key", 0.7, 25.0, keyKind="thumb", angle=10, side="left")]
+
+    groups = {group.label: group for group in build_report(trials).posture}
+
+    assert groups["Left thumb key 10°"].thumb_cmc == 25.0
+    assert groups["Left thumb key 10°"].tip_height_vs_ball is None

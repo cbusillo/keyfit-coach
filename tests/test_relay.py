@@ -24,3 +24,18 @@ def test_stopping_the_session_closes_the_door():
     relay.stop()
 
     assert relay.accept(code, "front", [{"t": 1.0}]) is False
+
+
+def test_only_the_latest_small_preview_is_kept_and_it_goes_with_the_session():
+    relay = RemoteRelay()
+    code = relay.start()
+    jpeg = "data:image/jpeg;base64,AAAA"
+
+    assert relay.accept_preview(code, jpeg + "first")
+    assert relay.accept_preview(code, jpeg + "second")
+    assert relay.latest_preview()["image"] == jpeg + "second"
+    assert not relay.accept_preview(code, "data:image/png;base64,AAAA")
+    assert not relay.accept_preview(code, jpeg + "A" * 100_000)
+
+    relay.stop()
+    assert relay.latest_preview() is None

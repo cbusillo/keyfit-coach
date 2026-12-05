@@ -1,5 +1,6 @@
 import { CameraChoice } from "./camera-choice.js";
 import { CameraTracker } from "./camera.js";
+import { perHandReadout, trackingStatus } from "./hand-status.js";
 import { PostureRecorder } from "./posture-recorder.js";
 import { RemoteView } from "./remote-view.js";
 import { fillTable } from "./tables.js";
@@ -32,6 +33,7 @@ export class CameraPanel {
         this.remote = new RemoteView({
             onFrame: (pageMs, posture) => posture && this.topRecorder.addFrame(pageMs, posture),
             onStatus: (framesPerSecond) => this.showRemoteRate(framesPerSecond),
+            onPreview: (image) => this.showRemotePreview(image),
         });
         this.tracker = new CameraTracker({
             video: byId("camera-video"),
@@ -122,14 +124,29 @@ export class CameraPanel {
         byId("remote-status").textContent = "iPad disconnected.";
     }
 
+    showRemotePreview(image) {
+        const preview = /** @type {HTMLImageElement} */ (byId("remote-preview"));
+        preview.hidden = !image;
+        this.previewArriving = Boolean(image);
+        if (image) {
+            preview.src = image;
+        }
+    }
+
     showRemoteRate(framesPerSecond) {
         if (!this.remoteLink) {
             return;
         }
-        byId("remote-status").textContent =
-            framesPerSecond > 0
-                ? `iPad connected: ${Math.round(framesPerSecond)} angle readings a second.`
-                : `Waiting for the iPad. Open ${this.remoteLink} there and press Start camera.`;
+        if (framesPerSecond > 0) {
+            byId("remote-status").textContent =
+                `iPad connected: ${Math.round(framesPerSecond)} angle readings a second.`;
+        } else if (this.previewArriving) {
+            byId("remote-status").textContent =
+                "iPad connected, but it sees no hand yet. Aim it using the picture below.";
+        } else {
+            byId("remote-status").textContent =
+                `Waiting for the iPad. Open ${this.remoteLink} there and press Start camera.`;
+        }
     }
 
     stop() {
@@ -154,23 +171,17 @@ export class CameraPanel {
     }
 
     showLiveStatus(posture, status) {
-        if (!status.handFound) {
-            this.showStatus("No hand found. Check the placement steps below.", "warn");
-        } else if (!status.elbowFound) {
-            this.showStatus(
-                "Hand found, elbow out of view: thumb angles only. Move the phone back.",
-                "warn",
-            );
-        } else {
-            this.showStatus(
-                "Hand and elbow found. Recording with every key press and ball roll.",
-                "good",
-            );
-        }
-        byId("camera-readout").textContent = posture
-            ? `Thumb bend: base ${degrees(posture.thumb.cmc)}, middle ${degrees(posture.thumb.mcp)}, tip ${degrees(posture.thumb.ip)}. ` +
-              `Wrist: up ${degrees(posture.wrist?.extension)}, sideways ${degrees(posture.wrist?.deviation)}.`
-            : "";
+        const { text, kind } = trackingStatus(status, "Check the placement steps below.");
+        this.showStatus(
+            kind === "good" ? `${text} Recording with every key press and ball roll.` : text,
+            kind,
+        );
+        byId("camera-readout").textContent = perHandReadout(
+            posture,
+            (hand) =>
+                `thumb bend ${degrees(hand.thumb.cmc)} / ${degrees(hand.thumb.mcp)} / ${degrees(hand.thumb.ip)}, ` +
+                `wrist up ${degrees(hand.wrist?.extension)}.`,
+        );
     }
 
     showStatus(text, kind) {

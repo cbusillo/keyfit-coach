@@ -49,18 +49,19 @@ export class PostureRecorder {
     }
 
     onKey(event) {
-        if (!this.session || !event.pressed || event.row < FIRST_RIGHT_HALF_ROW) {
+        if (!this.session || !event.pressed) {
             return;
         }
         const key = this.layout.keys.find(
             (candidate) => candidate.id === `${event.row},${event.col}`,
         );
-        this.waitForFrame(event.boardMs, {
+        const side = key?.side ?? (event.row < FIRST_RIGHT_HALF_ROW ? "left" : "right");
+        this.waitForFrame(event.boardMs, side, {
             source: "key",
             row: event.row,
             col: event.col,
             keyKind: key?.kind ?? null,
-            side: key?.side ?? null,
+            side,
             angle: key?.angle ?? null,
         });
     }
@@ -74,15 +75,15 @@ export class PostureRecorder {
             return;
         }
         this.lastBallSampleMs = pageMs;
-        this.waitForFrame(event.boardMs, { source: "ball" });
+        this.waitForFrame(event.boardMs, "right", { source: "ball", side: "right" });
     }
 
     pageTime(boardMs) {
         return boardMs + this.clock.offset();
     }
 
-    waitForFrame(boardMs, details) {
-        this.waiting.push({ pageMs: this.pageTime(boardMs), details });
+    waitForFrame(boardMs, hand, details) {
+        this.waiting.push({ pageMs: this.pageTime(boardMs), hand, details });
         this.settleWaiting(this.frames.at(-1)?.captureMs ?? -Infinity);
     }
 
@@ -99,7 +100,7 @@ export class PostureRecorder {
         });
     }
 
-    recordNearest({ pageMs, details }) {
+    recordNearest({ pageMs, hand, details }) {
         const nearest = this.frames.reduce(
             (best, frame) =>
                 !best || Math.abs(frame.captureMs - pageMs) < Math.abs(best.captureMs - pageMs)
@@ -108,7 +109,8 @@ export class PostureRecorder {
             null,
         );
         const gapMs = nearest ? Math.abs(nearest.captureMs - pageMs) : Infinity;
-        if (!nearest?.posture || gapMs > MAX_FRAME_GAP_MS) {
+        const handPosture = nearest?.posture?.[hand];
+        if (!handPosture || gapMs > MAX_FRAME_GAP_MS) {
             return;
         }
         this.save({
@@ -119,7 +121,8 @@ export class PostureRecorder {
             camera: this.camera,
             frameGapMs: Math.round(gapMs),
             eventPageMs: Math.round(pageMs),
-            ...rounded(nearest.posture),
+            hand,
+            ...rounded(handPosture),
             ...details,
         });
     }

@@ -4,12 +4,13 @@ import { test } from "node:test";
 import { PostureRecorder } from "../js/posture-recorder.js";
 
 const layout = { keys: [{ id: "13,0", kind: "thumb", side: "right", angle: 10 }] };
-const posture = (tipY) => ({
+const hand = (tipY) => ({
     thumb: { cmc: 10, mcp: 20, ip: 30 },
     wrist: null,
     tip: [0.5, tipY],
     handLength: 0.2,
 });
+const posture = (tipY) => ({ right: hand(tipY), left: hand(tipY + 0.1) });
 
 function recorderAt(offsetMs) {
     const saved = [];
@@ -32,11 +33,14 @@ test("a key press is saved with the camera frame captured at the same moment", (
     assert.deepEqual([saved[0].tip[1], saved[0].angle, saved[0].keyKind], [0.4, 10, "thumb"]);
 });
 
-test("left-half keys are not saved, since the camera sees only the right hand", () => {
+test("a left-half key is saved with the left hand, and skipped when only the right hand is seen", () => {
     const { recorder, saved } = recorderAt(0);
     recorder.addFrame(100, posture(0.5));
     recorder.onKey({ row: 3, col: 2, pressed: true, boardMs: 100 });
-    assert.equal(saved.length, 0);
+    recorder.addFrame(200, { right: hand(0.5) });
+    recorder.onKey({ row: 3, col: 2, pressed: true, boardMs: 200 });
+    assert.equal(saved.length, 1);
+    assert.deepEqual([saved[0].hand, saved[0].tip[1]], ["left", 0.6]);
 });
 
 test("ball rolls are sampled at most twice a second", () => {

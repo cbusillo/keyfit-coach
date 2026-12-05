@@ -2,6 +2,7 @@ import { ServerClock } from "./server-clock.js";
 
 const POLL_EVERY_MS = 150;
 const RATE_WINDOW_MS = 2000;
+const PREVIEW_EVERY_N_POLLS = 3;
 
 async function postJson(path) {
     const response = await fetch(path, {
@@ -13,8 +14,9 @@ async function postJson(path) {
 }
 
 export class RemoteView {
-    constructor({ onFrame, onStatus }) {
-        Object.assign(this, { onFrame, onStatus });
+    constructor({ onFrame, onStatus, onPreview }) {
+        Object.assign(this, { onFrame, onStatus, onPreview });
+        this.pollCount = 0;
         this.clock = new ServerClock();
         this.timer = null;
         this.lastServerMs = 0;
@@ -36,6 +38,7 @@ export class RemoteView {
     async stop() {
         clearInterval(this.timer);
         this.timer = null;
+        this.onPreview(null);
         await postJson("/api/remote/stop");
     }
 
@@ -52,5 +55,15 @@ export class RemoteView {
         this.recentFrames.push(...frames.map(() => now));
         this.recentFrames = this.recentFrames.filter((at) => at > now - RATE_WINDOW_MS);
         this.onStatus(this.recentFrames.length / (RATE_WINDOW_MS / 1000));
+        this.pollCount += 1;
+        if (this.pollCount % PREVIEW_EVERY_N_POLLS === 0) {
+            await this.pollPreview();
+        }
+    }
+
+    async pollPreview() {
+        const response = await fetch("/api/remote/preview", { cache: "no-store" });
+        const { preview } = await response.json();
+        this.onPreview(preview?.image ?? null);
     }
 }

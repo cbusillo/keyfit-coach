@@ -109,9 +109,10 @@ def summarize_lesson_item(item: str, trials: list[dict]) -> LessonItem:
 def posture_label(sample: dict) -> str:
     if sample["source"] == "ball":
         return "Ball (right)"
+    side = sample.get("side") or "right"
     if sample.get("keyKind") == "thumb":
-        return f"Right thumb key {sample['angle']}°"
-    return "Right finger keys"
+        return f"{side.title()} thumb key {sample['angle']}°"
+    return f"{side.title()} finger keys"
 
 
 def median_or_none(values: list[float]) -> float | None:
@@ -131,6 +132,8 @@ def ball_rest_heights(samples: list[dict]) -> dict[str, float]:
 
 
 def tip_height_vs_ball(sample: dict, ball_heights: dict[str, float]) -> float | None:
+    if sample.get("side", "right") != "right":
+        return None
     ball_height = ball_heights.get(sample["session"])
     if ball_height is None or not sample["handLength"]:
         return None

@@ -3,13 +3,18 @@ import { test } from "node:test";
 
 import {
     HAND,
-    POSE_RIGHT_ARM,
+    POSE_ARMS,
     flexionAt,
+    handSide,
+    nearestArm,
+    postureFrom,
     sidewaysWristBend,
     thumbFlexion,
     thumbSpread,
     wristAngles,
 } from "../js/posture.js";
+
+const POSE_RIGHT_ARM = POSE_ARMS.right;
 
 const point = (x, y, z = 0) => ({ x, y, z });
 const close = (actual, expected) =>
@@ -45,20 +50,20 @@ function arm(handDirection) {
 
 test("a hand bent up from a level forearm reads as wrist extension", () => {
     const [pose, hand] = arm(point(0, -1, -1));
-    close(wristAngles(pose, hand).extension, 45);
-    close(wristAngles(pose, hand).deviation, 0);
+    close(wristAngles(pose, POSE_RIGHT_ARM, hand).extension, 45);
+    close(wristAngles(pose, POSE_RIGHT_ARM, hand).deviation, 0);
 });
 
 test("a hand turned sideways from the forearm reads as deviation, not extension", () => {
     const [pose, hand] = arm(point(1, 0, -1));
-    close(wristAngles(pose, hand).extension, 0);
-    close(Math.abs(wristAngles(pose, hand).deviation), 45);
+    close(wristAngles(pose, POSE_RIGHT_ARM, hand).extension, 0);
+    close(Math.abs(wristAngles(pose, POSE_RIGHT_ARM, hand).deviation), 45);
 });
 
 test("wrist angles are not guessed when the elbow is out of view", () => {
     const [pose, hand] = arm(point(0, -1, -1));
     pose[POSE_RIGHT_ARM.elbow].visibility = 0.1;
-    assert.equal(wristAngles(pose, hand), null);
+    assert.equal(wristAngles(pose, POSE_RIGHT_ARM, hand), null);
 });
 
 test("from above, the thumb's spread is the angle between its base bone and the index bone", () => {
@@ -77,9 +82,9 @@ test("from above, a hand in line with the forearm has no sideways bend", () => {
     const hand = [];
     hand[HAND.wrist] = point(0, 0.5);
     hand[HAND.middleMcp] = point(0, 0);
-    close(sidewaysWristBend(pose, hand, 1), 0);
+    close(sidewaysWristBend(pose, POSE_RIGHT_ARM, hand, 1), 0);
     hand[HAND.middleMcp] = point(0.5, 0);
-    close(sidewaysWristBend(pose, hand, 1), 45);
+    close(sidewaysWristBend(pose, POSE_RIGHT_ARM, hand, 1), 45);
 });
 
 test("the iPad uses its plain back camera, not the ultra-wide or the front", async () => {
@@ -100,4 +105,35 @@ test("the iPad uses its plain back camera, not the ultra-wide or the front", asy
         ).deviceId,
         "i",
     );
+});
+
+test("the tracker's mirror-image hand labels are flipped for an unmirrored camera", () => {
+    assert.equal(handSide({ categoryName: "Left" }), "right");
+    assert.equal(handSide({ categoryName: "Right" }), "left");
+});
+
+test("each hand is measured against the arm whose wrist is nearest to it in the picture", () => {
+    const pose = [];
+    pose[POSE_ARMS.left.wrist] = point(0.2, 0.5);
+    pose[POSE_ARMS.right.wrist] = point(0.8, 0.5);
+    const hand = [];
+    hand[HAND.wrist] = point(0.75, 0.52);
+    assert.equal(nearestArm(hand, pose), POSE_ARMS.right);
+    hand[HAND.wrist] = point(0.25, 0.48);
+    assert.equal(nearestArm(hand, pose), POSE_ARMS.left);
+});
+
+test("two tracked hands give separate left and right postures", () => {
+    const straightHand = () => Array.from({ length: 21 }, (_, index) => point(index * 0.01, 0.5));
+    const result = {
+        landmarks: [straightHand(), straightHand()],
+        worldLandmarks: [straightHand(), straightHand()],
+        handedness: [
+            [{ categoryName: "Left", score: 0.9 }],
+            [{ categoryName: "Right", score: 0.9 }],
+        ],
+    };
+    const posture = postureFrom(result, null, 1);
+    assert.deepEqual(Object.keys(posture).sort(), ["left", "right"]);
+    assert.equal(posture.right.wrist, null);
 });

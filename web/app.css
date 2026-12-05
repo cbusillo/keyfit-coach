@@ -402,3 +402,14 @@ th {
     padding: 4px 12px 8px;
     margin: 12px 0;
 }
+
+#remote-preview {
+    display: block;
+    width: 100%;
+    max-width: 320px;
+    border-radius: 6px;
+}
+
+#remote-preview[hidden] {
+    display: none;
+}

@@ -92,6 +92,7 @@ def is_valid_layer(layer: object) -> bool:
 RELAY = RemoteRelay()
 LIVE = LiveState(REPO_ROOT)
 REMOTE_PAGE_FILES = ("web/remote.html", "web/app.css", "web/js/")
+REMOTE_UPLOADS = {"/api/remote/frames", "/api/remote/preview"}
 
 
 @dataclass(frozen=True)
@@ -164,12 +165,17 @@ class CoachHandler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def accept_frames(self) -> None:
+    def accept_upload(self) -> None:
         body = self.read_json_body()
-        if not isinstance(body, dict) or not RELAY.accept(body.get("code"), body.get("view"), body.get("frames")):
+        if not isinstance(body, dict) or not self.accepted(body):
             self.send_error(HTTPStatus.FORBIDDEN)
             return
         self.send_json({"saved": True})
+
+    def accepted(self, body: dict) -> bool:
+        if self.path == "/api/remote/preview":
+            return RELAY.accept_preview(body.get("code"), body.get("image"))
+        return RELAY.accept(body.get("code"), body.get("view"), body.get("frames"))
 
 
 class RemoteHandler(CoachHandler):
@@ -186,10 +192,10 @@ class RemoteHandler(CoachHandler):
 
     # noinspection PyPep8Naming
     def do_POST(self) -> None:
-        if self.path != "/api/remote/frames":
+        if self.path not in REMOTE_UPLOADS:
             self.send_error(HTTPStatus.NOT_FOUND)
             return
-        self.accept_frames()
+        self.accept_upload()
 
 
 class TutorHandler(CoachHandler):
@@ -225,6 +231,9 @@ class TutorHandler(CoachHandler):
         if self.path == "/api/status":
             self.send_json({"busy": RELAY.code is not None or LIVE.page_is_busy()})
             return
+        if self.path == "/api/remote/preview":
+            self.send_json({"preview": RELAY.latest_preview()})
+            return
         if self.path.startswith("/api/remote/frames"):
             since = float(parse_qs(urlparse(self.path).query).get("since", ["0"])[0])
             self.send_json({"frames": RELAY.frames_since(since)})
@@ -247,8 +256,8 @@ class TutorHandler(CoachHandler):
             RELAY.stop()
             self.send_json({"stopped": True})
             return
-        if self.path == "/api/remote/frames":
-            self.accept_frames()
+        if self.path in REMOTE_UPLOADS:
+            self.accept_upload()
             return
         if self.path == "/api/page-state":
             body = self.read_json_body()

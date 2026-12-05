@@ -1,5 +1,6 @@
 import { CameraChoice } from "./camera-choice.js";
 import { CameraTracker } from "./camera.js";
+import { perHandReadout, trackingStatus } from "./hand-status.js";
 import { topViewFrom } from "./posture.js";
 import { ServerClock } from "./server-clock.js";
 
@@ -8,6 +9,9 @@ const RESYNC_EVERY_MS = 10000;
 const STATUS_EVERY_MS = 250;
 const VIEW = "front";
 const CAMERA_CHOICE_KEY = "keyfit-coach-ipad-camera";
+const PREVIEW_EVERY_MS = 500;
+const PREVIEW_WIDTH = 320;
+const PREVIEW_QUALITY = 0.6;
 
 const byId = (id) => document.getElementById(id);
 /** @returns {HTMLSelectElement} */
@@ -58,6 +62,7 @@ class RemoteCamera {
             this.timers = [
                 setInterval(() => this.send(), SEND_EVERY_MS),
                 setInterval(() => this.clock.sync(), RESYNC_EVERY_MS),
+                setInterval(() => this.sendPreview(), PREVIEW_EVERY_MS),
             ];
             byId("camera-start").hidden = true;
             byId("camera-stop").hidden = false;
@@ -84,16 +89,45 @@ class RemoteCamera {
             return;
         }
         this.lastStatusMs = performance.now();
-        if (!status.handFound) {
-            this.showStatus("No hand found. Check the placement steps.", "warn");
-        } else if (!status.elbowFound) {
-            this.showStatus("Hand found, elbow out of view: thumb spread only.", "warn");
-        } else {
-            this.showStatus("Hand and elbow found. Sending angles to the Mac.", "good");
+        const { text, kind } = trackingStatus(status, "Check the placement steps.");
+        this.showStatus(kind === "good" ? `${text} Sending angles to the Mac.` : text, kind);
+        byId("camera-readout").textContent = perHandReadout(
+            posture,
+            (hand) =>
+                `thumb spread ${degrees(hand.thumbSpread)}, wrist sideways ${degrees(hand.wristSideways)}.`,
+        );
+    }
+
+    previewImage() {
+        const video = /** @type {HTMLVideoElement} */ (byId("camera-video"));
+        if (!video.videoWidth) {
+            return null;
         }
-        byId("camera-readout").textContent = posture
-            ? `Thumb spread ${degrees(posture.thumbSpread)}. Wrist sideways ${degrees(posture.wristSideways)}.`
-            : "";
+        const canvas = document.createElement("canvas");
+        canvas.width = PREVIEW_WIDTH;
+        canvas.height = Math.round((PREVIEW_WIDTH * video.videoHeight) / video.videoWidth);
+        const context = canvas.getContext("2d");
+        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+        context.drawImage(
+            /** @type {HTMLCanvasElement} */ (byId("camera-overlay")),
+            0,
+            0,
+            canvas.width,
+            canvas.height,
+        );
+        return canvas.toDataURL("image/jpeg", PREVIEW_QUALITY);
+    }
+
+    async sendPreview() {
+        const image = this.previewImage();
+        if (!image) {
+            return;
+        }
+        await fetch("/api/remote/preview", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ code, image }),
+        });
     }
 
     async send() {

@@ -1,4 +1,4 @@
-import { HAND, POSE_RIGHT_ARM, postureFrom } from "./posture.js";
+import { HAND, POSE_ARMS, postureFrom } from "./posture.js";
 
 const VISION_VERSION = "1.3.0";
 const VISION_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VISION_VERSION}`;
@@ -8,10 +8,10 @@ const POSE_MODEL =
     "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
 const POSE_EVERY_N_FRAMES = 2;
 const ELBOW_VISIBLE = 0.5;
-const ARM_SEGMENTS = [
-    [POSE_RIGHT_ARM.shoulder, POSE_RIGHT_ARM.elbow],
-    [POSE_RIGHT_ARM.elbow, POSE_RIGHT_ARM.wrist],
-];
+const ARM_SEGMENTS = Object.values(POSE_ARMS).flatMap((arm) => [
+    [arm.shoulder, arm.elbow],
+    [arm.elbow, arm.wrist],
+]);
 
 const VIDEO_SIZE = { width: 1280, height: 720 };
 const NOT_THE_PLAIN_BACK_CAMERA = /ultra|tele|dual|triple|lidar|desk/i;
@@ -54,7 +54,7 @@ async function loadTrackers() {
         runningMode: "VIDEO",
     });
     const [hand, pose] = await Promise.all([
-        vision.HandLandmarker.createFromOptions(files, { ...options(HAND_MODEL), numHands: 1 }),
+        vision.HandLandmarker.createFromOptions(files, { ...options(HAND_MODEL), numHands: 2 }),
         vision.PoseLandmarker.createFromOptions(files, { ...options(POSE_MODEL), numPoses: 1 }),
     ]);
     return { hand, pose, handConnections: vision.HandLandmarker.HAND_CONNECTIONS };
@@ -124,9 +124,13 @@ export class CameraTracker {
         const posture = this.measure(hand, this.pose, aspect);
         this.draw(hand, this.pose);
         this.onPosture(metadata.captureTime ?? now, posture, {
-            handFound: hand.landmarks.length > 0,
-            elbowFound:
-                (this.pose?.landmarks[0]?.[POSE_RIGHT_ARM.elbow]?.visibility ?? 0) > ELBOW_VISIBLE,
+            hands: Object.keys(posture ?? {}),
+            elbows: Object.entries(POSE_ARMS)
+                .filter(
+                    ([, arm]) =>
+                        (this.pose?.landmarks[0]?.[arm.elbow]?.visibility ?? 0) > ELBOW_VISIBLE,
+                )
+                .map(([side]) => side),
         });
         this.video.requestVideoFrameCallback((next, nextMetadata) =>
             this.track(next, nextMetadata, generation),
@@ -147,18 +151,22 @@ export class CameraTracker {
             context.lineTo(to.x * canvas.width, to.y * canvas.height);
             context.stroke();
         };
-        const arm = pose?.landmarks[0];
-        for (const [start, end] of arm ? ARM_SEGMENTS : []) {
-            line(arm[start], arm[end], "#5aa9e6");
+        const body = pose?.landmarks[0];
+        for (const [start, end] of body ? ARM_SEGMENTS : []) {
+            if (Math.min(body[start].visibility ?? 1, body[end].visibility ?? 1) > ELBOW_VISIBLE) {
+                line(body[start], body[end], "#5aa9e6");
+            }
         }
-        const landmarks = hand.landmarks[0];
-        for (const connection of landmarks ? this.trackers.handConnections : []) {
-            const isThumb = connection.end <= HAND.thumbTip && connection.start <= HAND.thumbTip;
-            line(
-                landmarks[connection.start],
-                landmarks[connection.end],
-                isThumb ? "#f2b84b" : "#5cc87a",
-            );
+        for (const landmarks of hand.landmarks) {
+            for (const connection of this.trackers.handConnections) {
+                const isThumb =
+                    connection.end <= HAND.thumbTip && connection.start <= HAND.thumbTip;
+                line(
+                    landmarks[connection.start],
+                    landmarks[connection.end],
+                    isThumb ? "#f2b84b" : "#5cc87a",
+                );
+            }
         }
     }
 }
