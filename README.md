@@ -1,1 +1,60 @@
 # keyfit-coach
+
+Teaches the Thumb Fit split keyboard (v1) by doing, and measures where the thumb keys should go on v2.
+
+## Start it
+
+1. Plug in the left half (it is the USB half).
+2. Run:
+
+   ```bash
+   uv run keyfit-coach
+   ```
+
+   Chrome opens at <http://localhost:8765/web/>. Click **Connect keyboard** once and pick
+   "Thumb Fit"; after that the page finds it by itself.
+
+The page shows both halves to scale, the active layer, and every key you press, all read from the
+keyboard's own console. Nothing types into the page.
+
+- **Learn**: one action at a time (Space, Enter, Backspace, capitals, click, scroll, then Tab, Esc,
+  Delete, arrows and symbols). The key to press glows; a blue glow marks the key to hold first.
+  Slow or missed actions come back more often, and a new action is added once the current ones are
+  quick and accurate.
+- **Thumb test**: rest the thumb on the lit ball, roll it a little, wait for a thumb key to light up,
+  press it. Each of the 12 thumb keys comes up four times. Timing uses the keyboard's clock.
+- **Results**: thumb keys ranked per half (colored on the drawing, green best) and lessons slowest
+  first. `uv run keyfit-coach report` prints the same in a terminal.
+
+Every result is appended to `~/Library/Application Support/keyfit-coach/trials.jsonl`
+(`KEYFIT_COACH_DATA` changes the folder).
+
+## Firmware
+
+`firmware/thumbfit` is the QMK keyboard folder (`cosmos/thumbfit`); the keymap is
+`keymaps/thumbfit/keymap.c`, shared by both halves. The coach reads that file directly, so the page
+always shows what the firmware does.
+
+- Change the layout: edit `firmware/tools/gen_keymap.py`, then `uv run firmware/tools/gen_keymap.py`.
+  It rewrites the keymap block and `firmware/matrix.json` (which matrix position each drawn key is).
+- Build and flash the left half: `firmware/flash.sh left`, then hold the left thumb Nav key and
+  press B. Only the USB half can be flashed; keymap changes need only the left.
+- Read the raw console: `uv run firmware/tools/console.py 30`.
+
+The console line formats are listed in the keymap above `housekeeping_task_user`.
+
+## Layout
+
+`layout/keys-*.json` are the key outlines from the Cosmos design links in `layout/design-hash-*.txt`,
+written by `layout/export-keys.ts` (run it from a Cosmos-Keyboards checkout; the command is at the
+top of the file). Re-export after the design changes.
+
+## Tests
+
+```bash
+uv run pytest -q
+```
+
+```bash
+node --test web/test/
+```

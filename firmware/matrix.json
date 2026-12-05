@@ -1,0 +1,98 @@
+{
+ "right": {
+  "fingerRows": [
+   12,
+   11,
+   10,
+   9
+  ],
+  "fingerCols": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6
+  ],
+  "thumbs": [
+   {
+    "angle": 10,
+    "row": 13,
+    "col": 0
+   },
+   {
+    "angle": 310,
+    "row": 13,
+    "col": 1
+   },
+   {
+    "angle": 260,
+    "row": 13,
+    "col": 2
+   },
+   {
+    "angle": 210,
+    "row": 13,
+    "col": 3
+   },
+   {
+    "angle": 160,
+    "row": 13,
+    "col": 4
+   },
+   {
+    "angle": 110,
+    "row": 13,
+    "col": 5
+   }
+  ]
+ },
+ "left": {
+  "fingerRows": [
+   5,
+   4,
+   3,
+   2
+  ],
+  "fingerCols": [
+   5,
+   4,
+   3,
+   2,
+   1,
+   0
+  ],
+  "thumbs": [
+   {
+    "angle": 10,
+    "row": 5,
+    "col": 6
+   },
+   {
+    "angle": 310,
+    "row": 6,
+    "col": 4
+   },
+   {
+    "angle": 260,
+    "row": 6,
+    "col": 3
+   },
+   {
+    "angle": 210,
+    "row": 6,
+    "col": 2
+   },
+   {
+    "angle": 160,
+    "row": 6,
+    "col": 1
+   },
+   {
+    "angle": 110,
+    "row": 6,
+    "col": 0
+   }
+  ]
+ }
+}
