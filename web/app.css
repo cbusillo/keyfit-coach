@@ -322,3 +322,20 @@ th {
     color: var(--muted);
     font-weight: 500;
 }
+
+.notice {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 10px 24px;
+    background: #2b2616;
+    border-bottom: 1px solid #4a3a17;
+}
+
+.notice[hidden] {
+    display: none;
+}
+
+#keymap-source {
+    font-size: 13px;
+}

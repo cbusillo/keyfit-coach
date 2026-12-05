@@ -16,10 +16,16 @@
             </nav>
             <div class="status">
                 <span id="layer-name">Base</span>
+                <span id="keymap-source">keys from the firmware file</span>
                 <span id="connection" class="off">Keyboard not connected</span>
                 <button id="connect">Connect keyboard</button>
             </div>
         </header>
+
+        <div id="notice" class="notice" hidden>
+            <span id="notice-text"></span>
+            <button id="notice-action" hidden></button>
+        </div>
 
         <main>
             <section id="panel">

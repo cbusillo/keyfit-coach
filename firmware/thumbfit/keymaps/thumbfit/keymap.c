@@ -6,7 +6,8 @@
 #include <stdlib.h>
 
 enum layers { _BASE, _NAV, _SYM, _MOUSE };
-enum custom_keycodes { DRAG_SCROLL = SAFE_RANGE, SNIPE, SPD_DN, SPD_UP };
+// VIA numbers custom keycodes from QK_KB_0, in this order (firmware/via.json names them).
+enum custom_keycodes { DRAG_SCROLL = QK_KB_0, SNIPE, SPD_DN, SPD_UP };
 
 #define ____ KC_TRNS
 #define XXXX KC_NO

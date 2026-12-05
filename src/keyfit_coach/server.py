@@ -6,6 +6,7 @@ import os
 import subprocess
 import threading
 import webbrowser
+from datetime import UTC, datetime
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -17,7 +18,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SERVED_DIRECTORIES = ("web", "layout", "firmware")
 DEFAULT_PORT = 8765
 DEFAULT_DATA_DIR = Path.home() / "Library/Application Support/keyfit-coach"
-MAX_TRIAL_BYTES = 64 * 1024
+MAX_BODY_BYTES = 64 * 1024
 
 
 def data_dir() -> Path:
@@ -26,6 +27,36 @@ def data_dir() -> Path:
 
 def trials_path() -> Path:
     return data_dir() / "trials.jsonl"
+
+
+def approved_layout_path() -> Path:
+    return data_dir() / "approved-layout.json"
+
+
+def proposal_path() -> Path:
+    return data_dir() / "proposal.json"
+
+
+def read_json(path: Path) -> dict | None:
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def save_approved_layout(layout: dict) -> None:
+    path = approved_layout_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(layout, indent=1) + "\n")
+    with (data_dir() / "layout-history.jsonl").open("a") as history:
+        history.write(json.dumps({"saved_at": datetime.now(UTC).isoformat(), **layout}, separators=(",", ":")) + "\n")
+
+
+def mark_proposal_applied() -> bool:
+    path = proposal_path()
+    if not path.exists():
+        return False
+    applied = data_dir() / "proposals" / f"applied-{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.json"
+    applied.parent.mkdir(parents=True, exist_ok=True)
+    path.rename(applied)
+    return True
 
 
 def append_trial(trial: dict) -> None:
@@ -37,6 +68,18 @@ def append_trial(trial: dict) -> None:
 
 def is_valid_trial(trial: object) -> TypeGuard[dict]:
     return isinstance(trial, dict) and trial.get("kind") in {"thumb", "lesson"} and isinstance(trial.get("session"), str)
+
+
+def is_valid_layout(layout: object) -> TypeGuard[dict]:
+    if not isinstance(layout, dict) or not isinstance(layout.get("layers"), list) or not layout["layers"]:
+        return False
+    return all(is_valid_layer(layer) for layer in layout["layers"])
+
+
+def is_valid_layer(layer: object) -> bool:
+    if not isinstance(layer, dict) or not isinstance(layer.get("name"), str) or not isinstance(layer.get("grid"), list):
+        return False
+    return all(isinstance(row, list) and all(isinstance(code, str) for code in row) for row in layer["grid"])
 
 
 class TutorHandler(SimpleHTTPRequestHandler):
@@ -53,6 +96,12 @@ class TutorHandler(SimpleHTTPRequestHandler):
         if self.path == "/api/report":
             self.send_json(build_report(read_trials(trials_path())).to_json())
             return
+        if self.path == "/api/layout":
+            self.send_json({"layout": read_json(approved_layout_path())})
+            return
+        if self.path == "/api/proposal":
+            self.send_json({"proposal": read_json(proposal_path())})
+            return
         if not self.is_served_path():
             self.send_error(HTTPStatus.NOT_FOUND)
             return
@@ -60,21 +109,27 @@ class TutorHandler(SimpleHTTPRequestHandler):
 
     # noinspection PyPep8Naming
     def do_POST(self) -> None:
-        if self.path != "/api/trials":
+        if self.path == "/api/proposal/applied":
+            self.send_json({"applied": mark_proposal_applied()})
+            return
+        if self.path not in {"/api/trials", "/api/layout"}:
             self.send_error(HTTPStatus.NOT_FOUND)
             return
         length = int(self.headers.get("Content-Length", 0))
-        if length > MAX_TRIAL_BYTES:
+        if length > MAX_BODY_BYTES:
             self.send_error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
             return
         try:
-            trial = json.loads(self.rfile.read(length))
+            body = json.loads(self.rfile.read(length))
         except json.JSONDecodeError:
-            trial = None
-        if not is_valid_trial(trial):
+            body = None
+        if self.path == "/api/trials" and is_valid_trial(body):
+            append_trial(body)
+        elif self.path == "/api/layout" and is_valid_layout(body):
+            save_approved_layout(body)
+        else:
             self.send_error(HTTPStatus.BAD_REQUEST)
             return
-        append_trial(trial)
         self.send_json({"saved": True})
 
     def end_headers(self) -> None:

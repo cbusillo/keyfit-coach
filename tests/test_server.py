@@ -53,3 +53,29 @@ def test_the_page_and_firmware_keymap_are_served_but_other_repo_files_are_not(co
     assert get_status(f"{coach_url}/web/index.html") == 200
     assert get_status(f"{coach_url}/firmware/thumbfit/keymaps/thumbfit/keymap.c") == 200
     assert get_status(f"{coach_url}/pyproject.toml") == 404
+
+
+def get_json(url: str) -> dict:
+    with urllib.request.urlopen(url) as response:
+        return json.load(response)
+
+
+def test_the_approved_layout_survives_until_it_is_replaced(coach_url):
+    layout = {"layers": [{"name": "BASE", "grid": [["KC_A", "KC_LSFT"]]}]}
+
+    assert post_json(f"{coach_url}/api/layout", layout) == 200
+
+    assert get_json(f"{coach_url}/api/layout")["layout"] == layout
+
+
+def test_a_layout_with_a_non_text_key_is_refused(coach_url):
+    assert post_json(f"{coach_url}/api/layout", {"layers": [{"name": "BASE", "grid": [[4]]}]}) == 400
+
+
+def test_an_applied_proposal_is_no_longer_offered(coach_url, tmp_path):
+    (tmp_path / "proposal.json").write_text(json.dumps({"title": "Shift to the outer column", "changes": []}))
+    assert get_json(f"{coach_url}/api/proposal")["proposal"]["title"] == "Shift to the outer column"
+
+    assert post_json(f"{coach_url}/api/proposal/applied", {}) == 200
+
+    assert get_json(f"{coach_url}/api/proposal")["proposal"] is None

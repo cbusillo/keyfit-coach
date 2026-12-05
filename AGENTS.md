@@ -29,6 +29,10 @@ Evidence: [README.md](README.md).
   positions into the web code.
 - `firmware/tools/gen_keymap.py` writes the keymap block and `firmware/matrix.json`;
   edit the generator, not its output.
+- With VIA, the live keymap is on the keyboard and the Director's approved layout is
+  `approved-layout.json` in the data folder. Propose key changes through `proposal.json` there;
+  never write keys over VIA without the Director's confirmation in the page. When changing the
+  firmware default keymap, fold the approved layout into `firmware/tools/gen_keymap.py` first.
 - Practice results live outside the repo (`~/Library/Application Support/keyfit-coach`).
   The repository is public: never commit results, recordings, hand scans or
   anything about the Director's health.

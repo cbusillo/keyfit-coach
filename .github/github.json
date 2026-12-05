@@ -6,7 +6,8 @@
     "agentInstructions": "AGENTS.md",
     "overview": "README.md",
     "keymap": "firmware/thumbfit/keymaps/thumbfit/keymap.c",
-    "ciWorkflow": ".github/workflows/ci.yml"
+    "ciWorkflow": ".github/workflows/ci.yml",
+    "viaDefinition": "firmware/via.json"
   },
   "qualityGate": {
     "test": {
@@ -17,7 +18,7 @@
     },
     "lint": {
       "python": "uv run ruff format --check . && uv run ruff check .",
-      "web": "npx --yes prettier@3 --check \"web/**/*.{js,css,html}\""
+      "web": "npx --yes prettier@3 --check \"web/**/*.{js,css,html}\" \"firmware/tools/*.mjs\""
     },
     "smoke": {
       "cli": "uv run keyfit-coach report"
@@ -55,7 +56,8 @@
           "ide": "WebStorm",
           "required": true,
           "include": [
-            "web/**/*.js"
+            "web/**/*.js",
+            "firmware/tools/*.mjs"
           ]
         }
       ]

@@ -49,6 +49,27 @@ always shows what the firmware does.
 
 The console line formats are listed in the keymap above `housekeeping_task_user`.
 
+## Changing keys without flashing (VIA)
+
+The firmware has VIA, so the keymap lives on the keyboard and can change without flashing. The
+coach reads the keys from the keyboard once it is connected ("keys read from the keyboard" in the
+header) and keeps your approved layout in `approved-layout.json` in the data folder. If the keyboard
+ever comes back different, for example after a firmware update, the page offers **Restore my
+layout**. `firmware/flash.sh` builds with `SKIP_VERSION=yes`, which keeps VIA from resetting the
+stored keymap on a new build.
+
+A proposed change goes in `proposal.json` in the same folder. The page shows it, and nothing
+changes on the keyboard until you confirm:
+
+```json
+{"title": "Shift to the outer columns", "why": ["Thumb test: 110 degrees is slowest."],
+ "changes": [{"layer": "BASE", "row": 2, "col": 0, "code": "KC_LSFT"}]}
+```
+
+usevia.app also works: load `firmware/via.json` as a design definition (written by
+`node firmware/tools/gen_via.mjs`). `firmware/keycodes.json` (written by
+`uv run firmware/tools/gen_keycodes.py` from a QMK tree) maps keycode names to numbers.
+
 ## Layout
 
 `layout/keys-*.json` are the key outlines from the Cosmos design links in `layout/design-hash-*.txt`,

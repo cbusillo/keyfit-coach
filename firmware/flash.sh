@@ -3,6 +3,8 @@
 # Usage: firmware/flash.sh left|right [--build-only]
 # Flashing mode: left = hold the left thumb key at 210 deg (NAV) and press B; right = hold the right
 # thumb key at 210 deg (SYM) and press the outer number key (-). Only the USB half can be flashed.
+# SKIP_VERSION pins the build date, which VIA uses to decide whether the keymap stored on the board is still
+# valid; without it every new build would reset the keymap to the default in keymaps/thumbfit/keymap.c.
 set -euo pipefail
 side="${1:?usage: flash.sh left|right [--build-only]}"
 qmk_tree="${QMK_TREE:-/Volumes/Developer-Artifacts/host-caches/qmk_firmware}"
@@ -10,7 +12,7 @@ keyboard_dir="$(cd "$(dirname "$0")/thumbfit" && pwd)"
 uf2="$qmk_tree/cosmos_thumbfit_thumbfit_${side}.uf2"
 
 docker run --rm -v "$qmk_tree:/qmk_firmware" -v "$keyboard_dir:/qmk_firmware/keyboards/cosmos/thumbfit" \
-  -w /qmk_firmware ghcr.io/qmk/qmk_cli qmk compile -kb cosmos/thumbfit -km "thumbfit_${side}"
+  -w /qmk_firmware ghcr.io/qmk/qmk_cli qmk compile -e SKIP_VERSION=yes -kb cosmos/thumbfit -km "thumbfit_${side}"
 echo "built $uf2"
 [[ "${2:-}" == "--build-only" ]] && exit 0
 

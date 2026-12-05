@@ -64,11 +64,17 @@ const LABELS = {
     [NO_KEY]: "",
 };
 
-export function parseKeymap(source) {
-    const layerNames = source
+export const LABELED_CODES = new Set(Object.keys(LABELS));
+
+export function parseLayerNames(source) {
+    return source
         .match(/enum layers \{([^}]*)}/)[1]
         .split(",")
         .map((name) => name.trim());
+}
+
+export function parseKeymap(source) {
+    const layerNames = parseLayerNames(source);
     const layers = [];
     for (const block of source.matchAll(/\[(_\w+)] = \{[^\n]*\n([\s\S]*?)\n\s*},/g)) {
         const grid = [...block[2].matchAll(/\{([^{}]*)}/g)].map((row) =>

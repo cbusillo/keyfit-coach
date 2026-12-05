@@ -1,17 +1,30 @@
 import { BoardClock } from "./clock.js";
 import { parseLine } from "./lines.js";
+import { VIA_USAGE_PAGE, ViaClient } from "./via.js";
 
 const VENDOR_ID = 0xcb00;
 const PRODUCT_ID = 0x0001;
 const CONSOLE_USAGE_PAGE = 0xff31;
-const FILTER = { vendorId: VENDOR_ID, productId: PRODUCT_ID, usagePage: CONSOLE_USAGE_PAGE };
+const FILTERS = [CONSOLE_USAGE_PAGE, VIA_USAGE_PAGE].map((usagePage) => ({
+    vendorId: VENDOR_ID,
+    productId: PRODUCT_ID,
+    usagePage,
+}));
 
-function isConsole(device) {
+function hasUsagePage(device, usagePage) {
     return (
         device.vendorId === VENDOR_ID &&
         device.productId === PRODUCT_ID &&
-        device.collections.some((collection) => collection.usagePage === CONSOLE_USAGE_PAGE)
+        device.collections.some((collection) => collection.usagePage === usagePage)
     );
+}
+
+function isConsole(device) {
+    return hasUsagePage(device, CONSOLE_USAGE_PAGE);
+}
+
+function isVia(device) {
+    return hasUsagePage(device, VIA_USAGE_PAGE);
 }
 
 /**
@@ -28,6 +41,8 @@ function webHid() {
 
 export class Board extends EventTarget {
     device = null;
+    via = null;
+    viaDevice = null;
     pending = "";
     clock = new BoardClock();
     decoder = new TextDecoder();
@@ -37,27 +52,41 @@ export class Board extends EventTarget {
     }
 
     async reconnect() {
-        const devices = await webHid().getDevices();
-        const found = devices.find(isConsole);
-        if (found) {
-            await this.open(found);
-        }
+        await this.openAll(await webHid().getDevices());
     }
 
     async choose() {
-        const devices = await webHid().requestDevice({ filters: [FILTER] });
-        const found = devices.find(isConsole);
-        if (found) {
-            await this.open(found);
+        await this.openAll(await webHid().requestDevice({ filters: FILTERS }));
+    }
+
+    async openAll(devices) {
+        const viaDevice = devices.find(isVia);
+        if (viaDevice) {
+            await this.openVia(viaDevice);
+        }
+        const consoleDevice = devices.find(isConsole);
+        if (consoleDevice) {
+            await this.open(consoleDevice);
         }
     }
 
+    async openVia(device) {
+        if (!device.opened) {
+            await device.open();
+        }
+        this.via = new ViaClient(device);
+        this.viaDevice = device;
+        this.dispatchEvent(new CustomEvent("via", { detail: { available: true } }));
+    }
+
     watchPlugging() {
-        webHid().addEventListener(
-            "connect",
-            (event) => isConsole(event.device) && this.open(event.device),
-        );
+        webHid().addEventListener("connect", (event) => this.openAll([event.device]));
         webHid().addEventListener("disconnect", (event) => {
+            if (event.device === this.viaDevice) {
+                this.via = null;
+                this.viaDevice = null;
+                this.dispatchEvent(new CustomEvent("via", { detail: { available: false } }));
+            }
             if (event.device === this.device) {
                 this.device = null;
                 this.dispatchEvent(new CustomEvent("status", { detail: { connected: false } }));

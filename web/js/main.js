@@ -1,5 +1,7 @@
 import { Board } from "./board.js";
-import { labelFor, parseKeymap, resolveKey } from "./keymap.js";
+import { Keycodes, parseCustomKeycodes } from "./keycodes.js";
+import { LABELED_CODES, labelFor, parseKeymap, parseLayerNames, resolveKey } from "./keymap.js";
+import { KeymapSync } from "./keymap-sync.js";
 import { buildLayout } from "./layout.js";
 import { LessonRunner } from "./lesson-runner.js";
 import { LESSON_ITEMS } from "./lessons.js";
@@ -24,13 +26,22 @@ async function fetchJson(path) {
 }
 
 async function loadModel() {
-    const [keymapSource, matrix, left, right] = await Promise.all([
+    const [keymapSource, matrix, left, right, keycodeTable] = await Promise.all([
         fetchText("/firmware/thumbfit/keymaps/thumbfit/keymap.c"),
         fetchJson("/firmware/matrix.json"),
         fetchJson("/layout/keys-left.json"),
         fetchJson("/layout/keys-right.json"),
+        fetchJson("/firmware/keycodes.json"),
     ]);
-    return { layers: parseKeymap(keymapSource), layout: buildLayout([left, right], matrix) };
+    const layers = parseKeymap(keymapSource);
+    const firmwareCodes = new Set(layers.flatMap((layer) => layer.grid.flat()));
+    const keycodes = new Keycodes(
+        keycodeTable,
+        parseLayerNames(keymapSource),
+        parseCustomKeycodes(keymapSource),
+        new Set([...LABELED_CODES, ...firmwareCodes]),
+    );
+    return { layers, keycodes, layout: buildLayout([left, right], matrix) };
 }
 
 async function saveTrial(trial) {
@@ -60,11 +71,34 @@ function describeKey(layers, layout, row, col, code) {
     return `Last key: ${labelFor(layers, code) || "(no key)"} (${where})`;
 }
 
+const notice = {
+    show(text, actionLabel = "", action = null) {
+        byId("notice-text").textContent = text;
+        byId("notice-action").textContent = actionLabel;
+        byId("notice-action").hidden = !action;
+        byId("notice-action").onclick = action;
+        byId("notice").hidden = false;
+    },
+    hide() {
+        byId("notice").hidden = true;
+    },
+};
+
 class App {
-    constructor({ layers, layout }) {
+    constructor({ layers, keycodes, layout }) {
         this.layers = layers;
         this.layout = layout;
         this.board = new Board();
+        this.keymapSync = new KeymapSync({
+            board: this.board,
+            layers,
+            keycodes,
+            notice,
+            onKeymapChanged: () => {
+                byId("keymap-source").textContent = "keys read from the keyboard";
+                this.refreshLabels();
+            },
+        });
         this.state = new KeyboardState(layers);
         this.view = new KeyboardView(byId("keyboard"), layout);
         const save = (trial) => saveTrial(trial);
@@ -90,6 +124,10 @@ class App {
     listen() {
         this.board.addEventListener("status", (event) =>
             this.showConnection(event.detail.connected),
+        );
+        this.board.addEventListener(
+            "via",
+            (event) => event.detail.available && this.keymapSync.connect(),
         );
         this.board.addEventListener("KEY", (event) => this.onKey(event.detail));
         this.board.addEventListener("LAYER", (event) => {
