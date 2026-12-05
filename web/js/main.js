@@ -122,8 +122,9 @@ class App {
     }
 
     onBoard(type, handler) {
-        this.board.addEventListener(type, (event) =>
-            handler(/** @type {CustomEvent} */ (event).detail),
+        this.board.addEventListener(
+            type,
+            (event) => event instanceof CustomEvent && handler(event.detail),
         );
     }
 
