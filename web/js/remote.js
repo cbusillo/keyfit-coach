@@ -1,4 +1,5 @@
-import { CameraTracker, listCameras } from "./camera.js";
+import { CameraChoice } from "./camera-choice.js";
+import { CameraTracker } from "./camera.js";
 import { topViewFrom } from "./posture.js";
 import { ServerClock } from "./server-clock.js";
 
@@ -6,6 +7,7 @@ const SEND_EVERY_MS = 100;
 const RESYNC_EVERY_MS = 10000;
 const STATUS_EVERY_MS = 250;
 const VIEW = "front";
+const CAMERA_CHOICE_KEY = "keyfit-coach-ipad-camera";
 
 const byId = (id) => document.getElementById(id);
 /** @returns {HTMLSelectElement} */
@@ -27,30 +29,30 @@ class RemoteCamera {
             measure: topViewFrom,
             onPosture: (captureMs, posture, status) => this.onPosture(captureMs, posture, status),
         });
+        this.choice = new CameraChoice({
+            select: cameraChoice(),
+            storageKey: CAMERA_CHOICE_KEY,
+            role: "front",
+            onSwitch: (deviceId) => this.switchCamera(deviceId),
+        });
         byId("camera-start").addEventListener("click", () => this.start());
         byId("camera-stop").addEventListener("click", () => this.stop());
     }
 
-    async fillCameraChoices() {
-        const cameras = await listCameras();
-        const front = cameras.find((camera) => /front/i.test(camera.label));
-        cameraChoice().replaceChildren(
-            ...cameras.map((camera, index) =>
-                Object.assign(document.createElement("option"), {
-                    value: camera.deviceId,
-                    textContent: camera.label || `Camera ${index + 1}`,
-                }),
-            ),
-        );
-        cameraChoice().value = front?.deviceId ?? cameras[0]?.deviceId ?? "";
+    async switchCamera(deviceId) {
+        if (!this.tracker.running) {
+            return;
+        }
+        this.showStatus("Switching camera…", "");
+        await this.tracker.start({ deviceId });
     }
 
     async start() {
         this.showStatus("Starting the camera and loading the hand tracker…", "");
         try {
             const roundTripMs = await this.clock.sync();
-            await this.tracker.start(cameraChoice().value);
-            await this.fillCameraChoices();
+            const opened = await this.tracker.start(this.choice.firstRequest());
+            await this.choice.fill(opened.deviceId);
             byId("remote-link").textContent =
                 `Connected to the Mac (clock within ${Math.ceil(roundTripMs / 2)} ms)`;
             this.timers = [

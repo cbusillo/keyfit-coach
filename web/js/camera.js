@@ -13,6 +13,33 @@ const ARM_SEGMENTS = [
     [POSE_RIGHT_ARM.elbow, POSE_RIGHT_ARM.wrist],
 ];
 
+const VIDEO_SIZE = { width: 1280, height: 720 };
+const NOT_THE_PLAIN_BACK_CAMERA = /ultra|tele|dual|triple|lidar|desk/i;
+
+async function openCamera(deviceId, facingMode) {
+    const request = (video) =>
+        navigator.mediaDevices.getUserMedia({ video: { ...VIDEO_SIZE, ...video }, audio: false });
+    if (deviceId) {
+        try {
+            return await request({ deviceId: { exact: deviceId } });
+        } catch {
+            return request({});
+        }
+    }
+    return request(facingMode ? { facingMode: { ideal: facingMode } } : {});
+}
+
+export function preferredCamera(cameras, role) {
+    if (role === "side") {
+        return (
+            cameras.find((camera) => /iphone/i.test(camera.label) && !/desk/i.test(camera.label)) ??
+            null
+        );
+    }
+    const back = cameras.filter((camera) => /back/i.test(camera.label));
+    return back.find((camera) => !NOT_THE_PLAIN_BACK_CAMERA.test(camera.label)) ?? back[0] ?? null;
+}
+
 export async function listCameras() {
     const devices = await navigator.mediaDevices.enumerateDevices();
     return devices.filter((device) => device.kind === "videoinput");
@@ -46,6 +73,7 @@ export class CameraTracker {
         this.stream = null;
         this.frameCount = 0;
         this.lastTimestamp = 0;
+        this.generation = 0;
         this.pose = null;
     }
 
@@ -53,33 +81,36 @@ export class CameraTracker {
         return this.stream !== null;
     }
 
-    async start(deviceId) {
+    async start({ deviceId = null, facingMode = null } = {}) {
         this.trackers ??= await loadTrackers();
-        this.stream = await navigator.mediaDevices.getUserMedia({
-            video: {
-                deviceId: deviceId ? { exact: deviceId } : undefined,
-                width: 1280,
-                height: 720,
-            },
-            audio: false,
-        });
+        this.stopStream();
+        this.stream = await openCamera(deviceId, facingMode);
+        this.generation += 1;
+        const generation = this.generation;
         this.video.srcObject = this.stream;
         await this.video.play();
-        this.video.requestVideoFrameCallback((now, metadata) => this.track(now, metadata));
-        return this.stream.getVideoTracks()[0]?.label ?? "camera";
+        this.video.requestVideoFrameCallback((now, metadata) =>
+            this.track(now, metadata, generation),
+        );
+        const track = this.stream.getVideoTracks()[0];
+        return { label: track?.label ?? "camera", deviceId: track?.getSettings().deviceId ?? null };
     }
 
-    stop() {
+    stopStream() {
         for (const track of this.stream?.getTracks() ?? []) {
             track.stop();
         }
         this.stream = null;
+    }
+
+    stop() {
+        this.stopStream();
         this.video.srcObject = null;
         this.canvas.getContext("2d").clearRect(0, 0, this.canvas.width, this.canvas.height);
     }
 
-    track(now, metadata) {
-        if (!this.running) {
+    track(now, metadata, generation) {
+        if (!this.running || generation !== this.generation) {
             return;
         }
         const timestamp = Math.max(this.lastTimestamp + 1, now);
@@ -98,7 +129,7 @@ export class CameraTracker {
                 (this.pose?.landmarks[0]?.[POSE_RIGHT_ARM.elbow]?.visibility ?? 0) > ELBOW_VISIBLE,
         });
         this.video.requestVideoFrameCallback((next, nextMetadata) =>
-            this.track(next, nextMetadata),
+            this.track(next, nextMetadata, generation),
         );
     }
 

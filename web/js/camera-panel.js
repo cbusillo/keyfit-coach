@@ -1,4 +1,5 @@
-import { CameraTracker, listCameras } from "./camera.js";
+import { CameraChoice } from "./camera-choice.js";
+import { CameraTracker } from "./camera.js";
 import { PostureRecorder } from "./posture-recorder.js";
 import { RemoteView } from "./remote-view.js";
 import { fillTable } from "./tables.js";
@@ -45,35 +46,35 @@ export class CameraPanel {
             navigator.clipboard.writeText(this.remoteLink),
         );
         byId("camera-stop").addEventListener("click", () => this.stop());
-        byId("camera-choice").addEventListener("change", (event) => {
-            if (event.target instanceof HTMLSelectElement) {
-                localStorage.setItem(CAMERA_CHOICE_KEY, event.target.value);
-            }
+        this.choice = new CameraChoice({
+            select: cameraChoice(),
+            storageKey: CAMERA_CHOICE_KEY,
+            role: "side",
+            onSwitch: (deviceId) => this.switchCamera(deviceId),
         });
     }
 
     async fillCameraChoices() {
-        const cameras = await listCameras();
-        const saved = localStorage.getItem(CAMERA_CHOICE_KEY);
-        const iphone = cameras.find((camera) => /iphone/i.test(camera.label));
-        const choice = cameraChoice();
-        choice.replaceChildren(
-            ...cameras.map((camera, index) =>
-                Object.assign(document.createElement("option"), {
-                    value: camera.deviceId,
-                    textContent: camera.label || `Camera ${index + 1}`,
-                }),
-            ),
+        await this.choice.fill(
+            this.tracker.stream?.getVideoTracks()[0]?.getSettings().deviceId ?? null,
         );
-        choice.value = saved ?? iphone?.deviceId ?? cameras[0]?.deviceId ?? "";
+    }
+
+    async switchCamera(deviceId) {
+        if (!this.tracker.running) {
+            return;
+        }
+        this.showStatus("Switching camera…", "");
+        const opened = await this.tracker.start({ deviceId });
+        this.recorder.camera = opened.label;
     }
 
     async start() {
         this.showStatus("Starting the camera and loading the hand tracker…", "");
         try {
-            const label = await this.tracker.start(cameraChoice().value);
-            this.recorder.start(this.sharedSession(), label);
-            await this.fillCameraChoices();
+            const opened = await this.tracker.start(this.choice.firstRequest());
+            this.recorder.start(this.sharedSession(), opened.label);
+            await this.choice.fill(opened.deviceId);
             byId("camera-start").hidden = true;
             byId("camera-stop").hidden = false;
         } catch (error) {
