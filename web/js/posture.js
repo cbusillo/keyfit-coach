@@ -108,8 +108,25 @@ export function imagePoints(landmarks, aspect) {
     };
 }
 
-export function handSide(category) {
-    return category?.categoryName === "Left" ? "right" : "left";
+function apparentSize(landmarks) {
+    const wrist = landmarks[HAND.wrist];
+    const knuckle = landmarks[HAND.middleMcp];
+    return Math.hypot(knuckle.x - wrist.x, knuckle.y - wrist.y);
+}
+
+export function handSides(hands, view) {
+    if (view === "front") {
+        if (hands.length === 1) {
+            return [hands[0][HAND.wrist].x < 0.5 ? "right" : "left"];
+        }
+        const furtherLeft = hands[0][HAND.wrist].x < hands[1][HAND.wrist].x ? 0 : 1;
+        return hands.map((_, index) => (index === furtherLeft ? "right" : "left"));
+    }
+    if (hands.length === 1) {
+        return ["right"];
+    }
+    const nearer = apparentSize(hands[0]) >= apparentSize(hands[1]) ? 0 : 1;
+    return hands.map((_, index) => (index === nearer ? "right" : "left"));
 }
 
 export function nearestArm(handLandmarks, poseLandmarks) {
@@ -129,22 +146,18 @@ export function nearestArm(handLandmarks, poseLandmarks) {
  * @param {?TrackingResult} pose
  * @param {(index: number, arm: Arm, poseImage: ?any[], poseWorld: ?any[]) => object} measure
  */
-function eachHand(result, pose, measure) {
-    const hands = {};
-    const scores = {};
+function eachHand(result, pose, view, measure) {
     const poseImage = pose?.landmarks.length ? pose.landmarks[0] : null;
     const poseWorld = pose?.worldLandmarks.length ? pose.worldLandmarks[0] : null;
-    result.landmarks.forEach((landmarks, index) => {
-        const category = result.handedness?.[index]?.[0];
-        const side = handSide(category);
-        const score = category?.score ?? 0;
-        if (hands[side] && scores[side] >= score) {
-            return;
-        }
-        scores[side] = score;
-        hands[side] = measure(index, nearestArm(landmarks, poseImage), poseImage, poseWorld);
-    });
-    return Object.keys(hands).length ? hands : null;
+    const hands = result.landmarks.slice(0, 2);
+    const sides = handSides(hands, view);
+    const measured = Object.fromEntries(
+        hands.map((landmarks, index) => [
+            sides[index],
+            measure(index, nearestArm(landmarks, poseImage), poseImage, poseWorld),
+        ]),
+    );
+    return hands.length ? measured : null;
 }
 
 /**
@@ -153,7 +166,7 @@ function eachHand(result, pose, measure) {
  * @param {number} aspect
  */
 export function postureFrom(result, pose, aspect) {
-    return eachHand(result, pose, (index, arm, poseImage, poseWorld) => ({
+    return eachHand(result, pose, "side", (index, arm, poseImage, poseWorld) => ({
         thumb: thumbFlexion(result.worldLandmarks[index]),
         wrist: poseWorld ? wristAngles(poseWorld, arm, result.worldLandmarks[index]) : null,
         ...imagePoints(result.landmarks[index], aspect),
@@ -166,7 +179,7 @@ export function postureFrom(result, pose, aspect) {
  * @param {number} aspect
  */
 export function topViewFrom(result, pose, aspect) {
-    return eachHand(result, pose, (index, arm, poseImage) => ({
+    return eachHand(result, pose, "front", (index, arm, poseImage) => ({
         thumbSpread: thumbSpread(result.landmarks[index], aspect),
         wristSideways: sidewaysWristBend(poseImage, arm, result.landmarks[index], aspect),
     }));

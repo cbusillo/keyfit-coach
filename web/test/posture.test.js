@@ -5,7 +5,8 @@ import {
     HAND,
     POSE_ARMS,
     flexionAt,
-    handSide,
+    handSides,
+    topViewFrom,
     nearestArm,
     postureFrom,
     sidewaysWristBend,
@@ -107,9 +108,30 @@ test("the iPad, close to the hands, uses its back ultra-wide camera", async () =
     );
 });
 
-test("the tracker's mirror-image hand labels are flipped for an unmirrored camera", () => {
-    assert.equal(handSide({ categoryName: "Left" }), "right");
-    assert.equal(handSide({ categoryName: "Right" }), "left");
+const handAt = (x, size = 0.1) => {
+    const landmarks = Array.from({ length: 21 }, () => point(x, 0.5));
+    landmarks[HAND.middleMcp] = point(x, 0.5 - size);
+    return landmarks;
+};
+
+test("from the iPad facing the owner, the right hand is the one on the left of the picture", () => {
+    assert.deepEqual(handSides([handAt(0.3)], "front"), ["right"]);
+    assert.deepEqual(handSides([handAt(0.8), handAt(0.25)], "front"), ["left", "right"]);
+});
+
+test("the iPad's first real-hand case: the owner's right hand on the left of the picture is labelled right", () => {
+    const hand = handAt(0.3);
+    const result = {
+        landmarks: [hand],
+        worldLandmarks: [hand],
+        handedness: [[{ categoryName: "Right", score: 0.97 }]],
+    };
+    assert.deepEqual(Object.keys(topViewFrom(result, null, 16 / 9)), ["right"]);
+});
+
+test("from the iPhone at the owner's right side, the nearer, bigger hand is the right one", () => {
+    assert.deepEqual(handSides([handAt(0.5)], "side"), ["right"]);
+    assert.deepEqual(handSides([handAt(0.4, 0.05), handAt(0.6, 0.12)], "side"), ["left", "right"]);
 });
 
 test("each hand is measured against the arm whose wrist is nearest to it in the picture", () => {
