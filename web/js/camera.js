@@ -17,6 +17,7 @@ export async function listCameras() {
     return devices.filter((device) => device.kind === "videoinput");
 }
 
+/** @returns {Promise<Trackers>} */
 async function loadTrackers() {
     const vision = await import(VISION_URL);
     const files = await vision.FilesetResolver.forVisionTasks(`${VISION_URL}/wasm`);
@@ -31,9 +32,15 @@ async function loadTrackers() {
     return { hand, pose, handConnections: vision.HandLandmarker.HAND_CONNECTIONS };
 }
 
+/**
+ * @typedef {{ detectForVideo: (video: HTMLVideoElement, timestamp: number) => any }} VideoTracker
+ * @typedef {{ hand: VideoTracker, pose: VideoTracker, handConnections: { start: number, end: number }[] }} Trackers
+ */
+
 export class CameraTracker {
     constructor({ video, canvas, onPosture }) {
         Object.assign(this, { video, canvas, onPosture });
+        /** @type {?Trackers} */
         this.trackers = null;
         this.stream = null;
         this.frameCount = 0;

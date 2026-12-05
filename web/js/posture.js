@@ -64,6 +64,12 @@ export function imagePoints(landmarks, aspect) {
     };
 }
 
+/**
+ * @typedef {{ landmarks: any[][], worldLandmarks: any[][] }} TrackingResult
+ * @param {TrackingResult} result
+ * @param {?TrackingResult} pose
+ * @param {number} aspect
+ */
 export function postureFrom(result, pose, aspect) {
     if (!result.landmarks.length) {
         return null;

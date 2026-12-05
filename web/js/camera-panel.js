@@ -8,6 +8,7 @@ const MEASUREMENT_LIMITS =
     "One side camera: joint angles are within about 5 to 10 degrees; sideways wrist bend is rough from the side. Heights are in hand lengths (wrist to middle knuckle).";
 
 const byId = (id) => document.getElementById(id);
+const cameraChoice = () => /** @type {HTMLSelectElement} */ (byId("camera-choice"));
 const degrees = (value) => (value === null || value === undefined ? "–" : `${Math.round(value)}°`);
 
 export class CameraPanel {
@@ -33,7 +34,7 @@ export class CameraPanel {
         const cameras = await listCameras();
         const saved = localStorage.getItem(CAMERA_CHOICE_KEY);
         const iphone = cameras.find((camera) => /iphone/i.test(camera.label));
-        const choice = byId("camera-choice");
+        const choice = cameraChoice();
         choice.replaceChildren(
             ...cameras.map((camera, index) =>
                 Object.assign(document.createElement("option"), {
@@ -48,7 +49,7 @@ export class CameraPanel {
     async start() {
         this.showStatus("Starting the camera and loading the hand tracker…", "");
         try {
-            const label = await this.tracker.start(byId("camera-choice").value);
+            const label = await this.tracker.start(cameraChoice().value);
             this.recorder.start(this.newSessionId(), label);
             await this.fillCameraChoices();
             byId("camera-start").hidden = true;
