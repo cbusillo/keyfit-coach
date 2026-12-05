@@ -22,7 +22,6 @@ function cameraChoice() {
     return /** @type {HTMLSelectElement} */ (document.getElementById("camera-choice"));
 }
 const degrees = (value) => (value === null || value === undefined ? "–" : `${Math.round(value)}°`);
-const code = new URLSearchParams(location.search).get("code") ?? "";
 
 class RemoteCamera {
     constructor() {
@@ -166,7 +165,7 @@ class RemoteCamera {
             return;
         }
         const now = performance.now();
-        const body = { code, view: VIEW, frames: this.queue.splice(0) };
+        const body = { view: VIEW, frames: this.queue.splice(0) };
         if (now - this.lastPreviewMs >= PREVIEW_EVERY_MS && this.tracker.running) {
             body.preview = this.previewImage();
             this.lastPreviewMs = now;
@@ -202,10 +201,8 @@ class RemoteCamera {
             byId("remote-link").textContent = "Lost the Mac for a moment; reconnecting…";
             return;
         }
-        if (response.status === 403) {
-            byId("remote-link").textContent =
-                "This session ended on the Mac. Open the new link from the Mac's Camera tab.";
-            this.stop();
+        if (response.status === 401) {
+            location.assign(`/pair?next=${encodeURIComponent(location.pathname)}`);
             return;
         }
         if (!response.ok) {

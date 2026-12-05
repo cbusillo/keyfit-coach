@@ -50,7 +50,7 @@ keyboard's own console. Nothing types into the page.
   - **iPad, from the front** (on its stand beyond the keyboard, raised a little and tilted down 20 to
     30 degrees at the half under test): the thumb tip's height compared with resting on the ball,
     and the thumb's bends. It tracks the hand itself and sends only timestamped angles to the Mac;
-    see [iPad access](#ipad-access).
+    see [reaching the coach](#reaching-the-coach-from-chrome-and-the-ipad).
 
   On the Mac each camera is set to watch the right or left hand (the iPad can also watch both, using
   the shoulders to tell them apart). With every key press on the watched hand's side and every
@@ -81,34 +81,33 @@ always shows what the firmware does.
 
 The console line formats are listed in the keymap above `housekeeping_task_user`.
 
-## iPad access
+## Reaching the coach from Chrome and the iPad
 
-iPad Safari allows the camera only on an HTTPS page it trusts, so the iPad reaches the coach through
-an HTTPS proxy that forwards to plain HTTP on this Mac. It is off by default:
+Started with the network options, the coach is also served at one HTTPS address on the home
+network, through a proxy that forwards to plain HTTP on this Mac. The same address opens the full
+coach in Chrome on the Mac (`/`) and the iPad camera page (`/ipad`):
 
 ```bash
-uv run keyfit-coach --ipad-url https://keyfit.example.com --ipad-listen 192.168.1.50:8766 --ipad-allow 192.168.1.2
+uv run keyfit-coach --reload --ipad-url https://keyfit.example.com --ipad-listen 192.168.1.50:8766 --ipad-allow 192.168.1.2
 ```
 
-- `--ipad-url` is the address the iPad opens. `--ipad-listen` is where the proxy reaches the Mac.
-  `--ipad-allow` (repeatable, optional) accepts connections only from those addresses, such as the
-  proxy's.
-- The listener opens only while a two-camera session runs (Connect the iPad on the Camera tab)
-  and closes on Disconnect the iPad. The session's six-digit code is kept in the data folder, so a
-  restart of the coach reopens the same session and the iPad reconnects by itself; frames without
-  the code are refused.
-- It serves the iPad only `/web/remote.html`, `/web/app.css`, `/web/js/*`, `GET /api/time` and
-  `POST /api/remote/frames`. That one upload carries the iPad's angles, its camera list and state,
-  and a small preview for aiming (320 pixels wide, twice a second, kept only in memory on the Mac and
-  never written to disk). Its reply carries the Mac's wishes (which camera, on or off) and the page
-  version, so the iPad page reloads itself after an update, except during a lesson or thumb test.
-- Set the iPad up once: open the link, press Start camera, and in Safari set Camera to Allow for the
-  site (aA, Website Settings) so it never asks again. After that, start, stop and switch the iPad
-  camera from the Mac's Camera tab. If Safari still wants a tap after a reload, the iPad shows one
-  big button and the Mac says so.
-- The proxy needs no WebSocket support: the iPad uses ordinary requests. Keep the proxy limited to the
-  home network.
-- The iPad page loads MediaPipe from its public hosts, so the iPad needs internet access.
+- `--ipad-url` is that HTTPS address. `--ipad-listen` is where the proxy reaches the Mac, and it is
+  open whenever the coach runs with these options. `--ipad-allow` (repeatable, optional) accepts
+  connections only from those addresses, such as the proxy's.
+- Every device is paired once. A device that is not paired sees only the pairing page; it types the
+  six-digit code shown on the coach page on this Mac (`http://localhost:8765/`, Camera tab, Paired
+  devices) and printed when the coach starts. Codes last ten minutes, a few wrong guesses lock
+  pairing for a minute, and each device then stays paired (a cookie) until it is unpaired there.
+  `http://localhost:8765` is always trusted and needs no pairing.
+- The proxy needs no WebSocket support: everything is ordinary requests. Keep it limited to the home
+  network. Pages load MediaPipe from its public hosts, so they need internet access.
+- The iPad tracks the hand itself and sends only timestamped angles, its camera list and a small
+  preview for aiming (320 pixels wide, twice a second, kept only in memory on the Mac). The Mac
+  starts, stops and switches the iPad camera and sets which hand it watches; the iPad page reloads
+  itself after an update (never during a lesson or thumb test) and reconnects after restarts.
+- Set the iPad up once: open `/ipad`, pair it, add it to the Home Screen and open it from there, set
+  Camera to Allow for the site (aA, Website Settings), set Auto-Lock to Never and keep it on power.
+  If Safari still wants a tap after some event, the iPad shows one big button and the Mac says so.
 
 ## Changing keys without flashing (VIA)
 

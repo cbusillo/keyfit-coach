@@ -8,150 +8,91 @@ import sys
 import threading
 import webbrowser
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from http import HTTPStatus
+from http.cookies import SimpleCookie
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import TypeGuard
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 from .live import LiveState
+from .pairing import Pairing
 from .relay import RemoteRelay, server_time_ms
 from .reload import RELOAD_ENV
 from .reload import run as run_with_reload
 from .report import build_report, format_report, read_trials
+from .store import (
+    append_trial,
+    approved_layout_path,
+    is_valid_layout,
+    is_valid_trial,
+    mark_proposal_applied,
+    paired_devices_path,
+    proposal_path,
+    read_json,
+    save_approved_layout,
+    trials_path,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SERVED_DIRECTORIES = ("web", "layout", "firmware")
 DEFAULT_PORT = 8765
-DEFAULT_DATA_DIR = Path.home() / "Library/Application Support/keyfit-coach"
 MAX_BODY_BYTES = 64 * 1024
-
-
-def data_dir() -> Path:
-    return Path(os.environ.get("KEYFIT_COACH_DATA", DEFAULT_DATA_DIR))
-
-
-def trials_path() -> Path:
-    return data_dir() / "trials.jsonl"
-
-
-def approved_layout_path() -> Path:
-    return data_dir() / "approved-layout.json"
-
-
-def proposal_path() -> Path:
-    return data_dir() / "proposal.json"
-
-
-def read_json(path: Path) -> dict | None:
-    return json.loads(path.read_text()) if path.exists() else None
-
-
-def save_approved_layout(layout: dict) -> None:
-    path = approved_layout_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(layout, indent=1) + "\n")
-    with (data_dir() / "layout-history.jsonl").open("a") as history:
-        history.write(json.dumps({"saved_at": datetime.now(UTC).isoformat(), **layout}, separators=(",", ":")) + "\n")
-
-
-def mark_proposal_applied() -> bool:
-    path = proposal_path()
-    if not path.exists():
-        return False
-    applied = data_dir() / "proposals" / f"applied-{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.json"
-    applied.parent.mkdir(parents=True, exist_ok=True)
-    path.rename(applied)
-    return True
-
-
-def append_trial(trial: dict) -> None:
-    path = trials_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a") as trials_file:
-        trials_file.write(json.dumps(trial, separators=(",", ":")) + "\n")
-
-
-def is_valid_trial(trial: object) -> TypeGuard[dict]:
-    return (
-        isinstance(trial, dict)
-        and trial.get("kind") in {"thumb", "lesson", "posture", "tapHold"}
-        and isinstance(trial.get("session"), str)
-    )
-
-
-def is_valid_layout(layout: object) -> TypeGuard[dict]:
-    if not isinstance(layout, dict) or not isinstance(layout.get("layers"), list) or not layout["layers"]:
-        return False
-    return all(is_valid_layer(layer) for layer in layout["layers"])
-
-
-def is_valid_layer(layer: object) -> bool:
-    if not isinstance(layer, dict) or not isinstance(layer.get("name"), str) or not isinstance(layer.get("grid"), list):
-        return False
-    return all(isinstance(row, list) and all(isinstance(code, str) for code in row) for row in layer["grid"])
-
+TOKEN_COOKIE = "keyfit_token"
+TOKEN_COOKIE_SECONDS = 400 * 24 * 3600
+SHORT_PATHS = {"/": "/web/", "/ipad": "/web/remote.html", "/pair": "/web/pair.html"}
+PAIRING_PAGE_FILES = {"/web/pair.html", "/web/app.css", "/web/js/pair.js"}
+REMOTE_UPLOAD = "/api/remote/frames"
 
 RELAY = RemoteRelay()
 LIVE = LiveState(REPO_ROOT)
-REMOTE_PAGE_FILES = ("web/remote.html", "web/app.css", "web/js/")
-REMOTE_UPLOAD = "/api/remote/frames"
+
+
+class Settings:
+    pairing: Pairing | None = None
+    lan_url: str | None = None
+
+
+def pairing() -> Pairing:
+    if Settings.pairing is not None:
+        return Settings.pairing
+    created = Pairing(paired_devices_path())
+    Settings.pairing = created
+    return created
 
 
 @dataclass(frozen=True)
-class IpadAccess:
+class LanAccess:
     public_url: str
     listen_host: str
     listen_port: int
     allowed_clients: frozenset[str]
 
 
-class IpadServer(ThreadingHTTPServer):
-    def __init__(self, access: IpadAccess) -> None:
-        super().__init__((access.listen_host, access.listen_port), RemoteHandler)
-        self.allowed_clients = access.allowed_clients
-
-    def verify_request(self, request: object, client_address: tuple[str, int]) -> bool:
-        return not self.allowed_clients or client_address[0] in self.allowed_clients
-
-
-class RemoteListener:
-    def __init__(self) -> None:
-        self.server: IpadServer | None = None
-        self.access: IpadAccess | None = None
-
-    def start(self, code: str) -> str | None:
-        if self.access is None:
-            raise RemoteSetupError("Start the coach with --ipad-url and --ipad-listen to let the iPad connect.")
-        if self.server is None:
-            server = IpadServer(self.access)
-            threading.Thread(target=server.serve_forever, daemon=True).start()
-            self.server = server
-        return self.url(code)
-
-    def url(self, code: str | None) -> str | None:
-        if self.access is None or code is None:
-            return None
-        return f"{self.access.public_url.rstrip('/')}/web/remote.html?code={code}"
-
-    def stop(self) -> None:
-        if self.server is not None:
-            self.server.shutdown()
-            self.server.server_close()
-            self.server = None
-
-
-class RemoteSetupError(Exception):
-    pass
-
-
-LISTENER = RemoteListener()
-
-
 class CoachHandler(SimpleHTTPRequestHandler):
+    trusted_without_pairing = True
+
     def __init__(self, *args: object, **kwargs: object) -> None:
         super().__init__(*args, directory=str(REPO_ROOT), **kwargs)
+
+    @property
+    def route(self) -> str:
+        return urlparse(self.path).path
+
+    def is_trusted(self) -> bool:
+        return self.trusted_without_pairing or pairing().is_paired(self.token())
+
+    def token(self) -> str | None:
+        cookie = SimpleCookie(self.headers.get("Cookie", ""))
+        return cookie[TOKEN_COOKIE].value if TOKEN_COOKIE in cookie else None
+
+    def is_pairing_route(self) -> bool:
+        return self.route in PAIRING_PAGE_FILES or self.route == "/pair" or self.route == "/api/pair"
+
+    def turn_away(self) -> None:
+        if self.route.startswith("/api/"):
+            self.send_json({"paired": False}, HTTPStatus.UNAUTHORIZED)
+            return
+        self.redirect(f"/pair?next={quote(self.path)}")
 
     def read_json_body(self) -> object:
         length = int(self.headers.get("Content-Length", 0))
@@ -166,184 +107,168 @@ class CoachHandler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
-    def send_json(self, payload: dict) -> None:
+    def send_json(self, payload: dict, status: HTTPStatus = HTTPStatus.OK, cookie: str | None = None) -> None:
         body = json.dumps(payload).encode()
-        self.send_response(HTTPStatus.OK)
+        self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
         self.end_headers()
         self.wfile.write(body)
 
-    def accept_upload(self) -> None:
-        body = self.read_json_body()
-        wanted = RELAY.accept(body) if isinstance(body, dict) else None
-        if wanted is None:
-            self.send_error(HTTPStatus.FORBIDDEN)
-            return
-        self.send_json(
-            {
-                "saved": True,
-                "wanted": wanted,
-                "version": LIVE.page_version() if LIVE.reload_enabled else None,
-                "testing": LIVE.page_is_testing(),
-            }
-        )
+    def redirect(self, location: str) -> None:
+        self.send_response(HTTPStatus.FOUND)
+        self.send_header("Location", location)
+        self.end_headers()
 
+    def is_served_path(self) -> bool:
+        requested = Path(self.translate_path(self.path)).resolve()
+        return any(requested.is_relative_to(REPO_ROOT / directory) for directory in SERVED_DIRECTORIES)
 
-class RemoteHandler(CoachHandler):
     # noinspection PyPep8Naming
     def do_GET(self) -> None:
-        if self.path == "/api/time":
-            self.send_json({"ms": server_time_ms()})
+        if not self.is_pairing_route() and not self.is_trusted():
+            self.turn_away()
             return
-        requested = urlparse(self.path).path.lstrip("/")
-        if not any(requested == allowed or requested.startswith(allowed) for allowed in REMOTE_PAGE_FILES):
-            self.send_error(HTTPStatus.NOT_FOUND)
+        if self.route in SHORT_PATHS:
+            query = urlparse(self.path).query
+            self.redirect(SHORT_PATHS[self.route] + (f"?{query}" if query else ""))
             return
-        super().do_GET()
-
-    # noinspection PyPep8Naming
-    def do_POST(self) -> None:
-        if self.path != REMOTE_UPLOAD:
-            self.send_error(HTTPStatus.NOT_FOUND)
-            return
-        self.accept_upload()
-
-
-class TutorHandler(CoachHandler):
-    # noinspection PyPep8Naming
-    def do_GET(self) -> None:
-        if self.path == "/":
-            self.send_response(HTTPStatus.FOUND)
-            self.send_header("Location", "/web/")
-            self.end_headers()
-            return
-        if self.path == "/api/report":
-            self.send_json(build_report(read_trials(trials_path())).to_json())
-            return
-        if self.path == "/api/layout":
-            self.send_json({"layout": read_json(approved_layout_path())})
-            return
-        if self.path == "/api/proposal":
-            self.send_json({"proposal": read_json(proposal_path())})
-            return
-        if self.path == "/api/time":
-            self.send_json({"ms": server_time_ms()})
-            return
-        if self.path == "/api/version":
-            self.send_json(
-                {
-                    "reload": LIVE.reload_enabled,
-                    "boot": LIVE.boot_id,
-                    "version": LIVE.page_version() if LIVE.reload_enabled else None,
-                    "restartPending": LIVE.restart_pending,
-                }
-            )
-            return
-        if self.path == "/api/status":
-            self.send_json({"busy": LIVE.page_is_testing()})
-            return
-        if self.path == "/api/remote/device":
-            self.send_json(RELAY.snapshot())
-            return
-        if self.path == "/api/remote/session":
-            self.send_json({"active": RELAY.code is not None, "code": RELAY.code, "url": LISTENER.url(RELAY.code)})
-            return
-        if self.path.startswith("/api/remote/frames"):
-            since = float(parse_qs(urlparse(self.path).query).get("since", ["0"])[0])
-            self.send_json({"frames": RELAY.frames_since(since)})
+        answer = self.api_answer()
+        if answer is not None:
+            self.send_json(answer)
             return
         if not self.is_served_path():
             self.send_error(HTTPStatus.NOT_FOUND)
             return
         super().do_GET()
 
+    def api_answer(self) -> dict | None:
+        answers = {
+            "/api/report": lambda: build_report(read_trials(trials_path())).to_json(),
+            "/api/layout": lambda: {"layout": read_json(approved_layout_path())},
+            "/api/proposal": lambda: {"proposal": read_json(proposal_path())},
+            "/api/time": lambda: {"ms": server_time_ms()},
+            "/api/version": lambda: {
+                "reload": LIVE.reload_enabled,
+                "boot": LIVE.boot_id,
+                "version": LIVE.page_version() if LIVE.reload_enabled else None,
+                "restartPending": LIVE.restart_pending,
+            },
+            "/api/status": lambda: {"busy": LIVE.page_is_testing()},
+            "/api/remote/device": RELAY.snapshot,
+            "/api/pairing": lambda: {
+                "code": pairing().current_code(),
+                "devices": pairing().describe(),
+                "lanUrl": Settings.lan_url,
+            },
+            "/api/remote/frames": lambda: {
+                "frames": RELAY.frames_since(float(parse_qs(urlparse(self.path).query).get("since", ["0"])[0]))
+            },
+        }
+        answer = answers.get(self.route)
+        return answer() if answer else None
+
     # noinspection PyPep8Naming
     def do_POST(self) -> None:
-        if self.path == "/api/proposal/applied":
-            self.send_json({"applied": mark_proposal_applied()})
+        if self.route == "/api/pair":
+            self.pair_device()
             return
-        if self.path == "/api/remote/start":
-            self.start_remote_session()
-            return
-        if self.path == "/api/remote/stop":
-            LISTENER.stop()
-            RELAY.stop()
-            remote_session_path().unlink(missing_ok=True)
-            self.send_json({"stopped": True})
-            return
-        if self.path == REMOTE_UPLOAD:
-            self.accept_upload()
-            return
-        if self.path == "/api/remote/control":
-            body = self.read_json_body()
-            if isinstance(body, dict):
-                RELAY.want(camera=body.get("camera"), running=body.get("running"), watching=body.get("watching"))
-            self.send_json({"saved": True})
-            return
-        if self.path == "/api/page-state":
-            body = self.read_json_body()
-            state = body if isinstance(body, dict) else {}
-            if isinstance(state.get("page"), str):
-                LIVE.report_page_state(state["page"], testing=state.get("testing") is True)
-            self.send_json({"saved": True})
-            return
-        if self.path == "/api/restart-pending":
-            LIVE.restart_pending = True
-            self.send_json({"saved": True})
-            return
-        if self.path not in {"/api/trials", "/api/layout"}:
-            self.send_error(HTTPStatus.NOT_FOUND)
+        if not self.is_trusted():
+            self.turn_away()
             return
         body = self.read_json_body()
-        if self.path == "/api/trials" and is_valid_trial(body):
+        state = body if isinstance(body, dict) else {}
+        handled = self.post_answer(state)
+        if handled is None:
+            self.save_record(body)
+            return
+        self.send_json(handled)
+
+    def post_answer(self, state: dict) -> dict | None:
+        if self.route == REMOTE_UPLOAD:
+            return {
+                "saved": True,
+                "wanted": RELAY.accept(state),
+                "version": LIVE.page_version() if LIVE.reload_enabled else None,
+                "testing": LIVE.page_is_testing(),
+            }
+        if self.route == "/api/proposal/applied":
+            return {"applied": mark_proposal_applied()}
+        if self.route == "/api/remote/control":
+            RELAY.want(camera=state.get("camera"), running=state.get("running"), watching=state.get("watching"))
+            return {"saved": True}
+        if self.route == "/api/page-state":
+            if isinstance(state.get("page"), str):
+                LIVE.report_page_state(state["page"], testing=state.get("testing") is True)
+            return {"saved": True}
+        if self.route == "/api/restart-pending":
+            LIVE.restart_pending = True
+            return {"saved": True}
+        if self.route == "/api/unpair":
+            return {"unpaired": pairing().unpair(state.get("deviceId"))}
+        return None
+
+    def save_record(self, body: object) -> None:
+        if self.route == "/api/trials" and is_valid_trial(body):
             append_trial(body)
-        elif self.path == "/api/layout" and is_valid_layout(body):
+        elif self.route == "/api/layout" and is_valid_layout(body):
             save_approved_layout(body)
-        else:
+        elif self.route in {"/api/trials", "/api/layout"}:
             self.send_error(HTTPStatus.BAD_REQUEST)
+            return
+        else:
+            self.send_error(HTTPStatus.NOT_FOUND)
             return
         self.send_json({"saved": True})
 
-    def start_remote_session(self) -> None:
-        code = RELAY.start()
-        save_remote_session(code)
-        try:
-            url = LISTENER.start(code)
-        except RemoteSetupError as error:
-            self.send_json({"code": code, "url": None, "problem": str(error)})
+    def pair_device(self) -> None:
+        body = self.read_json_body()
+        state = body if isinstance(body, dict) else {}
+        token = pairing().pair(state.get("code"), state.get("name"))
+        if token is None:
+            self.send_json({"paired": False}, HTTPStatus.FORBIDDEN)
             return
-        self.send_json({"code": code, "url": url, "problem": None})
-
-    def is_served_path(self) -> bool:
-        requested = Path(self.translate_path(self.path)).resolve()
-        return any(requested.is_relative_to(REPO_ROOT / directory) for directory in SERVED_DIRECTORIES)
+        cookie = f"{TOKEN_COOKIE}={token}; Max-Age={TOKEN_COOKIE_SECONDS}; Path=/; Secure; HttpOnly; SameSite=Strict"
+        self.send_json({"paired": True}, cookie=cookie)
 
 
-def remote_session_path() -> Path:
-    return data_dir() / "ipad-session.json"
+class LocalHandler(CoachHandler):
+    trusted_without_pairing = True
 
 
-def save_remote_session(code: str) -> None:
-    path = remote_session_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"code": code}) + "\n")
+class LanHandler(CoachHandler):
+    trusted_without_pairing = False
 
 
-def resume_remote_session() -> None:
-    saved = read_json(remote_session_path())
-    if not saved or LISTENER.access is None:
-        return
-    RELAY.resume(saved["code"])
-    LISTENER.start(saved["code"])
-    print("Resumed the iPad session; the iPad reconnects by itself.", flush=True)
+class LanServer(ThreadingHTTPServer):
+    def __init__(self, access: LanAccess) -> None:
+        super().__init__((access.listen_host, access.listen_port), LanHandler)
+        self.allowed_clients = access.allowed_clients
+
+    def verify_request(self, request: object, client_address: tuple[str, int]) -> bool:
+        return not self.allowed_clients or client_address[0] in self.allowed_clients
 
 
-def serve(port: int, open_browser: bool) -> None:
-    server = ThreadingHTTPServer(("127.0.0.1", port), TutorHandler)
-    resume_remote_session()
-    url = f"http://localhost:{port}/web/"
-    print(f"KeyFit coach at {url} (data in {data_dir()}); Ctrl-C stops it.")
+def start_lan_server(access: LanAccess) -> LanServer:
+    server = LanServer(access)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def serve(port: int, open_browser: bool, access: LanAccess | None) -> None:
+    server = ThreadingHTTPServer(("127.0.0.1", port), LocalHandler)
+    url = f"http://localhost:{port}/"
+    print(f"KeyFit coach at {url} (data in {pairing().path.parent}); Ctrl-C stops it.", flush=True)
+    if access is not None:
+        start_lan_server(access)
+        Settings.lan_url = access.public_url.rstrip("/")
+        print(
+            f"Also at {Settings.lan_url}/ (iPad: {Settings.lan_url}/ipad) for paired devices."
+            f" Pairing code: {pairing().current_code()} (on the coach page too).",
+            flush=True,
+        )
     if open_browser:
         threading.Timer(0.5, open_in_chrome, args=[url]).start()
     try:
@@ -358,13 +283,17 @@ def open_in_chrome(url: str) -> None:
         webbrowser.open(url)
 
 
-def ipad_access(url: str | None, listen: str | None, allowed: list[str]) -> IpadAccess | None:
-    if url is None and listen is None:
+def lan_access(url: str | None, listen: str | None, allowed: list[str]) -> LanAccess | None:
+    if url is None or listen is None:
         return None
-    if url is None or listen is None or ":" not in listen:
-        raise ValueError("--ipad-url and --ipad-listen HOST:PORT go together")
     host, port = listen.rsplit(":", 1)
-    return IpadAccess(public_url=url, listen_host=host, listen_port=int(port), allowed_clients=frozenset(allowed))
+    return LanAccess(public_url=url, listen_host=host, listen_port=int(port), allowed_clients=frozenset(allowed))
+
+
+def has_matching_lan_options(url: str | None, listen: str | None) -> bool:
+    if url is None and listen is None:
+        return True
+    return url is not None and listen is not None and listen.rsplit(":", 1)[-1].isdigit()
 
 
 def main() -> None:
@@ -372,24 +301,21 @@ def main() -> None:
     parser.add_argument("command", nargs="?", choices=["serve", "report"], default="serve")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--no-browser", action="store_true", help="do not open Chrome")
-    parser.add_argument("--reload", action="store_true", help="restart on code changes and reload open pages, never mid-session")
+    parser.add_argument("--reload", action="store_true", help="restart on code changes and reload open pages, never mid-test")
     parser.add_argument(
-        "--ipad-url", help="address the iPad opens, e.g. https://keyfit.example.com (a proxy in front of --ipad-listen)"
+        "--ipad-url", help="HTTPS address of the coach on the home network, e.g. https://keyfit.example.com (a proxy)"
     )
-    parser.add_argument(
-        "--ipad-listen", help="HOST:PORT on this Mac the proxy reaches, e.g. 192.168.1.50:8766; open only during a session"
-    )
+    parser.add_argument("--ipad-listen", help="HOST:PORT on this Mac the proxy forwards to, e.g. 192.168.1.50:8766")
     parser.add_argument("--ipad-allow", action="append", default=[], help="only this client address may connect (repeatable)")
     args = parser.parse_args()
     if args.command == "report":
         print(format_report(build_report(read_trials(trials_path()))))
         return
-    try:
-        LISTENER.access = ipad_access(args.ipad_url, args.ipad_listen, args.ipad_allow)
-    except ValueError as error:
-        parser.error(str(error))
+    if not has_matching_lan_options(args.ipad_url, args.ipad_listen):
+        parser.error("--ipad-url and --ipad-listen HOST:PORT go together")
+    access = lan_access(args.ipad_url, args.ipad_listen, args.ipad_allow)
     if args.reload:
         run_with_reload([argument for argument in sys.argv[1:] if argument != "--reload"], args.port, REPO_ROOT)
         return
     LIVE.reload_enabled = os.environ.get(RELOAD_ENV) == "1"
-    serve(args.port, not args.no_browser)
+    serve(args.port, not args.no_browser, access)

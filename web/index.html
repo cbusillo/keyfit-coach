@@ -85,6 +85,9 @@
                             </p>
                             <div class="controls">
                                 <select id="camera-choice"></select>
+                                <button id="camera-refresh" class="secondary">
+                                    Refresh cameras
+                                </button>
                                 <select id="camera-watch" aria-label="Hand the iPhone watches">
                                     <option value="right">Watches the right hand</option>
                                     <option value="left">Watches the left hand</option>
@@ -101,15 +104,7 @@
                                     Second view: the iPad, in front of the hands. It tracks the hand
                                     itself and sends only angles to this Mac; no video leaves it.
                                 </p>
-                                <div class="controls">
-                                    <button id="remote-start">Connect the iPad</button>
-                                    <button id="remote-stop" class="secondary" hidden>
-                                        Disconnect the iPad
-                                    </button>
-                                    <button id="remote-copy" class="secondary" hidden>
-                                        Copy link
-                                    </button>
-                                </div>
+
                                 <p id="remote-status" class="hint"></p>
                                 <div id="remote-controls" class="controls" hidden>
                                     <select id="remote-camera"></select>
@@ -126,6 +121,11 @@
                                     </button>
                                 </div>
                                 <img id="remote-preview" alt="What the iPad sees" hidden />
+                                <details>
+                                    <summary>Paired devices</summary>
+                                    <p id="pairing-code" class="hint"></p>
+                                    <ul id="paired-devices" class="paired-devices"></ul>
+                                </details>
                             </div>
                             <details open>
                                 <summary>Placing the iPhone</summary>

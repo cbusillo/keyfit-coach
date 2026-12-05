@@ -3,6 +3,7 @@ import { CameraTracker } from "./camera.js";
 import { perHandReadout, trackingStatus } from "./hand-status.js";
 import { measureView } from "./posture.js";
 import { PostureRecorder } from "./posture-recorder.js";
+import { showPairing } from "./pairing-panel.js";
 import { RemoteView } from "./remote-view.js";
 import { fillTable } from "./tables.js";
 
@@ -34,6 +35,9 @@ export class CameraPanel {
     constructor({ clock, layout, save, newSessionId }) {
         this.newSessionId = newSessionId;
         this.session = null;
+        this.ipadConnected = false;
+        this.ipadDevice = null;
+        this.lanUrl = null;
         this.recorder = new PostureRecorder({ clock, layout, save, view: "top" });
         this.topRecorder = new PostureRecorder({
             clock,
@@ -65,12 +69,6 @@ export class CameraPanel {
             }
         });
         byId("camera-start").addEventListener("click", () => this.start());
-        byId("remote-start").addEventListener("click", () => this.startRemote());
-        byId("remote-stop").addEventListener("click", () => this.stopRemote());
-        byId("remote-copy").addEventListener("click", () =>
-            navigator.clipboard.writeText(this.remoteLink),
-        );
-        byId("camera-stop").addEventListener("click", () => this.stop());
         byId("remote-camera-start").addEventListener("click", () =>
             this.remote.control({ running: true }),
         );
@@ -88,15 +86,14 @@ export class CameraPanel {
             role: "side",
             onSwitch: (deviceId) => this.switchCamera(deviceId),
         });
+        showPairing((url) => (this.lanUrl = url));
+        byId("camera-refresh").addEventListener("click", () => this.fillCameraChoices());
+        navigator.mediaDevices.addEventListener("devicechange", () => this.fillCameraChoices());
         void this.resumeAfterReload();
     }
 
     async resumeAfterReload() {
-        const session = await this.remote.resumeIfRunning();
-        if (session.active) {
-            this.topRecorder.start(this.sharedSession(), "iPad");
-            this.showSessionStarted(session);
-        }
+        await this.remote.follow();
         if (localStorage.getItem(CAMERA_RUNNING_KEY) === "1") {
             await this.start();
         }
@@ -133,7 +130,7 @@ export class CameraPanel {
     }
 
     sharedSession() {
-        if (!this.tracker.running && !this.remote.active) {
+        if (!this.tracker.running && !this.ipadConnected) {
             this.session = null;
         }
         this.session ??= this.newSessionId();
@@ -150,39 +147,19 @@ export class CameraPanel {
         this.topRecorder.onMove(event);
     }
 
-    async startRemote() {
-        const session = await this.remote.start();
-        this.topRecorder.start(this.sharedSession(), "iPad");
-        this.showSessionStarted(session);
-    }
-
-    showSessionStarted(session) {
-        this.remoteLink = session.url;
-        byId("remote-start").hidden = true;
-        byId("remote-stop").hidden = false;
-        byId("remote-copy").hidden = !session.url;
-        byId("remote-status").textContent = session.url
-            ? `Open ${session.url} on the iPad (code ${session.code}).`
-            : `The iPad can't connect yet: ${session.problem}`;
-    }
-
-    async stopRemote() {
-        await this.remote.stop();
-        this.topRecorder.stop();
-        byId("remote-start").hidden = false;
-        byId("remote-stop").hidden = true;
-        byId("remote-copy").hidden = true;
-        byId("remote-status").textContent = "iPad disconnected.";
-    }
-
     /**
      * @param {{ preview: ?{ image: string }, device: ?{ running: boolean, current: ?string, needsTap: boolean, watching: ?string,
      *   cameras: { deviceId: string, label: string }[] } }} snapshot
      */
     showRemoteDevice({ preview, device }) {
+        this.ipadConnected = Boolean(device);
+        if (device && !this.topRecorder.session) {
+            this.topRecorder.start(this.sharedSession(), "iPad");
+        } else if (!device && this.topRecorder.session) {
+            this.topRecorder.stop();
+        }
         const image = /** @type {HTMLImageElement} */ (byId("remote-preview"));
         image.hidden = !preview;
-        this.previewArriving = Boolean(preview);
         if (preview) {
             image.src = preview.image;
         }
@@ -214,23 +191,20 @@ export class CameraPanel {
     }
 
     showRemoteRate(framesPerSecond) {
-        if (!this.remoteLink) {
-            return;
-        }
-        if (this.ipadDevice?.needsTap) {
-            byId("remote-status").textContent =
-                "The iPad needs one tap: press the big button on its screen.";
-        } else if (this.ipadDevice && !this.ipadDevice.running) {
-            byId("remote-status").textContent = "iPad connected, camera off. Start it here.";
+        const status = byId("remote-status");
+        if (!this.ipadConnected) {
+            status.textContent = this.lanUrl
+                ? `No iPad page open. On the iPad, open ${this.lanUrl}/ipad (pair it once with the code below).`
+                : "No iPad page open.";
+        } else if (this.ipadDevice?.needsTap) {
+            status.textContent = "The iPad needs one tap: press the big button on its screen.";
+        } else if (!this.ipadDevice?.running) {
+            status.textContent = "iPad connected, camera off. Start it here.";
         } else if (framesPerSecond > 0) {
-            byId("remote-status").textContent =
-                `iPad connected: ${Math.round(framesPerSecond)} angle readings a second.`;
-        } else if (this.previewArriving) {
-            byId("remote-status").textContent =
-                "iPad connected, but it sees no hand yet. Aim it using the picture below.";
+            status.textContent = `iPad connected: ${Math.round(framesPerSecond)} angle readings a second.`;
         } else {
-            byId("remote-status").textContent =
-                `Waiting for the iPad. Open ${this.remoteLink} there and press Start camera.`;
+            status.textContent =
+                "iPad connected, but it sees no hand yet. Aim it using the picture below.";
         }
     }
 

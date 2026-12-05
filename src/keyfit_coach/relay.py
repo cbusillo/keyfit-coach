@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-import secrets
 import threading
 import time
 from collections import deque
 
 MAX_FRAMES = 6000
-CODE_DIGITS = 6
 PREVIEW_PREFIX = "data:image/jpeg;base64,"
 MAX_PREVIEW_CHARACTERS = 60_000
 MAX_CAMERAS = 8
@@ -36,42 +34,19 @@ def device_state(state: object) -> dict | None:
     }
 
 
+DEVICE_FRESH_MS = 5000
+
+
 class RemoteRelay:
     def __init__(self) -> None:
         self.lock = threading.Lock()
-        self.code: str | None = None
         self.frames: deque[dict] = deque(maxlen=MAX_FRAMES)
         self.preview: dict | None = None
         self.device: dict | None = None
-        self.wanted: dict = {"camera": None, "running": None}
+        self.wanted: dict = {"camera": None, "running": None, "watching": None}
 
-    def start(self) -> str:
-        return self.resume(f"{secrets.randbelow(10**CODE_DIGITS):0{CODE_DIGITS}d}")
-
-    def resume(self, code: str) -> str:
+    def accept(self, body: dict) -> dict:
         with self.lock:
-            self.code = code
-            self.forget_device()
-            return code
-
-    def stop(self) -> None:
-        with self.lock:
-            self.code = None
-            self.forget_device()
-
-    def forget_device(self) -> None:
-        self.frames.clear()
-        self.preview = None
-        self.device = None
-        self.wanted = {"camera": None, "running": None, "watching": None}
-
-    def is_current(self, code: object) -> bool:
-        return isinstance(code, str) and self.code is not None and secrets.compare_digest(code, self.code)
-
-    def accept(self, body: dict) -> dict | None:
-        with self.lock:
-            if not self.is_current(body.get("code")):
-                return None
             self.take_frames(body.get("view"), body.get("frames"))
             self.take_preview(body.get("preview"))
             self.take_device_state(body.get("device"))
@@ -113,7 +88,13 @@ class RemoteRelay:
 
     def snapshot(self) -> dict:
         with self.lock:
-            return {"preview": self.preview, "device": self.device, "wanted": dict(self.wanted)}
+            fresh = self.device is not None and server_time_ms() - self.device["at"] < DEVICE_FRESH_MS
+            return {
+                "connected": fresh,
+                "preview": self.preview if fresh else None,
+                "device": self.device if fresh else None,
+                "wanted": dict(self.wanted),
+            }
 
     def frames_since(self, server_ms: float) -> list[dict]:
         with self.lock:

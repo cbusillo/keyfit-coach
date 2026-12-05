@@ -4,15 +4,6 @@ const POLL_EVERY_MS = 150;
 const RATE_WINDOW_MS = 2000;
 const DEVICE_EVERY_N_POLLS = 3;
 
-async function postJson(path, body = {}) {
-    const response = await fetch(path, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-    });
-    return response.json();
-}
-
 export class RemoteView {
     constructor({ onFrame, onStatus, onDevice }) {
         Object.assign(this, { onFrame, onStatus, onDevice });
@@ -23,41 +14,19 @@ export class RemoteView {
         this.recentFrames = [];
     }
 
-    get active() {
-        return this.timer !== null;
-    }
-
-    async start() {
-        const session = await postJson("/api/remote/start");
-        await this.follow();
-        return session;
-    }
-
-    async resumeIfRunning() {
-        const response = await fetch("/api/remote/session", { cache: "no-store" });
-        const session = await response.json();
-        if (session.active) {
-            await this.follow();
-        }
-        return session;
-    }
-
     async follow() {
         await this.clock.sync();
         this.lastServerMs = this.clock.serverTimeAt(performance.now());
         clearInterval(this.timer);
-        this.timer = setInterval(() => this.poll(), POLL_EVERY_MS);
-    }
-
-    async stop() {
-        clearInterval(this.timer);
-        this.timer = null;
-        this.onDevice({ preview: null, device: null, wanted: {} });
-        await postJson("/api/remote/stop");
+        this.timer = setInterval(() => this.poll().catch(() => null), POLL_EVERY_MS);
     }
 
     control(wish) {
-        return postJson("/api/remote/control", wish);
+        return fetch("/api/remote/control", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(wish),
+        });
     }
 
     async poll() {

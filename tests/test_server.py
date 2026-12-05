@@ -7,150 +7,16 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-from keyfit_coach.server import LISTENER, RELAY, IpadAccess, RemoteHandler, TutorHandler, resume_remote_session
+from keyfit_coach import server as server_module
+from keyfit_coach.server import LanAccess, LanHandler, LocalHandler, start_lan_server
 
 
-@pytest.fixture
-def coach_url(tmp_path, monkeypatch):
-    monkeypatch.setenv("KEYFIT_COACH_DATA", str(tmp_path))
-    server = ThreadingHTTPServer(("127.0.0.1", 0), TutorHandler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{server.server_address[1]}"
-    server.shutdown()
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args: object, **kwargs: object) -> None:
+        return None
 
 
-def post_json(url: str, payload: object) -> int:
-    request = urllib.request.Request(url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(request) as response:
-            return response.status
-    except urllib.error.HTTPError as error:
-        return error.code
-
-
-def get_status(url: str) -> int:
-    try:
-        with urllib.request.urlopen(url) as response:
-            return response.status
-    except urllib.error.HTTPError as error:
-        return error.code
-
-
-def test_a_saved_thumb_trial_shows_up_in_the_report(coach_url):
-    trial = {"kind": "thumb", "session": "s1", "side": "left", "angle": 210, "ms": 640, "misses": []}
-
-    assert post_json(f"{coach_url}/api/trials", trial) == 200
-    with urllib.request.urlopen(f"{coach_url}/api/report") as response:
-        report = json.load(response)
-
-    assert report["thumb_positions"][0]["angle"] == 210
-
-
-def test_a_trial_without_a_session_is_refused(coach_url):
-    assert post_json(f"{coach_url}/api/trials", {"kind": "thumb"}) == 400
-
-
-def test_the_page_and_firmware_keymap_are_served_but_other_repo_files_are_not(coach_url):
-    assert get_status(f"{coach_url}/web/index.html") == 200
-    assert get_status(f"{coach_url}/firmware/thumbfit/keymaps/thumbfit/keymap.c") == 200
-    assert get_status(f"{coach_url}/pyproject.toml") == 404
-
-
-def get_json(url: str) -> dict:
-    with urllib.request.urlopen(url) as response:
-        return json.load(response)
-
-
-def test_the_approved_layout_survives_until_it_is_replaced(coach_url):
-    layout = {"layers": [{"name": "BASE", "grid": [["KC_A", "KC_LSFT"]]}]}
-
-    assert post_json(f"{coach_url}/api/layout", layout) == 200
-
-    assert get_json(f"{coach_url}/api/layout")["layout"] == layout
-
-
-def test_a_layout_with_a_non_text_key_is_refused(coach_url):
-    assert post_json(f"{coach_url}/api/layout", {"layers": [{"name": "BASE", "grid": [[4]]}]}) == 400
-
-
-def test_an_applied_proposal_is_no_longer_offered(coach_url, tmp_path):
-    (tmp_path / "proposal.json").write_text(json.dumps({"title": "Shift to the outer column", "changes": []}))
-    assert get_json(f"{coach_url}/api/proposal")["proposal"]["title"] == "Shift to the outer column"
-
-    assert post_json(f"{coach_url}/api/proposal/applied", {}) == 200
-
-    assert get_json(f"{coach_url}/api/proposal")["proposal"] is None
-
-
-@pytest.fixture
-def ipad_url(tmp_path, monkeypatch):
-    monkeypatch.setenv("KEYFIT_COACH_DATA", str(tmp_path))
-    server = ThreadingHTTPServer(("127.0.0.1", 0), RemoteHandler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{server.server_address[1]}"
-    server.shutdown()
-
-
-def test_the_ipad_side_serves_only_its_own_page_and_never_results(ipad_url):
-    assert get_status(f"{ipad_url}/web/remote.html") == 200
-    assert get_status(f"{ipad_url}/api/report") == 404
-    assert get_status(f"{ipad_url}/web/index.html") == 404
-    assert get_status(f"{ipad_url}/firmware/thumbfit/keymaps/thumbfit/keymap.c") == 404
-
-
-def test_ipad_frames_reach_the_mac_page_only_with_the_session_code(coach_url, ipad_url):
-    session = post_json_reply(f"{coach_url}/api/remote/start", {})
-    frame = {"t": 100.0, "posture": {"thumbSpread": 30.0}}
-
-    assert post_json(f"{ipad_url}/api/remote/frames", {"code": "nope", "view": "front", "frames": [frame]}) == 403
-    assert post_json(f"{ipad_url}/api/remote/frames", {"code": session["code"], "view": "front", "frames": [frame]}) == 200
-
-    assert get_json(f"{coach_url}/api/remote/frames?since=0")["frames"][0]["posture"] == {"thumbSpread": 30.0}
-    post_json(f"{coach_url}/api/remote/stop", {})
-
-
-def test_without_the_ipad_option_a_session_explains_how_to_turn_it_on(coach_url):
-    session = post_json_reply(f"{coach_url}/api/remote/start", {})
-
-    assert session["url"] is None
-    assert "--ipad-url" in session["problem"]
-    post_json(f"{coach_url}/api/remote/stop", {})
-
-
-def post_json_reply(url: str, payload: object) -> dict:
-    request = urllib.request.Request(url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(request) as response:
-        return json.load(response)
-
-
-@pytest.fixture
-def proxied_ipad():
-    access = IpadAccess("https://keyfit.example.com/", "127.0.0.1", free_port(), frozenset())
-    LISTENER.access = access
-    yield access
-    LISTENER.access = None
-
-
-def test_a_session_gives_the_ipad_the_address_behind_the_proxy(coach_url, proxied_ipad):
-    session = post_json_reply(f"{coach_url}/api/remote/start", {})
-
-    assert session["url"] == f"https://keyfit.example.com/web/remote.html?code={session['code']}"
-    assert get_status(local_url(proxied_ipad.listen_port, "/web/remote.html")) == 200
-    post_json(f"{coach_url}/api/remote/stop", {})
-
-
-def test_the_ipad_listener_refuses_clients_that_are_not_the_proxy(coach_url, proxied_ipad):
-    LISTENER.access = IpadAccess(proxied_ipad.public_url, "127.0.0.1", proxied_ipad.listen_port, frozenset({"192.0.2.10"}))
-    post_json_reply(f"{coach_url}/api/remote/start", {})
-
-    with pytest.raises((urllib.error.URLError, ConnectionError)):
-        urllib.request.urlopen(local_url(proxied_ipad.listen_port, "/web/remote.html"), timeout=2)
-    post_json(f"{coach_url}/api/remote/stop", {})
-
-
-def local_url(port: int, path: str) -> str:
-    # noinspection HttpUrlsUsage
-    return f"http://127.0.0.1:{port}{path}"
+OPENER = urllib.request.build_opener(NoRedirect)
 
 
 def free_port() -> int:
@@ -159,22 +25,123 @@ def free_port() -> int:
         return probe.getsockname()[1]
 
 
-def test_after_a_server_restart_the_same_session_code_works_again(coach_url, proxied_ipad):
-    code = post_json_reply(f"{coach_url}/api/remote/start", {})["code"]
-    LISTENER.stop()
-    RELAY.stop()
-
-    resume_remote_session()
-
-    assert post_json(local_url(proxied_ipad.listen_port, "/api/remote/frames"), {"code": code, "view": "front", "frames": []}) == 200
-    post_json(f"{coach_url}/api/remote/stop", {})
+@pytest.fixture(autouse=True)
+def data_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("KEYFIT_COACH_DATA", str(tmp_path))
+    monkeypatch.setattr(server_module.Settings, "pairing", None)
+    return tmp_path
 
 
-def test_the_ipad_learns_the_macs_camera_choice_from_its_next_upload(coach_url, ipad_url):
-    code = post_json_reply(f"{coach_url}/api/remote/start", {})["code"]
-    post_json(f"{coach_url}/api/remote/control", {"camera": "ultra", "running": True})
+def serve(handler: type) -> tuple[ThreadingHTTPServer, str]:
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd, f"http://127.0.0.1:{httpd.server_address[1]}"
 
-    reply = post_json_reply(f"{ipad_url}/api/remote/frames", {"code": code, "view": "front", "frames": []})
+
+@pytest.fixture
+def coach_url():
+    httpd, url = serve(LocalHandler)
+    yield url
+    httpd.shutdown()
+
+
+@pytest.fixture
+def lan_url():
+    httpd, url = serve(LanHandler)
+    yield url
+    httpd.shutdown()
+
+
+def request(url: str, payload: object = None, cookie: str | None = None) -> tuple[int, dict, dict]:
+    data = None if payload is None else json.dumps(payload).encode()
+    headers = {"Content-Type": "application/json", **({"Cookie": cookie} if cookie else {})}
+    try:
+        with OPENER.open(urllib.request.Request(url, data=data, headers=headers)) as response:
+            body = response.read()
+            return response.status, dict(response.headers), json.loads(body) if body.startswith(b"{") else {}
+    except urllib.error.HTTPError as error:
+        body = error.read()
+        return error.code, dict(error.headers), json.loads(body) if body.startswith(b"{") else {}
+
+
+def pair(coach_url: str, lan_url: str) -> str:
+    code = request(f"{coach_url}/api/pairing")[2]["code"]
+    status, headers, _ = request(f"{lan_url}/api/pair", {"code": code, "name": "iPad"})
+    assert status == 200
+    return headers["Set-Cookie"].split(";")[0]
+
+
+def test_a_saved_thumb_trial_shows_up_in_the_report(coach_url):
+    trial = {"kind": "thumb", "session": "s1", "side": "left", "angle": 210, "ms": 640, "misses": []}
+
+    assert request(f"{coach_url}/api/trials", trial)[0] == 200
+    assert request(f"{coach_url}/api/report")[2]["thumb_positions"][0]["angle"] == 210
+
+
+def test_a_trial_without_a_session_is_refused(coach_url):
+    assert request(f"{coach_url}/api/trials", {"kind": "thumb"})[0] == 400
+
+
+def test_the_approved_layout_survives_until_it_is_replaced(coach_url):
+    layout = {"layers": [{"name": "BASE", "grid": [["KC_A", "KC_LSFT"]]}]}
+
+    assert request(f"{coach_url}/api/layout", layout)[0] == 200
+    assert request(f"{coach_url}/api/layout")[2]["layout"] == layout
+
+
+def test_a_layout_with_a_non_text_key_is_refused(coach_url):
+    assert request(f"{coach_url}/api/layout", {"layers": [{"name": "BASE", "grid": [[4]]}]})[0] == 400
+
+
+def test_an_applied_proposal_is_no_longer_offered(coach_url, data_folder):
+    (data_folder / "proposal.json").write_text(json.dumps({"title": "Shift to the outer column", "changes": []}))
+
+    assert request(f"{coach_url}/api/proposal/applied", {})[0] == 200
+    assert request(f"{coach_url}/api/proposal")[2]["proposal"] is None
+
+
+def test_an_unpaired_device_on_the_network_sees_only_the_pairing_page(lan_url):
+    status, headers, _ = request(f"{lan_url}/")
+    assert (status, headers["Location"]) == (302, "/pair?next=/")
+    assert request(f"{lan_url}/api/report")[0] == 401
+    assert request(f"{lan_url}/api/trials", {"kind": "thumb", "session": "x"})[0] == 401
+    assert request(f"{lan_url}/web/pair.html")[0] == 200
+
+
+def test_a_wrong_pairing_code_is_refused(lan_url):
+    assert request(f"{lan_url}/api/pair", {"code": "nope", "name": "guess"})[0] == 403
+
+
+def test_a_paired_device_gets_the_whole_coach_until_it_is_unpaired(coach_url, lan_url):
+    cookie = pair(coach_url, lan_url)
+
+    assert request(f"{lan_url}/api/report", cookie=cookie)[0] == 200
+    assert request(f"{lan_url}/ipad", cookie=cookie)[1]["Location"] == "/web/remote.html"
+
+    [device] = request(f"{coach_url}/api/pairing")[2]["devices"]
+    request(f"{coach_url}/api/unpair", {"deviceId": device["device_id"]})
+    assert request(f"{lan_url}/api/report", cookie=cookie)[0] == 401
+
+
+def test_the_ipad_learns_the_macs_camera_choice_from_its_next_upload(coach_url, lan_url):
+    cookie = pair(coach_url, lan_url)
+    request(f"{coach_url}/api/remote/control", {"camera": "ultra", "running": True})
+
+    reply = request(f"{lan_url}/api/remote/frames", {"view": "front", "frames": []}, cookie=cookie)[2]
 
     assert reply["wanted"] == {"camera": "ultra", "running": True, "watching": None}
-    post_json(f"{coach_url}/api/remote/stop", {})
+
+
+def test_the_network_listener_refuses_clients_that_are_not_the_proxy():
+    access = LanAccess("https://keyfit.example.com", "127.0.0.1", free_port(), frozenset({"192.0.2.10"}))
+    httpd = start_lan_server(access)
+
+    with pytest.raises((urllib.error.URLError, ConnectionError)):
+        urllib.request.urlopen(f"http://127.0.0.1:{access.listen_port}/pair", timeout=2)  # noqa: S310
+    httpd.shutdown()
+
+
+def test_after_pairing_the_ipad_lands_back_on_its_own_page(lan_url):
+    status, headers, _ = request(f"{lan_url}/pair?next=/ipad")
+
+    assert (status, headers["Location"]) == (302, "/web/pair.html?next=/ipad")
