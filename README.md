@@ -44,7 +44,7 @@ keyboard's own console. Nothing types into the page.
 - **Cameras**: two views of the hand under test, each from a phone or tablet running the coach's
   camera page (`/camera`). Each device tracks the hand itself with MediaPipe hand and pose tracking
   in Safari and sends only timestamped angles to the Mac; see
-  [reaching the coach](#reaching-the-coach-from-chrome-and-the-ipad). Each turns on only when
+  [reaching the coach](#reaching-the-coach-from-chrome-and-the-cameras). Each turns on only when
   started, and no video is saved; the pages load the MediaPipe library and models from their public
   hosts the first time.
   - **From above** (usually the iPhone, on its mount over the right half): the thumb's spread and
@@ -82,27 +82,24 @@ always shows what the firmware does.
 
 The console line formats are listed in the keymap above `housekeeping_task_user`.
 
-## Reaching the coach from Chrome and the iPad
+## Reaching the coach from Chrome and the cameras
 
 Started with the network options, the coach is also served at one HTTPS address on the home
-network, through a proxy that forwards to plain HTTP on this Mac. The same address opens the full
-coach in Chrome on the Mac (`/`) and the camera page for the iPhone and iPad (`/camera`; `/ipad`
-still works):
+network, behind a sign-in proxy (such as Authentik) that forwards to plain HTTP on this Mac. The same
+address opens the full coach in Chrome on the Mac (`/`) and the camera page for the iPhone and iPad
+(`/camera`; `/ipad` still works):
 
 ```bash
-uv run keyfit-coach --reload --ipad-url https://keyfit.example.com --ipad-listen 192.168.1.50:8766 --ipad-allow 192.168.1.2
+uv run keyfit-coach --reload --public-url https://keyfit.example.com --listen 192.168.1.50:8766 --allow-proxy 192.168.1.57
 ```
 
-- `--ipad-url` is that HTTPS address. `--ipad-listen` is where the proxy reaches the Mac, and it is
-  open whenever the coach runs with these options. `--ipad-allow` (repeatable, optional) accepts
-  connections only from those addresses, such as the proxy's.
-- Every device is paired once. A device that is not paired sees only the pairing page, which asks
-  the Mac and shows a name such as "iPad 47". The coach page on the Mac (`http://localhost:8765/`,
-  or any paired device) shows "iPad 47 wants to use the coach" with Allow and Deny. Requests last
-  ten minutes. As a fallback the pairing page takes the six-digit code shown on the coach page
-  (Camera tab, Paired devices) and printed when the coach starts; a code works once and lasts ten
-  minutes, and a few wrong guesses lock it for a minute. A device stays paired (a cookie) until it
-  is unpaired there. `http://localhost:8765` is always trusted and needs no pairing.
+- `--public-url` is that HTTPS address. `--listen` is where the proxy reaches the Mac, open whenever
+  the coach runs with these options. `--allow-proxy` (required, repeatable) is the proxy's address:
+  the listener accepts no other client. The older `--ipad-url`, `--ipad-listen` and `--ipad-allow`
+  names still work.
+- Signing in is the proxy's job. The coach serves a request only when it carries the proxy's
+  `X-authentik-username` header, and prints each user the first time they appear.
+  `http://localhost:8765` is always trusted.
 - The proxy needs no WebSocket support: everything is ordinary requests. Keep it limited to the home
   network. Pages load MediaPipe from its public hosts, so they need internet access.
 - Each camera device tracks the hand itself and sends only timestamped angles, its camera list and
@@ -110,7 +107,7 @@ uv run keyfit-coach --reload --ipad-url https://keyfit.example.com --ipad-listen
   Mac starts, stops and switches each device's camera and sets its view and the hand it watches; the
   camera page reloads itself after an update (never during a lesson or thumb test) and reconnects
   after restarts.
-- Set each device up once: open `/camera`, allow it on the Mac, add it to the Home Screen and open it
+- Set each device up once: open `/camera`, sign in, add it to the Home Screen and open it
   from there, set Camera to Allow for the site (aA, Website Settings), set Auto-Lock to Never and
   keep it on power. If Safari still wants a tap after some event, the device shows one big button
   and the Mac says so.

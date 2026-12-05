@@ -9,13 +9,11 @@ import threading
 import webbrowser
 from dataclasses import dataclass
 from http import HTTPStatus
-from http.cookies import SimpleCookie
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, urlparse
 
 from .live import LiveState
-from .pairing import PairAnswer, Pairing
 from .relay import RemoteRelay, server_time_ms
 from .reload import RELOAD_ENV
 from .reload import run as run_with_reload
@@ -23,10 +21,10 @@ from .report import build_report, format_report, read_trials
 from .store import (
     append_trial,
     approved_layout_path,
+    data_dir,
     is_valid_layout,
     is_valid_trial,
     mark_proposal_applied,
-    paired_devices_path,
     proposal_path,
     read_json,
     save_approved_layout,
@@ -38,11 +36,8 @@ SERVED_DIRECTORIES = ("web", "layout", "firmware")
 DEFAULT_PORT = 8765
 MAX_BODY_BYTES = 64 * 1024
 PAGE_LOAD_CONNECTIONS = 128
-TOKEN_COOKIE = "keyfit_token"
-TOKEN_COOKIE_SECONDS = 400 * 24 * 3600
-SHORT_PATHS = {"/": "/web/", "/camera": "/web/remote.html", "/ipad": "/web/remote.html", "/pair": "/web/pair.html"}
-PAIRING_PAGE_FILES = {"/web/pair.html", "/web/app.css", "/web/js/pair.js"}
-PAIRING_REQUESTS = {"/api/pair", "/api/pair/ask", "/api/pair/answer"}
+SHORT_PATHS = {"/": "/web/", "/camera": "/web/remote.html", "/ipad": "/web/remote.html"}
+PROXY_USER_HEADER = "X-authentik-username"
 REMOTE_UPLOAD = "/api/remote/frames"
 
 RELAY = RemoteRelay()
@@ -50,16 +45,8 @@ LIVE = LiveState(REPO_ROOT)
 
 
 class Settings:
-    pairing: Pairing | None = None
-    lan_url: str | None = None
-
-
-def pairing() -> Pairing:
-    if Settings.pairing is not None:
-        return Settings.pairing
-    created = Pairing(paired_devices_path())
-    Settings.pairing = created
-    return created
+    public_url: str | None = None
+    signed_in_users: set[str] = set()
 
 
 @dataclass(frozen=True)
@@ -71,7 +58,7 @@ class LanAccess:
 
 
 class CoachHandler(SimpleHTTPRequestHandler):
-    trusted_without_pairing = True
+    trusted_without_sign_in = True
 
     def __init__(self, *args: object, **kwargs: object) -> None:
         super().__init__(*args, directory=str(REPO_ROOT), **kwargs)
@@ -81,20 +68,13 @@ class CoachHandler(SimpleHTTPRequestHandler):
         return urlparse(self.path).path
 
     def is_trusted(self) -> bool:
-        return self.trusted_without_pairing or pairing().is_paired(self.token())
-
-    def token(self) -> str | None:
-        cookie = SimpleCookie(self.headers.get("Cookie", ""))
-        return cookie[TOKEN_COOKIE].value if TOKEN_COOKIE in cookie else None
-
-    def is_pairing_route(self) -> bool:
-        return self.route in PAIRING_PAGE_FILES or self.route == "/pair" or self.route in PAIRING_REQUESTS
-
-    def turn_away(self) -> None:
-        if self.route.startswith("/api/"):
-            self.send_json({"paired": False}, HTTPStatus.UNAUTHORIZED)
-            return
-        self.redirect(f"/pair?next={quote(self.path)}")
+        if self.trusted_without_sign_in:
+            return True
+        user = self.headers.get(PROXY_USER_HEADER, "").strip()
+        if user and user not in Settings.signed_in_users:
+            Settings.signed_in_users.add(user)
+            print(f"{user} signed in through the proxy.", flush=True)
+        return bool(user)
 
     def read_json_body(self) -> object:
         length = int(self.headers.get("Content-Length", 0))
@@ -109,13 +89,11 @@ class CoachHandler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
-    def send_json(self, payload: dict, status: HTTPStatus = HTTPStatus.OK, cookie: str | None = None) -> None:
+    def send_json(self, payload: dict) -> None:
         body = json.dumps(payload).encode()
-        self.send_response(status)
+        self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
-        if cookie:
-            self.send_header("Set-Cookie", cookie)
         self.end_headers()
         self.wfile.write(body)
 
@@ -130,8 +108,8 @@ class CoachHandler(SimpleHTTPRequestHandler):
 
     # noinspection PyPep8Naming
     def do_GET(self) -> None:
-        if not self.is_pairing_route() and not self.is_trusted():
-            self.turn_away()
+        if not self.is_trusted():
+            self.send_error(HTTPStatus.FORBIDDEN)
             return
         if self.route in SHORT_PATHS:
             query = urlparse(self.path).query
@@ -159,13 +137,7 @@ class CoachHandler(SimpleHTTPRequestHandler):
                 "restartPending": LIVE.restart_pending,
             },
             "/api/status": lambda: {"busy": LIVE.page_is_testing()},
-            "/api/remote/devices": RELAY.snapshot,
-            "/api/pairing": lambda: {
-                "code": pairing().current_code(),
-                "devices": pairing().describe(),
-                "requests": pairing().waiting_requests(),
-                "lanUrl": Settings.lan_url,
-            },
+            "/api/remote/devices": lambda: {**RELAY.snapshot(), "publicUrl": Settings.public_url},
             "/api/remote/frames": lambda: {
                 "frames": RELAY.frames_since(float(parse_qs(urlparse(self.path).query).get("since", ["0"])[0]))
             },
@@ -175,11 +147,8 @@ class CoachHandler(SimpleHTTPRequestHandler):
 
     # noinspection PyPep8Naming
     def do_POST(self) -> None:
-        if self.route in PAIRING_REQUESTS:
-            self.answer_pairing()
-            return
         if not self.is_trusted():
-            self.turn_away()
+            self.send_error(HTTPStatus.FORBIDDEN)
             return
         body = self.read_json_body()
         state = body if isinstance(body, dict) else {}
@@ -208,12 +177,6 @@ class CoachHandler(SimpleHTTPRequestHandler):
         if self.route == "/api/restart-pending":
             LIVE.restart_pending = True
             return {"saved": True}
-        if self.route == "/api/unpair":
-            return {"unpaired": pairing().unpair(state.get("deviceId"))}
-        if self.route == "/api/pair/approve":
-            return {"approved": pairing().approve(state.get("requestId"))}
-        if self.route == "/api/pair/deny":
-            return {"denied": pairing().deny(state.get("requestId"))}
         return None
 
     def save_record(self, body: object) -> None:
@@ -229,46 +192,13 @@ class CoachHandler(SimpleHTTPRequestHandler):
             return
         self.send_json({"saved": True})
 
-    def answer_pairing(self) -> None:
-        body = self.read_json_body()
-        state = body if isinstance(body, dict) else {}
-        if self.route == "/api/pair/ask":
-            self.ask_to_pair(state)
-        elif self.route == "/api/pair/answer":
-            self.send_pair_answer(pairing().answer(state.get("secret")))
-        else:
-            self.pair_with_code(state)
-
-    def ask_to_pair(self, state: dict) -> None:
-        asked = pairing().ask(state.get("name"))
-        if asked is None:
-            self.send_json({"asked": False}, HTTPStatus.TOO_MANY_REQUESTS)
-            return
-        secret, request = asked
-        print(f"{request.name} {request.tag} asked to pair; allow it on the coach page.", flush=True)
-        self.send_json({"asked": True, "secret": secret, "name": request.name, "tag": request.tag})
-
-    def send_pair_answer(self, answer: PairAnswer) -> None:
-        self.send_json({"state": answer.state}, cookie=token_cookie(answer.token) if answer.token else None)
-
-    def pair_with_code(self, state: dict) -> None:
-        token = pairing().pair(state.get("code"), state.get("name"))
-        if token is None:
-            self.send_json({"paired": False}, HTTPStatus.FORBIDDEN)
-            return
-        self.send_json({"paired": True}, cookie=token_cookie(token))
-
-
-def token_cookie(token: str) -> str:
-    return f"{TOKEN_COOKIE}={token}; Max-Age={TOKEN_COOKIE_SECONDS}; Path=/; Secure; HttpOnly; SameSite=Strict"
-
 
 class LocalHandler(CoachHandler):
-    trusted_without_pairing = True
+    trusted_without_sign_in = True
 
 
 class LanHandler(CoachHandler):
-    trusted_without_pairing = False
+    trusted_without_sign_in = False
 
 
 class CoachServer(ThreadingHTTPServer):
@@ -281,7 +211,7 @@ class LanServer(CoachServer):
         self.allowed_clients = access.allowed_clients
 
     def verify_request(self, request: object, client_address: tuple[str, int]) -> bool:
-        return not self.allowed_clients or client_address[0] in self.allowed_clients
+        return client_address[0] in self.allowed_clients
 
 
 def start_lan_server(access: LanAccess) -> LanServer:
@@ -293,13 +223,13 @@ def start_lan_server(access: LanAccess) -> LanServer:
 def serve(port: int, open_browser: bool, access: LanAccess | None) -> None:
     server = CoachServer(("127.0.0.1", port), LocalHandler)
     url = f"http://localhost:{port}/"
-    print(f"KeyFit coach at {url} (data in {pairing().path.parent}); Ctrl-C stops it.", flush=True)
+    print(f"KeyFit coach at {url} (data in {data_dir()}); Ctrl-C stops it.", flush=True)
     if access is not None:
         start_lan_server(access)
-        Settings.lan_url = access.public_url.rstrip("/")
+        Settings.public_url = access.public_url.rstrip("/")
         print(
-            f"Also at {Settings.lan_url}/ (iPad: {Settings.lan_url}/ipad) for paired devices."
-            f" Pairing code: {pairing().current_code()} (on the coach page too).",
+            f"Also at {Settings.public_url}/ (cameras: {Settings.public_url}/camera) through the proxy at"
+            f" {', '.join(sorted(access.allowed_clients))}.",
             flush=True,
         )
     if open_browser:
@@ -323,10 +253,10 @@ def lan_access(url: str | None, listen: str | None, allowed: list[str]) -> LanAc
     return LanAccess(public_url=url, listen_host=host, listen_port=int(port), allowed_clients=frozenset(allowed))
 
 
-def has_matching_lan_options(url: str | None, listen: str | None) -> bool:
-    if url is None and listen is None:
+def has_matching_lan_options(url: str | None, listen: str | None, allowed: list[str]) -> bool:
+    if url is None and listen is None and not allowed:
         return True
-    return url is not None and listen is not None and listen.rsplit(":", 1)[-1].isdigit()
+    return url is not None and listen is not None and bool(allowed) and listen.rsplit(":", 1)[-1].isdigit()
 
 
 def main() -> None:
@@ -336,17 +266,29 @@ def main() -> None:
     parser.add_argument("--no-browser", action="store_true", help="do not open Chrome")
     parser.add_argument("--reload", action="store_true", help="restart on code changes and reload open pages, never mid-test")
     parser.add_argument(
-        "--ipad-url", help="HTTPS address of the coach on the home network, e.g. https://keyfit.example.com (a proxy)"
+        "--public-url",
+        "--ipad-url",
+        dest="public_url",
+        help="HTTPS address of the coach behind the sign-in proxy, e.g. https://keyfit.example.com",
     )
-    parser.add_argument("--ipad-listen", help="HOST:PORT on this Mac the proxy forwards to, e.g. 192.168.1.50:8766")
-    parser.add_argument("--ipad-allow", action="append", default=[], help="only this client address may connect (repeatable)")
+    parser.add_argument(
+        "--listen", "--ipad-listen", dest="listen", help="HOST:PORT on this Mac the proxy forwards to, e.g. 192.168.1.50:8766"
+    )
+    parser.add_argument(
+        "--allow-proxy",
+        "--ipad-allow",
+        dest="allow_proxy",
+        action="append",
+        default=[],
+        help="address of the sign-in proxy, the only client the listener accepts (repeatable)",
+    )
     args = parser.parse_args()
     if args.command == "report":
         print(format_report(build_report(read_trials(trials_path()))))
         return
-    if not has_matching_lan_options(args.ipad_url, args.ipad_listen):
-        parser.error("--ipad-url and --ipad-listen HOST:PORT go together")
-    access = lan_access(args.ipad_url, args.ipad_listen, args.ipad_allow)
+    if not has_matching_lan_options(args.public_url, args.listen, args.allow_proxy):
+        parser.error("--public-url, --listen HOST:PORT and --allow-proxy go together")
+    access = lan_access(args.public_url, args.listen, args.allow_proxy)
     if args.reload:
         run_with_reload([argument for argument in sys.argv[1:] if argument != "--reload"], args.port, REPO_ROOT)
         return

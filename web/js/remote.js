@@ -228,8 +228,13 @@ class RemoteCamera {
             byId("remote-link").textContent = "Lost the Mac for a moment; reconnecting…";
             return;
         }
-        if (response.status === 401) {
-            location.assign(`/pair?next=${encodeURIComponent(location.pathname)}`);
+        if (response.redirected) {
+            location.reload();
+            return;
+        }
+        if (response.status === 403) {
+            byId("remote-link").textContent =
+                "Not signed in: open this page through the coach's address and sign in.";
             return;
         }
         if (!response.ok) {

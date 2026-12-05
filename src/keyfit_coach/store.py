@@ -26,10 +26,6 @@ def proposal_path() -> Path:
     return data_dir() / "proposal.json"
 
 
-def paired_devices_path() -> Path:
-    return data_dir() / "paired-devices.json"
-
-
 def read_json(path: Path) -> dict | None:
     return json.loads(path.read_text()) if path.exists() else None
 

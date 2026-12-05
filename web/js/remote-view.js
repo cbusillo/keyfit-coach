@@ -49,8 +49,7 @@ export class RemoteView {
         this.pollCount += 1;
         if (this.pollCount % DEVICES_EVERY_N_POLLS === 0) {
             const reply = await fetch("/api/remote/devices", { cache: "no-store" });
-            const { devices } = await reply.json();
-            this.onDevices(devices);
+            this.onDevices(await reply.json());
         }
     }
 }

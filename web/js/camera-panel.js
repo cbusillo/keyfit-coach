@@ -1,5 +1,4 @@
 import { PostureRecorder } from "./posture-recorder.js";
-import { showPairing } from "./pairing-panel.js";
 import { RemoteView } from "./remote-view.js";
 import { fillTable } from "./tables.js";
 
@@ -98,7 +97,7 @@ export class CameraPanel {
     constructor({ clock, layout, save, newSessionId }) {
         this.newSessionId = newSessionId;
         this.session = null;
-        this.lanUrl = null;
+        this.publicUrl = null;
         this.cards = new Map();
         this.recorders = Object.fromEntries(
             Object.keys(VIEWS).map((view) => [
@@ -115,9 +114,11 @@ export class CameraPanel {
         this.remote = new RemoteView({
             onFrame: (pageMs, frame) =>
                 frame.posture && this.recorders[frame.view]?.addFrame(pageMs, frame.posture),
-            onDevices: (devices) => this.showDevices(devices),
+            onDevices: ({ devices, publicUrl }) => {
+                this.publicUrl = publicUrl;
+                this.showDevices(devices);
+            },
         });
-        showPairing((url) => (this.lanUrl = url));
         void this.remote.follow();
     }
 
@@ -139,12 +140,12 @@ export class CameraPanel {
                 .get(device.deviceId)
                 .show(device, this.remote.framesPerSecond(device.deviceId));
         }
-        const open = this.lanUrl
-            ? `open ${this.lanUrl}/camera on it`
+        const open = this.publicUrl
+            ? `open ${this.publicUrl}/camera on it`
             : "open the camera page on it";
         byId("camera-status").textContent = devices.length
             ? `To add another camera, ${open}.`
-            : `No camera connected. On the iPhone or iPad, ${open} and allow it here.`;
+            : `No camera connected. On the iPhone or iPad, ${open} and sign in.`;
     }
 
     followRecorders(devices) {
