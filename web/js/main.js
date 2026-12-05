@@ -13,6 +13,7 @@ import { fillTable } from "./tables.js";
 import { KeyboardView } from "./view.js";
 
 const WHEEL_MATCH_MS = 300;
+const TABS = ["learn", "thumb", "camera", "results"];
 
 const byId = (id) => document.getElementById(id);
 
@@ -128,6 +129,7 @@ class App {
         });
         this.refreshLabels();
         this.listen();
+        this.showTab(TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "learn");
     }
 
     isBusy() {
@@ -264,6 +266,7 @@ class App {
 
     showTab(name) {
         this.stopRuns();
+        history.replaceState(null, "", `#${name}`);
         for (const tab of /** @type {NodeListOf<HTMLElement>} */ (
             document.querySelectorAll("nav button")
         )) {

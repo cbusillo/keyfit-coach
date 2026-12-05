@@ -280,7 +280,8 @@ class TutorHandler(CoachHandler):
         if self.path == "/api/page-state":
             body = self.read_json_body()
             state = body if isinstance(body, dict) else {}
-            LIVE.report_page_state(busy=state.get("busy") is True, testing=state.get("testing") is True)
+            if isinstance(state.get("page"), str):
+                LIVE.report_page_state(state["page"], testing=state.get("testing") is True)
             self.send_json({"saved": True})
             return
         if self.path == "/api/restart-pending":

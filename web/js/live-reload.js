@@ -15,6 +15,13 @@ export class LiveReload {
         this.loaded = null;
         this.lastBusyReportMs = -Infinity;
         this.reportedBusy = false;
+        this.pageId = Math.random().toString(36).slice(2, 10);
+        addEventListener("pagehide", () =>
+            navigator.sendBeacon(
+                "/api/page-state",
+                JSON.stringify({ page: this.pageId, testing: false }),
+            ),
+        );
     }
 
     async start() {
@@ -63,7 +70,7 @@ export class LiveReload {
         void fetch("/api/page-state", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ busy, testing: busy }),
+            body: JSON.stringify({ page: this.pageId, testing: busy }),
         }).catch(() => null);
     }
 }
