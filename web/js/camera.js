@@ -16,6 +16,26 @@ const ARM_SEGMENTS = Object.values(POSE_ARMS).flatMap((arm) => [
 ]);
 
 const VIDEO_SIZE = { width: 1280, height: 720 };
+const LUMA_SAMPLE_WIDTH = 32;
+const LUMA_SAMPLE_HEIGHT = 18;
+const MAX_ERROR_LENGTH = 200;
+
+export function meanLuma(video) {
+    if (!video.videoWidth) {
+        return null;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = LUMA_SAMPLE_WIDTH;
+    canvas.height = LUMA_SAMPLE_HEIGHT;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let total = 0;
+    for (let index = 0; index < pixels.length; index += 4) {
+        total += 0.2126 * pixels[index] + 0.7152 * pixels[index + 1] + 0.0722 * pixels[index + 2];
+    }
+    return total / (pixels.length / 4);
+}
 
 async function openCamera(deviceId, facingMode) {
     const request = (video) =>
@@ -45,11 +65,11 @@ export async function listCameras() {
 }
 
 /** @returns {Promise<Trackers>} */
-async function loadTrackers() {
+async function loadTrackers(delegate) {
     const vision = await import(VISION_URL);
     const files = await vision.FilesetResolver.forVisionTasks(`${VISION_URL}/wasm`);
     const options = (modelAssetPath) => ({
-        baseOptions: { modelAssetPath, delegate: "GPU" },
+        baseOptions: { modelAssetPath, delegate },
         runningMode: "VIDEO",
     });
     const [hand, pose] = await Promise.all([
@@ -80,6 +100,15 @@ export class CameraTracker {
         this.lastTimestamp = 0;
         this.generation = 0;
         this.pose = null;
+        this.delegate = "GPU";
+        this.framesSeen = 0;
+        this.firstLuma = null;
+        this.lastError = null;
+    }
+
+    async useCpu() {
+        this.delegate = "CPU";
+        this.trackers = await loadTrackers(this.delegate);
     }
 
     get running() {
@@ -88,10 +117,12 @@ export class CameraTracker {
 
     /** @param {{ deviceId?: ?string, facingMode?: ?string }} [request] */
     async start({ deviceId = null, facingMode = null } = {}) {
-        this.trackers ??= await loadTrackers();
+        this.trackers ??= await loadTrackers(this.delegate);
         this.stopStream();
         this.stream = await openCamera(deviceId, facingMode);
         this.generation += 1;
+        this.firstLuma = null;
+        this.lastError = null;
         const generation = this.generation;
         this.video.srcObject = this.stream;
         await this.video.play();
@@ -119,6 +150,20 @@ export class CameraTracker {
         if (!this.running || generation !== this.generation) {
             return;
         }
+        this.framesSeen += 1;
+        try {
+            this.firstLuma ??= meanLuma(this.video);
+            this.measureFrame(now, metadata);
+        } catch (error) {
+            this.lastError = String(error?.message ?? error).slice(0, MAX_ERROR_LENGTH);
+        } finally {
+            this.video.requestVideoFrameCallback((next, nextMetadata) =>
+                this.track(next, nextMetadata, generation),
+            );
+        }
+    }
+
+    measureFrame(now, metadata) {
         const timestamp = Math.max(this.lastTimestamp + 1, now);
         this.lastTimestamp = timestamp;
         const hand = this.trackers.hand.detectForVideo(this.video, timestamp);
@@ -138,9 +183,6 @@ export class CameraTracker {
                 )
                 .map(([side]) => side),
         });
-        this.video.requestVideoFrameCallback((next, nextMetadata) =>
-            this.track(next, nextMetadata, generation),
-        );
     }
 
     draw(hand, pose) {

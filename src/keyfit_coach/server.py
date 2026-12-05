@@ -119,10 +119,16 @@ class CoachHandler(SimpleHTTPRequestHandler):
         if answer is not None:
             self.send_json(answer)
             return
-        if not self.is_served_path():
-            self.send_error(HTTPStatus.NOT_FOUND)
+        if not self.is_served_path() or not Path(self.translate_path(self.path)).exists():
+            self.send_not_found()
             return
         super().do_GET()
+
+    def send_not_found(self) -> None:
+        if self.route.startswith("/api/"):
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+        self.redirect("/")
 
     def api_answer(self) -> dict | None:
         answers = {

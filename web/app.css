@@ -17,6 +17,10 @@
     box-sizing: border-box;
 }
 
+[hidden] {
+    display: none !important;
+}
+
 body {
     margin: 0;
     background: var(--bg);
@@ -332,10 +336,6 @@ th {
     border-bottom: 1px solid #4a3a17;
 }
 
-.notice[hidden] {
-    display: none;
-}
-
 #keymap-source {
     font-size: 13px;
 }
@@ -431,10 +431,6 @@ th {
     border-radius: 6px;
 }
 
-.remote-preview[hidden] {
-    display: none;
-}
-
 .big-tap {
     display: block;
     width: 100%;
@@ -443,14 +439,6 @@ th {
     margin: 12px 0;
     background: #3a4f6b;
     border-color: #4f6a8f;
-}
-
-.big-tap[hidden] {
-    display: none;
-}
-
-#remote-controls[hidden] {
-    display: none;
 }
 
 #remote-controls {

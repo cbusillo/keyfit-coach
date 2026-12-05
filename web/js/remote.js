@@ -1,5 +1,5 @@
 import { CameraChoice } from "./camera-choice.js";
-import { CameraTracker, listCameras } from "./camera.js";
+import { CameraTracker, listCameras, meanLuma } from "./camera.js";
 import { perHandReadout, trackingStatus } from "./hand-status.js";
 import { measureView } from "./posture.js";
 import { ServerClock } from "./server-clock.js";
@@ -16,6 +16,9 @@ const VIEW_KEY = "keyfit-coach-device-view";
 const DEVICE_ID_KEY = "keyfit-coach-device-id";
 const ZOOM_KEY_PREFIX = "keyfit-coach-zoom-";
 const ZOOM_TOLERANCE = 0.01;
+const HEALTH_EVERY_MS = 1000;
+const BLACK_LUMA = 8;
+const PROBLEM_AFTER_CHECKS = 3;
 const VIEW_NAMES = { top: "looking down from above", front: "in front of the hands" };
 const PREVIEW_WIDTH = 320;
 const PREVIEW_QUALITY = 0.6;
@@ -29,7 +32,8 @@ function deviceName() {
     if (/iPhone/.test(navigator.userAgent)) {
         return "iPhone";
     }
-    return /iPad|Macintosh.*Mobile/.test(navigator.userAgent) ? "iPad" : "Camera";
+    const iPadAsMac = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
+    return /iPad/.test(navigator.userAgent) || iPadAsMac ? "iPad" : "Camera";
 }
 
 function deviceId() {
@@ -60,6 +64,10 @@ class RemoteCamera {
         this.deviceId = deviceId();
         this.name = deviceName();
         this.showView();
+        this.health = null;
+        this.lastFramesSeen = 0;
+        this.stillChecks = 0;
+        this.blackChecks = 0;
         this.tracker = new CameraTracker({
             video: byId("camera-video"),
             canvas: byId("camera-overlay"),
@@ -88,6 +96,7 @@ class RemoteCamera {
         }
         setInterval(() => this.tick(), TICK_MS);
         setInterval(() => this.clock.sync().catch(() => null), RESYNC_EVERY_MS);
+        setInterval(() => void this.checkHealth(), HEALTH_EVERY_MS);
         if (localStorage.getItem(RUNNING_KEY) === "1") {
             await this.start();
         }
@@ -189,8 +198,7 @@ class RemoteCamera {
         if (!capabilities.zoom || capabilities.zoom.min >= capabilities.zoom.max) {
             return null;
         }
-        /** @type {{ zoom?: number }} */
-        const settings = track.getSettings();
+        const settings = /** @type {{ zoom?: number }} */ (track.getSettings());
         return { ...capabilities.zoom, value: settings.zoom ?? null };
     }
 
@@ -223,10 +231,73 @@ class RemoteCamera {
         return track ? { lens: track.label, zoom: this.zoomRange()?.value ?? null } : null;
     }
 
+    async checkHealth() {
+        if (!this.tracker.running || this.changing) {
+            this.health = null;
+            this.lastFramesSeen = this.tracker.framesSeen;
+            return;
+        }
+        const video = /** @type {HTMLVideoElement} */ (byId("camera-video"));
+        const framesPerSecond =
+            (this.tracker.framesSeen - this.lastFramesSeen) / (HEALTH_EVERY_MS / 1000);
+        this.lastFramesSeen = this.tracker.framesSeen;
+        const luma = meanLuma(video);
+        this.stillChecks = framesPerSecond > 0 ? 0 : this.stillChecks + 1;
+        this.blackChecks = luma !== null && luma < BLACK_LUMA ? this.blackChecks + 1 : 0;
+        this.health = {
+            framesPerSecond,
+            luma,
+            firstLuma: this.tracker.firstLuma,
+            problem: this.cameraProblem(video),
+            error: this.tracker.lastError,
+            delegate: this.tracker.delegate,
+        };
+        await this.recover(video);
+    }
+
+    cameraProblem(video) {
+        if (this.videoTrack()?.muted) {
+            return "muted";
+        }
+        if (video.paused) {
+            return "paused";
+        }
+        if (this.stillChecks >= PROBLEM_AFTER_CHECKS) {
+            return "noFrames";
+        }
+        return this.blackChecks >= PROBLEM_AFTER_CHECKS ? "black" : null;
+    }
+
+    async recover(video) {
+        const problem = this.health.problem;
+        if (problem === "paused" || problem === "noFrames") {
+            try {
+                await video.play();
+            } catch {
+                this.needsTap = true;
+                this.showRunning(true);
+                this.showStatus("The camera needs a tap to start.", "warn");
+            }
+            return;
+        }
+        const brightAtFirst = (this.health.firstLuma ?? 0) >= BLACK_LUMA;
+        if (problem === "black" && brightAtFirst && this.tracker.delegate === "GPU") {
+            this.blackChecks = 0;
+            this.showStatus(
+                "The picture went black during tracking; switching to the CPU…",
+                "warn",
+            );
+            await this.tracker.useCpu();
+        }
+    }
+
     async deviceState() {
         const cameras = await listCameras();
         return {
-            running: this.tracker.running,
+            running:
+                this.tracker.running && this.health?.framesPerSecond > 0 && !this.health?.problem,
+            cameraOpen: this.tracker.running,
+            health: this.health,
             current: this.videoTrack()?.getSettings().deviceId ?? null,
             zoom: this.zoomRange(),
             needsTap: this.needsTap,

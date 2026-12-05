@@ -180,3 +180,9 @@ def test_a_signed_in_page_loads_its_whole_module_graph_when_the_proxy_asks_for_i
     replies = fetch_all_at_once(port, paths)
     lan.shutdown()
     assert [path for path, reply in zip(paths, replies, strict=True) if b" 200 " not in reply] == []
+
+
+def test_a_mistyped_page_address_lands_on_the_coach_and_a_wrong_api_path_still_says_not_found(coach_url):
+    assert request(f"{coach_url}/cameras")[1]["Location"] == "/"
+    assert request(f"{coach_url}/web/nothing-here.html")[1]["Location"] == "/"
+    assert request(f"{coach_url}/api/nothing")[0] == 404

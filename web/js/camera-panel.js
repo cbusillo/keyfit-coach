@@ -15,18 +15,38 @@ const MEASUREMENT_LIMITS =
 const byId = (id) => document.getElementById(id);
 const degrees = (value) => (value === null || value === undefined ? "–" : `${Math.round(value)}°`);
 
-const LENS_NAMES = [
-    [/ultra wide/i, "Ultra Wide 0.5×"],
-    [/tele/i, "Telephoto"],
-    [/front/i, "Front"],
-    [/^back camera$/i, "Wide 1×"],
+const LENSES = [
+    { pattern: /ultra wide/i, name: "Ultra Wide 0.5×", widest: 0.5 },
+    { pattern: /triple/i, name: "Triple (0.5× and up)", widest: 0.5 },
+    { pattern: /dual wide/i, name: "Dual Wide (0.5× and up)", widest: 0.5 },
+    { pattern: /dual/i, name: "Dual (1× and up)", widest: 1 },
+    { pattern: /tele/i, name: "Telephoto", widest: null },
+    { pattern: /front/i, name: "Front", widest: null },
+    { pattern: /^back camera$/i, name: "Wide 1×", widest: 1 },
 ];
 
+const lensFor = (label) => LENSES.find((lens) => lens.pattern.test(label ?? "")) ?? null;
+
 export function lensName(label) {
-    return LENS_NAMES.find(([pattern]) => pattern.test(label))?.[1] ?? label;
+    return lensFor(label)?.name ?? label;
 }
 
-const zoomText = (zoom) => (typeof zoom === "number" ? `${zoom.toFixed(1)}×` : "–");
+export function zoomText(zoom, label) {
+    if (typeof zoom !== "number") {
+        return "–";
+    }
+    const widest = lensFor(label)?.widest;
+    const onThePhone = widest ? ` (${(zoom * widest).toFixed(1)}× on the phone)` : "";
+    return `${zoom.toFixed(1)}${onThePhone}`;
+}
+
+const BLACK_LUMA = 8;
+const PROBLEM_TEXT = {
+    muted: "iOS has paused this camera: another app (such as LensLink) may be using it, or the page is in the background.",
+    paused: "The video stopped; trying to restart it.",
+    noFrames: "The camera is open but no frames arrive.",
+    black: "The camera is sending black.",
+};
 
 function element(tag, properties = {}) {
     return Object.assign(document.createElement(tag), properties);
@@ -53,6 +73,7 @@ class DeviceCard {
         this.start = element("button", { textContent: "Start camera" });
         this.stop = element("button", { textContent: "Stop camera", className: "secondary" });
         this.preview = element("img", { className: "remote-preview", alt: "What it sees" });
+        this.lensLabel = null;
         this.zoom = element("input", { type: "range", ariaLabel: "Zoom" });
         this.zoomLabel = element("span", { className: "hint" });
         this.aiming = element("p", { className: "hint" });
@@ -68,7 +89,7 @@ class DeviceCard {
         this.start.addEventListener("click", () => control({ running: true }));
         this.stop.addEventListener("click", () => control({ running: false }));
         this.zoom.addEventListener("input", () => {
-            this.zoomLabel.textContent = `Zoom ${zoomText(Number(this.zoom.value))}`;
+            this.zoomLabel.textContent = `Zoom ${zoomText(Number(this.zoom.value), this.lensLabel)}`;
         });
         this.zoom.addEventListener("change", () => control({ zoom: Number(this.zoom.value) }));
         const controls = element("div", { className: "controls" });
@@ -99,8 +120,8 @@ class DeviceCard {
         if (state.current) {
             this.camera.value = state.current;
         }
-        this.start.hidden = state.running;
-        this.stop.hidden = !state.running;
+        this.start.hidden = state.cameraOpen;
+        this.stop.hidden = !state.cameraOpen;
         this.preview.hidden = !device.preview;
         if (device.preview) {
             this.preview.src = device.preview.image;
@@ -111,9 +132,10 @@ class DeviceCard {
 
     showZoom(state) {
         const lens = state.cameras.find((camera) => camera.deviceId === state.current)?.label;
-        this.aiming.hidden = !state.running;
-        this.aiming.textContent = `${lens ? lensName(lens) : "Camera"}, zoom ${zoomText(state.zoom?.value)}`;
-        this.zooming.hidden = !state.running || !state.zoom;
+        this.aiming.hidden = !state.cameraOpen;
+        this.lensLabel = lens;
+        this.aiming.textContent = `${lens ? lensName(lens) : "Camera"}, zoom ${zoomText(state.zoom?.value, lens)}`;
+        this.zooming.hidden = !state.cameraOpen || !state.zoom;
         if (!state.zoom || document.activeElement === this.zoom) {
             return;
         }
@@ -123,7 +145,7 @@ class DeviceCard {
             step: String(state.zoom.step ?? 0.1),
             value: String(state.zoom.value ?? state.zoom.min),
         });
-        this.zoomLabel.textContent = `Zoom ${zoomText(state.zoom.value)}`;
+        this.zoomLabel.textContent = `Zoom ${zoomText(state.zoom.value, lens)}`;
     }
 }
 
@@ -131,13 +153,36 @@ function deviceStatus(name, state, framesPerSecond) {
     if (state.needsTap) {
         return `The ${name} needs one tap: press the big button on its screen.`;
     }
-    if (!state.running) {
+    if (!state.cameraOpen) {
         return "Camera off. Start it here.";
     }
-    if (framesPerSecond > 0) {
-        return `${Math.round(framesPerSecond)} angle readings a second.`;
+    const health = state.health;
+    if (!health) {
+        return "Starting the camera…";
     }
-    return "Running, but it sees no hand yet. Aim it using the picture.";
+    if (health.problem) {
+        return black(health) ?? PROBLEM_TEXT[health.problem];
+    }
+    const camera = `${Math.round(health.framesPerSecond)} frames a second`;
+    const trackerError = health.error ? ` Hand tracker error: ${health.error}` : "";
+    if (framesPerSecond > 0) {
+        return `${camera}, ${Math.round(framesPerSecond)} angle readings a second.${trackerError}`;
+    }
+    return `${camera}, but it sees no hand yet. Aim it using the picture.${trackerError}`;
+}
+
+function black(health) {
+    if (health.problem !== "black") {
+        return null;
+    }
+    if ((health.firstLuma ?? 0) >= BLACK_LUMA) {
+        const tracking =
+            health.delegate === "CPU"
+                ? "Hand tracking already runs on the CPU."
+                : "Hand tracking is switching to the CPU.";
+        return `${PROBLEM_TEXT.black} It was bright at first. ${tracking}`;
+    }
+    return `${PROBLEM_TEXT.black} It was black from the start: check that nothing covers the lens and no other app (such as LensLink) is using the camera.`;
 }
 
 export class CameraPanel {

@@ -15,6 +15,9 @@ MAX_NAME_LENGTH = 40
 DEVICE_FRESH_MS = 5000
 WATCHING = ("right", "left", "both")
 VIEWS = ("top", "front")
+PROBLEMS = ("muted", "paused", "noFrames", "black")
+DELEGATES = ("GPU", "CPU")
+MAX_ERROR_LENGTH = 200
 DEVICE_ID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 
 
@@ -30,6 +33,8 @@ def device_state(state: object) -> dict | None:
         cameras = []
     return {
         "running": state.get("running") is True,
+        "cameraOpen": state.get("cameraOpen") is True,
+        "health": camera_health(state.get("health")),
         "current": state.get("current") if isinstance(state.get("current"), str) else None,
         "needsTap": state.get("needsTap") is True,
         "watching": state.get("watching") if state.get("watching") in WATCHING else None,
@@ -62,6 +67,20 @@ def camera_setup(setup: object) -> dict | None:
         return None
     lens = setup.get("lens")
     return {"lens": lens[:MAX_NAME_LENGTH] if isinstance(lens, str) else None, "zoom": number(setup.get("zoom"))}
+
+
+def camera_health(health: object) -> dict | None:
+    if not isinstance(health, dict):
+        return None
+    error = health.get("error")
+    return {
+        "framesPerSecond": number(health.get("framesPerSecond")),
+        "luma": number(health.get("luma")),
+        "firstLuma": number(health.get("firstLuma")),
+        "problem": health.get("problem") if health.get("problem") in PROBLEMS else None,
+        "error": error[:MAX_ERROR_LENGTH] if isinstance(error, str) else None,
+        "delegate": health.get("delegate") if health.get("delegate") in DELEGATES else None,
+    }
 
 
 def first_view(name: str) -> str:

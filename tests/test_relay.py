@@ -105,3 +105,12 @@ def test_choosing_another_lens_drops_the_zoom_set_for_the_last_one():
     relay.want(IPAD, {"camera": "ultra"})
 
     assert upload(relay) == {"view": "front", "camera": "ultra"}
+
+
+def test_the_mac_hears_why_a_camera_that_is_open_sends_nothing_useful():
+    relay = RemoteRelay()
+    health = {"framesPerSecond": 30, "luma": 0.4, "firstLuma": 0.5, "problem": "black", "error": None, "delegate": "GPU"}
+    upload(relay, device={"running": False, "cameraOpen": True, "health": health})
+
+    state = shown(relay)[IPAD]["state"]
+    assert (state["running"], state["cameraOpen"], state["health"]["problem"]) == (False, True, "black")
