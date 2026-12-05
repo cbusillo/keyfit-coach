@@ -435,3 +435,14 @@ th {
 #remote-controls {
     margin-bottom: 8px;
 }
+
+#setup-note {
+    font: inherit;
+    font-size: 13px;
+    color: var(--ink);
+    background: #2c3038;
+    border: 1px solid #3b404a;
+    border-radius: 8px;
+    padding: 5px 8px;
+    width: 13em;
+}

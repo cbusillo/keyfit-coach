@@ -25,10 +25,22 @@ keyboard's own console. Nothing types into the page.
   Delete, arrows and symbols). The key to press glows; a blue glow marks the key to hold first.
   Slow or missed actions come back more often, and a new action is added once the current ones are
   quick and accurate.
-- **Thumb test**: rest the thumb on the lit ball, roll it a little, wait for a thumb key to light up,
-  press it. Each of the 12 thumb keys comes up four times. Timing uses the keyboard's clock.
-  On v1 only the 10° keys (Space, Backspace) are within comfortable reach, so the other ten are
-  measured for the v2 placement rather than used for typing.
+- **Thumb test**: the right thumb starts on the ball; the left thumb starts holding its 10° key, and
+  for the left the time from letting go to pressing is saved too. The next key shows dimly, then Go
+  lights it, so the time measures reaching rather than searching. Right and left blocks take turns.
+  Results ranks keys by median press time with the middle half of times and the first-try rate
+  beside it, and says "not enough yet" under 12 presses per key; it also lists which key was hit
+  when another was aimed at. On v1 only the 10° keys (Space, Backspace) are within comfortable reach,
+  so the other ten are measured for the v2 placement rather than used for typing. The v2 thumb keys
+  are chosen after three days of thumb tests.
+- **Camera check**: 20 identical presses of the right 10° key. Results compares how much each camera
+  angle varies across them with how much thumb keys differ, and says whether the cameras are steady
+  enough to rank keys. Do it before the first thumb test with cameras.
+- **Every result** carries the physical key, the layout in use (a short fingerprint of the keymap),
+  the setup note typed in the header (tent, caps), and whether it was practice or a measurement.
+- **Hold keys**: a key that types one thing when tapped and switches layer when held (such as hold
+  Space for Nav) is counted while the coach is connected: uses, holds, and likely misfires (a hold
+  followed by Backspace within a second). Only those totals are kept.
 - **Cameras**: two views of the hand under test, tracked with MediaPipe hand and pose tracking in
   the browser. Each turns on only when started, and no video is saved or sent; the pages load the
   MediaPipe library and models from their public hosts the first time.

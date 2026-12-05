@@ -64,3 +64,9 @@ test("usevia.app gets every drawn key once and a name for every custom keycode",
     assert.deepEqual([...labels].sort(), layout.keys.map((key) => key.id).sort());
     assert.equal(definition.customKeycodes.length, parseCustomKeycodes(keymapSource).length);
 });
+
+test("a layer-tap key reads back from the board as the same layer and key", () => {
+    const table = keycodes();
+    assert.equal(table.numberFor("LT(_NAV, KC_SPC)"), 0x412c);
+    assert.equal(table.nameFor(0x412c), "LT(_NAV, KC_SPC)");
+});

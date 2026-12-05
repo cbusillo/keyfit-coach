@@ -40,3 +40,8 @@ test("a slow, error-prone action comes up more often than a mastered one", () =>
     });
     assert.ok(scheduler.weight("enter") > 3 * scheduler.weight("space"));
 });
+
+test("tapping a hold-Space key counts as Space, and holding it on the way to an arrow is no mistake", () => {
+    assert.equal(judgeKeyPress({ code: "KC_SPC" }, "LT(_NAV, KC_SPC)", false), "right");
+    assert.equal(judgeKeyPress({ code: "KC_LEFT" }, "LT(_NAV, KC_SPC)", false), "neutral");
+});

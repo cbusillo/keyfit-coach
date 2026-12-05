@@ -6,7 +6,7 @@ import { BoardClock } from "../js/clock.js";
 import { parseKeymap, resolveKey } from "../js/keymap.js";
 import { buildLayout } from "../js/layout.js";
 import { parseLine } from "../js/lines.js";
-import { planTrials } from "../js/thumb-test.js";
+import { planTrials, planTrust, startKey } from "../js/thumb-test.js";
 
 const repoFile = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 const firmwareLayers = () => parseKeymap(repoFile("firmware/thumbfit/keymaps/thumbfit/keymap.c"));
@@ -84,11 +84,35 @@ test("the clock follows a board clock that runs slow instead of keeping a stale 
     assert.equal(clock.boardTimeAt(61000), 59950);
 });
 
-test("the thumb test asks for every thumb key equally often and never the same key twice in a row", () => {
+test("the thumb test alternates hand blocks and asks each key equally often", () => {
     const keys = realLayout().keys.filter((key) => key.kind === "thumb");
     const plan = planTrials(keys, 4);
+    const leftStart = startKey(keys, "left");
     for (const key of keys) {
-        assert.equal(plan.filter((planned) => planned === key).length, 4);
+        assert.equal(plan.filter((planned) => planned === key).length, key === leftStart ? 0 : 4);
     }
+    const blockSides = [];
+    for (const key of plan) {
+        if (blockSides.at(-1) !== key.side) {
+            blockSides.push(key.side);
+        }
+    }
+    assert.deepEqual(blockSides, [
+        "right",
+        "left",
+        "right",
+        "left",
+        "right",
+        "left",
+        "right",
+        "left",
+    ]);
     assert.ok(plan.every((key, index) => index === 0 || key !== plan[index - 1]));
+});
+
+test("the camera trust check is twenty presses of the same right thumb key", () => {
+    const keys = realLayout().keys.filter((key) => key.kind === "thumb");
+    const plan = planTrust(keys);
+    assert.equal(plan.length, 20);
+    assert.ok(plan.every((key) => key === startKey(keys, "right")));
 });

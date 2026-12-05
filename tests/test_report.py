@@ -5,16 +5,72 @@ def thumb_trial(angle: int, ms: int, misses: int = 0, side: str = "right") -> di
     return {"kind": "thumb", "session": "s1", "side": side, "angle": angle, "ms": ms, "misses": [{"row": 13, "col": 0}] * misses}
 
 
-def test_a_fast_key_that_is_often_missed_ranks_below_a_slower_reliable_key():
-    trials = [thumb_trial(10, 400, misses=1), thumb_trial(10, 400), thumb_trial(110, 550), thumb_trial(110, 560)]
+def test_a_key_with_too_few_presses_is_marked_and_ranked_after_keys_with_enough():
+    trials = [thumb_trial(10, 300)] * 3 + [thumb_trial(110, 600)] * 12
 
-    ranked = [position.angle for position in build_report(trials).thumb_positions]
+    positions = build_report(trials).thumb_positions
 
-    assert ranked == [110, 10]
+    assert [(position.angle, position.enough) for position in positions] == [(110, True), (10, False)]
+
+
+def test_ranking_uses_the_median_press_time_and_keeps_first_try_rate_beside_it():
+    trials = [thumb_trial(10, 400, misses=1)] * 6 + [thumb_trial(10, 400)] * 6 + [thumb_trial(110, 550)] * 12
+
+    positions = {position.angle: position for position in build_report(trials).thumb_positions}
+
+    assert [position.angle for position in build_report(trials).thumb_positions] == [10, 110]
+    assert (positions[10].first_try_rate, positions[110].first_try_rate) == (0.5, 1.0)
+
+
+def test_the_camera_check_presses_never_count_toward_the_thumb_ranking():
+    trials = [{**thumb_trial(10, 200), "mode": "trust"}] * 20 + [thumb_trial(110, 600)]
+
+    assert [position.angle for position in build_report(trials).thumb_positions] == [110]
+
+
+def test_the_wrong_key_table_names_what_was_hit_instead():
+    miss = {"row": 13, "col": 1, "side": "right", "angle": 310}
+    trials = [{**thumb_trial(10, 500), "misses": [miss, miss]}]
+
+    assert [(m.aimed_angle, m.hit, m.count) for m in build_report(trials).thumb_misses] == [(10, "right thumb 310°", 2)]
+
+
+def camera_sample(activity: str, cmc: float, angle: int = 10) -> dict:
+    return {
+        "kind": "posture",
+        "view": "top",
+        "session": "s1",
+        "source": "key",
+        "activity": activity,
+        "keyKind": "thumb",
+        "side": "right",
+        "angle": angle,
+        "thumb": {"cmc": cmc, "mcp": 10.0, "ip": 5.0},
+    }
+
+
+def test_the_camera_is_trusted_only_when_identical_presses_vary_less_than_keys_differ():
+    steady = [camera_sample("trust", 20.0 + (i % 2)) for i in range(20)]
+    keys = [camera_sample("thumb", 20.0, 10)] * 5 + [camera_sample("thumb", 35.0, 110)] * 5
+    noisy = [camera_sample("trust", 10.0 + 30 * (i % 2)) for i in range(20)]
+
+    def verdict(samples: list[dict]) -> str:
+        return next(row.verdict for row in build_report(samples + keys).trust_check if row.angle == "thumb base bend")
+
+    assert verdict(steady) == "steady enough to rank keys"
+    assert verdict(noisy) == "too noisy to rank keys"
+
+
+def test_hold_key_counts_add_up_across_reports():
+    counts = {"kind": "tapHold", "session": "s1", "key": "LT(_NAV, KC_SPC)", "uses": 10, "holds": 4, "likelyMisfires": 1}
+
+    [space] = build_report([counts, {**counts, "uses": 5, "holds": 1, "likelyMisfires": 0}]).tap_hold
+
+    assert (space.uses, space.holds, space.likely_misfires) == (15, 5, 1)
 
 
 def test_thumb_positions_rank_within_each_half():
-    trials = [thumb_trial(10, 900, side="left"), thumb_trial(110, 300, side="left"), thumb_trial(10, 500)]
+    trials = [thumb_trial(10, 900, side="left")] * 12 + [thumb_trial(110, 300, side="left")] * 12 + [thumb_trial(10, 500)] * 12
 
     ranked = [(position.side, position.angle) for position in build_report(trials).thumb_positions]
 

@@ -6,9 +6,17 @@ import { KeymapSync } from "./keymap-sync.js";
 import { buildLayout } from "./layout.js";
 import { LessonRunner } from "./lesson-runner.js";
 import { LiveReload } from "./live-reload.js";
+import { TapHoldCounter } from "./tap-hold.js";
 import { LESSON_ITEMS } from "./lessons.js";
 import { KeyboardState } from "./state.js";
 import { ThumbTest } from "./thumb-test.js";
+import {
+    renderTapHold,
+    renderThumbResults,
+    renderTrustCheck,
+    renderWrongKeys,
+    summarize,
+} from "./results-view.js";
 import { fillTable } from "./tables.js";
 import { KeyboardView } from "./view.js";
 
@@ -46,6 +54,16 @@ async function loadModel() {
         new Set([...LABELED_CODES, ...firmwareCodes]),
     );
     return { layers, keycodes, layout: buildLayout([left, right], matrix) };
+}
+
+const SETUP_NOTE_KEY = "keyfit-coach-setup";
+
+function layoutVersion(layers) {
+    let hash = 0x811c9dc5;
+    for (const character of JSON.stringify(layers.map((layer) => layer.grid))) {
+        hash = Math.imul(hash ^ character.charCodeAt(0), 0x01000193) >>> 0;
+    }
+    return hash.toString(16).padStart(8, "0");
 }
 
 async function saveTrial(trial) {
@@ -88,6 +106,14 @@ const notice = {
     },
 };
 
+function rememberSetupNote() {
+    const input = /** @type {HTMLInputElement} */ (byId("setup-note"));
+    input.value = localStorage.getItem(SETUP_NOTE_KEY) ?? "";
+    input.addEventListener("change", () =>
+        localStorage.setItem(SETUP_NOTE_KEY, input.value.trim()),
+    );
+}
+
 class App {
     constructor({ layers, keycodes, layout }) {
         this.layers = layers;
@@ -105,7 +131,7 @@ class App {
         });
         this.state = new KeyboardState(layers);
         this.view = new KeyboardView(byId("keyboard"), layout);
-        const save = (trial) => saveTrial(trial);
+        const save = (trial) => saveTrial({ ...this.resultContext(), ...trial });
         this.lessons = new LessonRunner({
             board: this.board,
             state: this.state,
@@ -127,9 +153,22 @@ class App {
             save,
             newSessionId,
         });
+        this.tapHold = new TapHoldCounter({ save, session: newSessionId() });
+        this.tapHold.reportRegularly();
         this.refreshLabels();
         this.listen();
+        rememberSetupNote();
         this.showTab(TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "learn");
+    }
+
+    resultContext() {
+        const measuring = this.thumbTest.running;
+        return {
+            layoutVersion: layoutVersion(this.layers),
+            setup: localStorage.getItem(SETUP_NOTE_KEY) ?? "",
+            purpose: measuring ? "measure" : "practice",
+            activity: measuring ? this.thumbTest.mode : this.lessons.running ? "lesson" : "free",
+        };
     }
 
     isBusy() {
@@ -145,7 +184,12 @@ class App {
 
     listen() {
         this.onBoard("status", (detail) => this.showConnection(detail.connected));
-        this.onBoard("via", (detail) => detail.available && this.keymapSync.connect());
+        this.onBoard("via", (detail) => {
+            this.showViaAccess();
+            if (detail.available) {
+                void this.keymapSync.connect();
+            }
+        });
         this.onBoard("KEY", (detail) => {
             this.onKey(detail);
             this.cameraPanel.onKey(detail);
@@ -163,9 +207,12 @@ class App {
             this.lessons.onScroll(detail, this.recentWheelDirection()),
         );
         byId("connect").addEventListener("click", () => this.board.choose());
+        byId("connect-via").addEventListener("click", () => this.board.choose());
+        byId("connect-via").addEventListener("click", () => this.board.choose());
         byId("learn-start").addEventListener("click", () => this.startLessons());
         byId("learn-stop").addEventListener("click", () => this.stopRuns());
-        byId("thumb-start").addEventListener("click", () => this.startThumbTest());
+        byId("thumb-start").addEventListener("click", () => this.startThumbTest("thumb"));
+        byId("thumb-trust").addEventListener("click", () => this.startThumbTest("trust"));
         byId("thumb-stop").addEventListener("click", () => this.stopRuns());
         for (const tab of /** @type {NodeListOf<HTMLElement>} */ (
             document.querySelectorAll("nav button")
@@ -228,8 +275,14 @@ class App {
                 resolved.code,
             );
             this.lessons.onKeyPress(event, resolved);
+            if (!this.thumbTest.running) {
+                this.tapHold.onPress(id, resolved.code, event.boardMs);
+            }
         } else {
             this.state.release(event.row, event.col);
+            if (!this.thumbTest.running) {
+                this.tapHold.onRelease(id, event.boardMs);
+            }
         }
         this.thumbTest.onKey(event);
         this.refreshLabels();
@@ -249,6 +302,10 @@ class App {
         byId("layer-name").textContent = `${name.charAt(0)}${name.slice(1).toLowerCase()} layer`;
     }
 
+    showViaAccess() {
+        byId("connect-via").hidden = !this.board.device || Boolean(this.board.via);
+    }
+
     showConnection(connected) {
         byId("connection").textContent = connected
             ? "Keyboard connected"
@@ -256,12 +313,14 @@ class App {
         byId("connection").className = connected ? "on" : "off";
         byId("learn-start").disabled = !connected;
         byId("thumb-start").disabled = !connected;
+        byId("thumb-trust").disabled = !connected;
         if (!connected) {
             this.stopRuns();
             this.state.reset();
             this.view.clearPressed();
         }
         this.refreshLabels();
+        this.showViaAccess();
     }
 
     showTab(name) {
@@ -288,7 +347,7 @@ class App {
 
     setRunning(running, stopButtonId) {
         document.body.classList.toggle("running", running);
-        for (const id of ["learn-start", "thumb-start"]) {
+        for (const id of ["learn-start", "thumb-start", "thumb-trust"]) {
             byId(id).hidden = running;
         }
         for (const id of ["learn-stop", "thumb-stop"]) {
@@ -302,9 +361,9 @@ class App {
         this.lessons.start(historyFrom(report), newSessionId());
     }
 
-    startThumbTest() {
+    startThumbTest(mode) {
         this.setRunning(true, "thumb-stop");
-        this.thumbTest.start(newSessionId());
+        this.thumbTest.start(newSessionId(), mode);
     }
 
     stopRuns() {
@@ -343,16 +402,26 @@ class App {
         byId("learn-feedback").className = "feedback right";
     }
 
-    showThumbStep({ phase, key, index, total, message }) {
+    showThumbStep({ phase, key, fromKey, index, total, message }) {
+        const hand = key?.side === "left" ? "left" : "right";
         const prompts = {
-            arm: `Rest your thumb on the ${key?.side} ball`,
-            wait: "Wait for the key to light up…",
-            go: "Press the lit key",
+            arm: fromKey
+                ? `Hold the lit ${hand} Space key with your thumb`
+                : `Rest your thumb on the ${hand} ball`,
+            wait: "Get ready: the dim key is next",
+            go: "Go",
             done: "Done. Open Results to see the ranking.",
         };
+        const hints = {
+            arm: fromKey
+                ? "Keep holding it; let go only on Go."
+                : "Roll it a little to start the next press.",
+            wait: fromKey ? "Keep holding until Go." : "Keep your thumb on the ball until Go.",
+            go: fromKey ? "Let go and press the lit key." : "Press the lit key.",
+            done: "",
+        };
         byId("thumb-prompt").textContent = prompts[phase];
-        byId("thumb-hint").textContent =
-            message || (phase === "arm" ? "Roll it a little to start the next press." : "");
+        byId("thumb-hint").textContent = message || hints[phase];
         byId("thumb-meter").style.width = `${phase === "done" ? 100 : (100 * index) / total}%`;
         if (phase === "done") {
             this.setRunning(false);
@@ -361,57 +430,13 @@ class App {
 
     async showResults() {
         const report = await fetchJson("/api/report");
-        this.renderThumbResults(report.thumb_positions);
+        renderThumbResults(this.layout, this.view, report.thumb_positions);
+        renderWrongKeys(report.thumb_misses);
+        renderTrustCheck(report.trust_check);
+        renderTapHold(report.tap_hold);
         this.renderLessonResults(report.lesson_items);
         this.cameraPanel.renderResults(report.posture);
         byId("results-summary").textContent = summarize(report, this.layout);
-    }
-
-    renderThumbResults(positions) {
-        const ranks = new Map();
-        const rows = positions.map((position) => {
-            const rank =
-                positions.filter(
-                    (other) =>
-                        other.side === position.side &&
-                        other.ms_per_correct_press < position.ms_per_correct_press,
-                ).length + 1;
-            const key = this.layout.keys.find(
-                (candidate) =>
-                    candidate.kind === "thumb" &&
-                    candidate.side === position.side &&
-                    candidate.angle === position.angle,
-            );
-            if (key) {
-                ranks.set(key.id, rank);
-            }
-            return [
-                position.side,
-                `${rank}`,
-                `${position.angle}°`,
-                `${key?.distanceMm ?? "?"} mm`,
-                position.ms_per_correct_press,
-                position.median_ms,
-                `${Math.round(position.first_try_rate * 100)}%`,
-                position.presses,
-            ];
-        });
-        this.view.setRanking(ranks);
-        fillTable(
-            byId("thumb-results"),
-            "Thumb keys (colors on the drawing: green is best)",
-            [
-                "Half",
-                "Rank",
-                "Position",
-                "From ball",
-                "ms per correct press",
-                "Median ms",
-                "First try",
-                "Presses",
-            ],
-            rows,
-        );
     }
 
     renderLessonResults(items) {
@@ -450,26 +475,6 @@ function layerNote(item) {
     return item.recent_layer_median_ms === null
         ? name
         : `${name}: ${item.recent_layer_median_ms} ms`;
-}
-
-function summarize(report, layout) {
-    if (!report.thumb_positions.length && !report.lesson_items.length) {
-        return "No results yet. Do a lesson or the thumb test first.";
-    }
-    const sentences = [`${report.sessions} sessions saved.`];
-    for (const side of ["right", "left"]) {
-        const positions = report.thumb_positions.filter((position) => position.side === side);
-        if (positions.length < 2) {
-            continue;
-        }
-        const distance = layout.keys.find(
-            (key) => key.kind === "thumb" && key.side === side,
-        )?.distanceMm;
-        sentences.push(
-            `${side === "right" ? "Right" : "Left"} thumb (keys ${distance} mm from the ball centre): best ${positions[0].angle}°, worst ${positions.at(-1).angle}°.`,
-        );
-    }
-    return sentences.join(" ");
 }
 
 function startLiveReload(app) {

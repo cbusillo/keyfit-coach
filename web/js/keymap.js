@@ -2,6 +2,7 @@ const TRANSPARENT = "____";
 const NO_KEY = "XXXX";
 const MODIFIER = /^KC_[LR](SFT|CTL|ALT|GUI)$/;
 const LAYER_KEY = /^MO\((\w+)\)$/;
+const LAYER_TAP = /^LT\((\w+),\s*(\w+)\)$/;
 const MOUSE_SETTING_KEYS = new Set(["SNIPE", "DRAG_SCROLL", "SPD_DN", "SPD_UP"]);
 
 const LABELS = {
@@ -96,9 +97,34 @@ export function resolveKey(layers, mask, row, col) {
     return { code: NO_KEY, layer: 0 };
 }
 
+export function holdLayerName(code) {
+    return (code.match(LAYER_KEY) ?? code.match(LAYER_TAP))?.[1] ?? null;
+}
+
+export function tapCode(code) {
+    return code.match(LAYER_TAP)?.[2] ?? code;
+}
+
+export function isLayerTap(code) {
+    return LAYER_TAP.test(code);
+}
+
 export function layerIndexOf(layers, code) {
-    const match = code.match(LAYER_KEY);
-    return match ? layers.findIndex((layer) => `_${layer.name}` === match[1]) : -1;
+    const name = holdLayerName(code);
+    return name ? layers.findIndex((layer) => `_${layer.name}` === name) : -1;
+}
+
+export function findLayerKeys(layers, layerIndex) {
+    const name = `_${layers[layerIndex].name}`;
+    const found = [];
+    layers[0].grid.forEach((row, rowIndex) =>
+        row.forEach(
+            (code, colIndex) =>
+                holdLayerName(code) === name &&
+                found.push({ row: rowIndex, col: colIndex, layer: 0 }),
+        ),
+    );
+    return found;
 }
 
 export function isModifier(code) {
@@ -110,7 +136,7 @@ export function isShift(code) {
 }
 
 export function isLayerKey(code) {
-    return LAYER_KEY.test(code);
+    return holdLayerName(code) !== null;
 }
 
 export function isHarmless(code) {
@@ -128,6 +154,9 @@ export function labelFor(layers, code) {
         return LABELS[code];
     }
     const layerIndex = layerIndexOf(layers, code);
+    if (layerIndex >= 0 && isLayerTap(code)) {
+        return `${labelFor(layers, tapCode(code))}/${titleCase(layers[layerIndex].name)}`;
+    }
     if (layerIndex >= 0) {
         return titleCase(layers[layerIndex].name);
     }
@@ -144,7 +173,7 @@ export function findKeysFor(layers, code) {
         layer.grid.forEach((row, rowIndex) =>
             row.forEach(
                 (cell, colIndex) =>
-                    cell === code &&
+                    (cell === code || tapCode(cell) === code) &&
                     found.push({ row: rowIndex, col: colIndex, layer: layerIndex }),
             ),
         );

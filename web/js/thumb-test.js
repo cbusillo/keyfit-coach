@@ -1,24 +1,36 @@
 import { afterPaint } from "./paint.js";
 
 export const REPEATS_PER_KEY = 4;
+export const TRUST_PRESSES = 20;
 const MIN_WAIT_MS = 700;
 const MAX_WAIT_MS = 1500;
-const SIDES = ["right", "left"];
+const START_ANGLE = 10;
+
+export function startKey(thumbKeys, side) {
+    return thumbKeys.find((key) => key.side === side && key.angle === START_ANGLE);
+}
 
 export function planTrials(thumbKeys, repeats = REPEATS_PER_KEY, random = Math.random) {
+    const leftStart = startKey(thumbKeys, "left");
+    const blocks = {
+        right: thumbKeys.filter((key) => key.side === "right"),
+        left: thumbKeys.filter((key) => key.side === "left" && key !== leftStart),
+    };
     const plan = [];
-    for (const side of SIDES) {
-        const keys = thumbKeys.filter((key) => key.side === side);
-        let bag = [];
-        for (let round = 0; round < repeats; round += 1) {
-            bag = shuffled(keys, random);
-            if (plan.length && bag[0] === plan.at(-1)) {
-                bag.push(bag.shift());
+    for (let round = 0; round < repeats; round += 1) {
+        for (const side of ["right", "left"]) {
+            const block = shuffled(blocks[side], random);
+            if (plan.length && block[0] === plan.at(-1)) {
+                block.push(block.shift());
             }
-            plan.push(...bag);
+            plan.push(...block);
         }
     }
     return plan;
+}
+
+export function planTrust(thumbKeys) {
+    return Array.from({ length: TRUST_PRESSES }, () => startKey(thumbKeys, "right"));
 }
 
 function shuffled(items, random) {
@@ -34,11 +46,14 @@ export class ThumbTest {
     constructor({ board, view, layout, ui, save }) {
         Object.assign(this, { board, view, layout, ui, save });
         this.running = false;
+        this.mode = "thumb";
+        this.thumbKeys = layout.keys.filter((key) => key.kind === "thumb");
     }
 
-    start(session) {
+    start(session, mode = "thumb") {
         this.session = session;
-        this.plan = planTrials(this.layout.keys.filter((key) => key.kind === "thumb"));
+        this.mode = mode;
+        this.plan = mode === "trust" ? planTrust(this.thumbKeys) : planTrials(this.thumbKeys);
         this.index = 0;
         this.running = true;
         this.arm();
@@ -48,6 +63,7 @@ export class ThumbTest {
         this.running = false;
         clearTimeout(this.waitTimer);
         this.view.setMarked("target", []);
+        this.view.setMarked("step", []);
         this.view.setBallMarked("step", []);
     }
 
@@ -55,46 +71,60 @@ export class ThumbTest {
         return this.plan[this.index];
     }
 
-    arm(message = "") {
-        this.phase = "arm";
-        this.misses = [];
-        this.view.setMarked("target", []);
-        this.view.setBallMarked("step", [this.key.side]);
+    get startsFromKey() {
+        return this.key.side === "left";
+    }
+
+    get startId() {
+        return startKey(this.thumbKeys, this.key.side).id;
+    }
+
+    step(phase, message = "") {
+        this.phase = phase;
         this.ui.showThumbStep({
-            phase: "arm",
+            phase,
             key: this.key,
+            fromKey: this.startsFromKey,
             index: this.index,
             total: this.plan.length,
             message,
         });
     }
 
+    arm(message = "") {
+        this.misses = [];
+        this.startReleaseMs = null;
+        this.view.setMarked("target", []);
+        this.view.setMarked("step", this.startsFromKey ? [this.startId] : []);
+        this.view.setBallMarked("step", this.startsFromKey ? [] : [this.key.side]);
+        this.step("arm", message);
+    }
+
     onMove(event) {
-        if (!this.running || this.phase !== "arm" || event.side !== this.key.side) {
+        if (
+            !this.running ||
+            this.phase !== "arm" ||
+            this.startsFromKey ||
+            event.side !== this.key.side
+        ) {
             return;
         }
-        this.phase = "wait";
+        this.ready();
+    }
+
+    ready() {
         this.view.setBallMarked("step", []);
-        this.ui.showThumbStep({
-            phase: "wait",
-            key: this.key,
-            index: this.index,
-            total: this.plan.length,
-        });
+        this.view.setMarked("step", [this.key.id]);
+        this.step("wait");
         const waitMs = MIN_WAIT_MS + Math.random() * (MAX_WAIT_MS - MIN_WAIT_MS);
         this.waitTimer = setTimeout(() => this.go(), waitMs);
     }
 
     async go() {
-        this.phase = "go";
         this.promptBoardMs = null;
+        this.view.setMarked("step", []);
         this.view.setMarked("target", [this.key.id]);
-        this.ui.showThumbStep({
-            phase: "go",
-            key: this.key,
-            index: this.index,
-            total: this.plan.length,
-        });
+        this.step("go");
         this.promptBoardMs = this.board.clock.boardTimeAt(await afterPaint());
     }
 
@@ -103,9 +133,13 @@ export class ThumbTest {
             return;
         }
         const id = `${event.row},${event.col}`;
-        if (this.phase === "wait" && event.pressed) {
+        if (this.phase === "arm" && this.startsFromKey && event.pressed && id === this.startId) {
+            this.ready();
+        } else if (this.phase === "wait" && (event.pressed || id === this.startId)) {
             clearTimeout(this.waitTimer);
-            this.arm("Too soon: wait for the key to light up.");
+            this.arm("Too soon: wait for Go.");
+        } else if (this.phase === "go" && !event.pressed && id === this.startId) {
+            this.startReleaseMs = event.boardMs;
         } else if (this.phase === "go" && event.pressed && this.promptBoardMs !== null) {
             this.judgePress(event, id);
         } else if (this.phase === "release" && !event.pressed && id === this.key.id) {
@@ -116,7 +150,13 @@ export class ThumbTest {
     judgePress(event, id) {
         if (id !== this.key.id) {
             const missed = this.layout.keys.find((key) => key.id === id);
-            this.misses.push({ row: event.row, col: event.col, angle: missed?.angle ?? null });
+            this.misses.push({
+                row: event.row,
+                col: event.col,
+                side: missed?.side ?? null,
+                angle: missed?.angle ?? null,
+                ms: Math.round(event.boardMs - this.promptBoardMs),
+            });
             this.view.flashKey(id, "wrong");
             return;
         }
@@ -128,19 +168,27 @@ export class ThumbTest {
     finishTrial(releaseBoardMs) {
         this.save({
             kind: "thumb",
+            mode: this.mode,
             session: this.session,
             at: new Date().toISOString(),
             side: this.key.side,
             angle: this.key.angle,
+            key: { row: this.key.row, col: this.key.col },
             distanceMm: this.key.distanceMm,
+            start: this.startsFromKey ? "key" : "ball",
             ms: Math.max(0, Math.round(this.pressBoardMs - this.promptBoardMs)),
+            movementMs:
+                this.startReleaseMs === null
+                    ? null
+                    : Math.max(0, Math.round(this.pressBoardMs - this.startReleaseMs)),
             holdMs: Math.round(releaseBoardMs - this.pressBoardMs),
             misses: this.misses,
+            purpose: "measure",
         });
         this.index += 1;
         if (this.index >= this.plan.length) {
             this.stop();
-            this.ui.showThumbStep({ phase: "done", total: this.plan.length });
+            this.step("done");
             return;
         }
         this.arm();

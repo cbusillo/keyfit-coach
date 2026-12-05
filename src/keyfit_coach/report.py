@@ -7,17 +7,18 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from .thumb_report import (
+    TapHoldKey,
+    ThumbPosition,
+    TrustRow,
+    WrongKey,
+    rank_thumb_positions,
+    tap_hold_keys,
+    trust_check,
+    wrong_keys,
+)
+
 RECENT_ATTEMPTS = 10
-
-
-@dataclass(frozen=True)
-class ThumbPosition:
-    side: str
-    angle: int
-    presses: int
-    first_try_rate: float
-    median_ms: float
-    ms_per_correct_press: float
 
 
 @dataclass(frozen=True)
@@ -52,6 +53,9 @@ class Report:
     thumb_positions: list[ThumbPosition]
     lesson_items: list[LessonItem]
     posture: list[PostureGroup]
+    thumb_misses: list[WrongKey]
+    trust_check: list[TrustRow]
+    tap_hold: list[TapHoldKey]
 
     def to_json(self) -> dict:
         return asdict(self)
@@ -61,28 +65,6 @@ def read_trials(trials_path: Path) -> list[dict]:
     if not trials_path.exists():
         return []
     return [json.loads(line) for line in trials_path.read_text().splitlines() if line.strip()]
-
-
-def rank_thumb_positions(trials: list[dict]) -> list[ThumbPosition]:
-    by_position: dict[tuple[str, int], list[dict]] = defaultdict(list)
-    for trial in trials:
-        if trial.get("kind") == "thumb":
-            by_position[(trial["side"], trial["angle"])].append(trial)
-    positions = [summarize_thumb_position(side, angle, group) for (side, angle), group in by_position.items()]
-    return sorted(positions, key=lambda position: (position.side, position.ms_per_correct_press))
-
-
-def summarize_thumb_position(side: str, angle: int, trials: list[dict]) -> ThumbPosition:
-    first_try_rate = sum(1 for trial in trials if not trial["misses"]) / len(trials)
-    median_ms = statistics.median(trial["ms"] for trial in trials)
-    return ThumbPosition(
-        side=side,
-        angle=angle,
-        presses=len(trials),
-        first_try_rate=round(first_try_rate, 3),
-        median_ms=round(median_ms),
-        ms_per_correct_press=round(median_ms / max(first_try_rate, 0.05)),
-    )
 
 
 def summarize_lesson_items(trials: list[dict]) -> list[LessonItem]:
@@ -194,16 +176,31 @@ def build_report(trials: list[dict]) -> Report:
         thumb_positions=rank_thumb_positions(trials),
         lesson_items=summarize_lesson_items(trials),
         posture=summarize_posture(trials),
+        thumb_misses=wrong_keys(trials),
+        trust_check=trust_check(trials),
+        tap_hold=tap_hold_keys(trials),
     )
 
 
 def format_report(report: Report) -> str:
-    lines = [f"{report.sessions} sessions", "", "Thumb keys, best first (time per correct press = median / first-try rate)"]
+    lines = [f"{report.sessions} sessions", "", "Thumb keys, best first (median press time; middle half in brackets)"]
     for position in report.thumb_positions:
+        enough = "" if position.enough else "  not enough yet"
+        movement = f"  movement {position.median_movement_ms} ms" if position.median_movement_ms is not None else ""
         lines.append(
-            f"  {position.side:<5} {position.angle:>3} deg  {position.ms_per_correct_press:>5} ms per correct press"
-            f"  median {position.median_ms:>5} ms  first try {position.first_try_rate:.0%}  ({position.presses} presses)"
+            f"  {position.side:<5} {position.angle:>3} deg  median {position.median_ms:>5} ms"
+            f" [{position.ms_low}-{position.ms_high}]  first try {position.first_try_rate:.0%}"
+            f"  ({position.presses} presses){movement}{enough}"
         )
+    lines += ["", "Thumb test wrong keys (aimed at, hit)"]
+    lines += [f"  {miss.side} {miss.aimed_angle} deg -> {miss.hit}: {miss.count}" for miss in report.thumb_misses]
+    lines += ["", "Camera trust check (spread of 20 identical presses against the difference between thumb keys)"]
+    lines += [
+        f"  {row.view:<6} {row.angle:<18} spread {row.spread} deg, keys differ {row.key_difference} deg: {row.verdict}"
+        for row in report.trust_check
+    ]
+    lines += ["", "Hold keys (likely misfires: a hold, then Backspace within a second)"]
+    lines += [f"  {key.key}: {key.uses} uses, {key.holds} holds, {key.likely_misfires} likely misfires" for key in report.tap_hold]
     lines += ["", "Lesson items, slowest first"]
     for item in report.lesson_items:
         layer = f"  via {item.layer}: {item.recent_layer_median_ms} ms after the layer key" if item.layer else ""

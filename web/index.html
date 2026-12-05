@@ -16,10 +16,22 @@
                 <button data-tab="results">Results</button>
             </nav>
             <div class="status">
+                <input
+                    id="setup-note"
+                    list="setup-options"
+                    placeholder="Setup (tent, caps)"
+                    aria-label="Setup note saved with every result"
+                />
+                <datalist id="setup-options">
+                    <option value="flat, OEM caps"></option>
+                    <option value="15° tent, OEM caps"></option>
+                    <option value="30° tent, OEM caps"></option>
+                </datalist>
                 <span id="layer-name">Base</span>
                 <span id="keymap-source">keys from the firmware file</span>
                 <span id="connection" class="off">Keyboard not connected</span>
                 <button id="connect">Connect keyboard</button>
+                <button id="connect-via" hidden>Allow key changes</button>
             </div>
         </header>
 
@@ -44,13 +56,17 @@
                 <div data-panel="thumb" hidden>
                     <p class="prompt" id="thumb-prompt">Thumb test</p>
                     <p class="hint" id="thumb-hint">
-                        Each round: rest your thumb on the lit ball and roll it a little. Wait until
-                        one thumb key lights up, then press it as fast as is comfortable. 48
-                        presses, about four minutes.
+                        Right hand: rest your thumb on the ball and roll it a little. Left hand:
+                        hold the lit Space key. The next key shows dimly; on Go, press it at an easy
+                        pace. Hands take turns. 44 presses, about four minutes. Run it once a day;
+                        rankings show after 12 presses per key.
                     </p>
                     <div class="meter"><div id="thumb-meter"></div></div>
                     <div class="controls">
                         <button id="thumb-start" disabled>Start thumb test</button>
+                        <button id="thumb-trust" class="secondary" disabled>
+                            Camera check (20 presses)
+                        </button>
                         <button id="thumb-stop" class="secondary" hidden>Stop</button>
                     </div>
                 </div>
@@ -162,6 +178,9 @@
                         <table id="thumb-results"></table>
                         <table id="lesson-results"></table>
                         <table id="posture-results"></table>
+                        <table id="thumb-misses"></table>
+                        <table id="trust-results"></table>
+                        <table id="tap-hold-results"></table>
                     </div>
                 </div>
             </section>

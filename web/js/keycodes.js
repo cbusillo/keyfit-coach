@@ -4,6 +4,12 @@ const MOMENTARY = 0x5220;
 const MOMENTARY_LAST = 0x523f;
 const KB_FIRST = 0x7e00;
 const LAYER_KEY = /^MO\((\w+)\)$/;
+const LAYER_TAP_KEY = /^LT\((\w+),\s*(\w+)\)$/;
+const LAYER_TAP = 0x4000;
+const LAYER_TAP_LAST = 0x4fff;
+const BASIC_KEY_MASK = 0xff;
+const LAYER_TAP_LAYER_SHIFT = 8;
+const LAYER_TAP_LAYER_MASK = 0xf;
 
 export function parseCustomKeycodes(source) {
     const body = source.match(/enum custom_keycodes \{([^}]*)}/)[1];
@@ -35,6 +41,15 @@ export class Keycodes {
         if (layerKey) {
             return MOMENTARY | this.layerNames.indexOf(layerKey[1]);
         }
+        const layerTap = name.match(LAYER_TAP_KEY);
+        if (layerTap) {
+            const layer = this.layerNames.indexOf(layerTap[1]);
+            return (
+                LAYER_TAP |
+                (layer << LAYER_TAP_LAYER_SHIFT) |
+                (this.numberFor(layerTap[2]) & BASIC_KEY_MASK)
+            );
+        }
         const custom = this.customNames.indexOf(name);
         if (custom >= 0) {
             return KB_FIRST + custom;
@@ -55,6 +70,10 @@ export class Keycodes {
         }
         if (value >= MOMENTARY && value <= MOMENTARY_LAST && this.layerNames[value - MOMENTARY]) {
             return `MO(${this.layerNames[value - MOMENTARY]})`;
+        }
+        if (value >= LAYER_TAP && value <= LAYER_TAP_LAST) {
+            const layer = this.layerNames[(value >> LAYER_TAP_LAYER_SHIFT) & LAYER_TAP_LAYER_MASK];
+            return `LT(${layer}, ${this.nameFor(value & BASIC_KEY_MASK)})`;
         }
         if (value >= KB_FIRST && this.customNames[value - KB_FIRST]) {
             return this.customNames[value - KB_FIRST];

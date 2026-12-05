@@ -1,4 +1,4 @@
-import { findKeysFor, labelFor } from "./keymap.js";
+import { findKeysFor, findLayerKeys, labelFor } from "./keymap.js";
 import { LESSON_ITEMS, Scheduler, judgeKeyPress, judgeScroll, makeChallenge } from "./lessons.js";
 import { afterPaint } from "./paint.js";
 
@@ -75,9 +75,7 @@ export class LessonRunner {
         if (layerIndex <= 0 || layerIndex === this.mouseLayer) {
             return [];
         }
-        return findKeysFor(this.layers, `MO(_${this.layers[layerIndex].name})`).filter(
-            (key) => key.layer === 0,
-        );
+        return findLayerKeys(this.layers, layerIndex);
     }
 
     onKeyPress(event, resolved) {
@@ -87,12 +85,18 @@ export class LessonRunner {
         const verdict = judgeKeyPress(this.challenge.target, resolved.code, this.state.shiftHeld());
         if (verdict === "wrong") {
             this.errors += 1;
-            this.wrong.push(labelFor(this.layers, resolved.code));
+            this.wrong.push({
+                label: labelFor(this.layers, resolved.code),
+                row: event.row,
+                col: event.col,
+                layer: this.layers[resolved.layer].name,
+                ms: Math.round(event.boardMs - this.promptBoardMs),
+            });
             this.view.flashKey(`${event.row},${event.col}`, "wrong");
             this.ui.showWrong(this.challenge);
         } else if (verdict === "right") {
             this.view.flashKey(`${event.row},${event.col}`, "right");
-            this.finish(event.boardMs, resolved.layer);
+            this.finish(event.boardMs, resolved.layer, { row: event.row, col: event.col });
         }
     }
 
@@ -108,11 +112,11 @@ export class LessonRunner {
             this.scrolled = 0;
             this.ui.showWrong(this.challenge);
         } else if (verdict === "right") {
-            this.finish(event.boardMs, 0);
+            this.finish(event.boardMs, 0, null);
         }
     }
 
-    finish(boardMs, layerIndex) {
+    finish(boardMs, layerIndex, key) {
         const layerKey = layerIndex > 0 ? this.state.heldLayerKey() : null;
         const trial = {
             kind: "lesson",
@@ -123,6 +127,8 @@ export class LessonRunner {
             ms: Math.max(0, Math.round(boardMs - this.promptBoardMs)),
             errors: this.errors,
             wrong: this.wrong,
+            key,
+            purpose: "practice",
             layer: layerIndex > 0 ? this.layers[layerIndex].name : null,
             layerMs: layerKey ? Math.round(boardMs - layerKey.boardMs) : null,
         };

@@ -1,4 +1,4 @@
-import { isHarmless } from "./keymap.js";
+import { isHarmless, tapCode } from "./keymap.js";
 
 export const TARGET_MS = 1500;
 const MASTERY_ATTEMPTS = 5;
@@ -62,7 +62,7 @@ export function makeChallenge(item, random = Math.random) {
 }
 
 export function judgeKeyPress(target, code, shiftHeld) {
-    if (target.code && code === target.code) {
+    if (target.code && tapCode(code) === target.code) {
         return target.shift && !shiftHeld ? "wrong" : "right";
     }
     return isHarmless(code) ? "neutral" : "wrong";
