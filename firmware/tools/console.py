@@ -11,12 +11,16 @@ REPORT_SIZE = 64
 IDLE_SLEEP_SECONDS = 0.005
 
 
+def console_path() -> bytes:
+    for info in hid.enumerate(VENDOR_ID, PRODUCT_ID):
+        if info["usage_page"] == CONSOLE_USAGE_PAGE:
+            return info["path"]
+    raise SystemExit("Thumb Fit console not found (is the left half plugged in?)")
+
+
 def open_console() -> hid.device:
-    found = next((info for info in hid.enumerate(VENDOR_ID, PRODUCT_ID) if info["usage_page"] == CONSOLE_USAGE_PAGE), None)
-    if found is None:
-        raise SystemExit("Thumb Fit console not found (is the left half plugged in?)")
     console = hid.device()
-    console.open_path(found["path"])
+    console.open_path(console_path())
     console.set_nonblocking(True)
     return console
 
