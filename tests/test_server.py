@@ -1,4 +1,5 @@
 import json
+import socket
 import threading
 import urllib.error
 import urllib.request
@@ -6,7 +7,7 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-from keyfit_coach.server import RemoteHandler, TutorHandler
+from keyfit_coach.server import LISTENER, IpadAccess, RemoteHandler, TutorHandler
 
 
 @pytest.fixture
@@ -112,7 +113,7 @@ def test_without_the_ipad_option_a_session_explains_how_to_turn_it_on(coach_url)
     session = post_json_reply(f"{coach_url}/api/remote/start", {})
 
     assert session["url"] is None
-    assert "--ipad" in session["problem"]
+    assert "--ipad-url" in session["problem"]
     post_json(f"{coach_url}/api/remote/stop", {})
 
 
@@ -120,3 +121,39 @@ def post_json_reply(url: str, payload: object) -> dict:
     request = urllib.request.Request(url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(request) as response:
         return json.load(response)
+
+
+@pytest.fixture
+def proxied_ipad():
+    access = IpadAccess("https://keyfit.example.com/", "127.0.0.1", free_port(), frozenset())
+    LISTENER.access = access
+    yield access
+    LISTENER.access = None
+
+
+def test_a_session_gives_the_ipad_the_address_behind_the_proxy(coach_url, proxied_ipad):
+    session = post_json_reply(f"{coach_url}/api/remote/start", {})
+
+    assert session["url"] == f"https://keyfit.example.com/web/remote.html?code={session['code']}"
+    assert get_status(local_url(proxied_ipad.listen_port, "/web/remote.html")) == 200
+    post_json(f"{coach_url}/api/remote/stop", {})
+
+
+def test_the_ipad_listener_refuses_clients_that_are_not_the_proxy(coach_url, proxied_ipad):
+    LISTENER.access = IpadAccess(proxied_ipad.public_url, "127.0.0.1", proxied_ipad.listen_port, frozenset({"192.0.2.10"}))
+    post_json_reply(f"{coach_url}/api/remote/start", {})
+
+    with pytest.raises((urllib.error.URLError, ConnectionError)):
+        urllib.request.urlopen(local_url(proxied_ipad.listen_port, "/web/remote.html"), timeout=2)
+    post_json(f"{coach_url}/api/remote/stop", {})
+
+
+def local_url(port: int, path: str) -> str:
+    # noinspection HttpUrlsUsage
+    return f"http://127.0.0.1:{port}{path}"
+
+
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]

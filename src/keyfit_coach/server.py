@@ -3,10 +3,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import ssl
 import subprocess
 import threading
 import webbrowser
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -89,34 +89,36 @@ RELAY = RemoteRelay()
 REMOTE_PAGE_FILES = ("web/remote.html", "web/app.css", "web/js/")
 
 
-def remote_settings_path() -> Path:
-    return data_dir() / "remote.json"
+@dataclass(frozen=True)
+class IpadAccess:
+    public_url: str
+    listen_host: str
+    listen_port: int
+    allowed_clients: frozenset[str]
+
+
+class IpadServer(ThreadingHTTPServer):
+    def __init__(self, access: IpadAccess) -> None:
+        super().__init__((access.listen_host, access.listen_port), RemoteHandler)
+        self.allowed_clients = access.allowed_clients
+
+    def verify_request(self, request: object, client_address: tuple[str, int]) -> bool:
+        return not self.allowed_clients or client_address[0] in self.allowed_clients
 
 
 class RemoteListener:
     def __init__(self) -> None:
-        self.server: ThreadingHTTPServer | None = None
-        self.enabled = False
+        self.server: IpadServer | None = None
+        self.access: IpadAccess | None = None
 
     def start(self, code: str) -> str:
-        settings = read_json(remote_settings_path())
-        if not self.enabled:
-            raise RemoteSetupError("Start the coach with --ipad to let the iPad connect.")
-        if settings is None:
-            raise RemoteSetupError(f"iPad access is not set up yet ({remote_settings_path()} is missing).")
+        if self.access is None:
+            raise RemoteSetupError("Start the coach with --ipad-url and --ipad-listen to let the iPad connect.")
         if self.server is None:
-            server = self.secure_server(settings)
+            server = IpadServer(self.access)
             threading.Thread(target=server.serve_forever, daemon=True).start()
             self.server = server
-        return f"https://{settings['name']}:{settings['port']}/web/remote.html?code={code}"
-
-    @staticmethod
-    def secure_server(settings: dict) -> ThreadingHTTPServer:
-        context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
-        context.load_cert_chain(data_dir() / settings["certFile"], data_dir() / settings["keyFile"])
-        server = ThreadingHTTPServer((settings["host"], settings["port"]), RemoteHandler)
-        server.socket = context.wrap_socket(server.socket, server_side=True)
-        return server
+        return f"{self.access.public_url.rstrip('/')}/web/remote.html?code={code}"
 
     def stop(self) -> None:
         if self.server is not None:
@@ -275,15 +277,33 @@ def open_in_chrome(url: str) -> None:
         webbrowser.open(url)
 
 
+def ipad_access(url: str | None, listen: str | None, allowed: list[str]) -> IpadAccess | None:
+    if url is None and listen is None:
+        return None
+    if url is None or listen is None or ":" not in listen:
+        raise ValueError("--ipad-url and --ipad-listen HOST:PORT go together")
+    host, port = listen.rsplit(":", 1)
+    return IpadAccess(public_url=url, listen_host=host, listen_port=int(port), allowed_clients=frozenset(allowed))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="keyfit-coach", description="KeyFit coach for the Thumb Fit split keyboard.")
     parser.add_argument("command", nargs="?", choices=["serve", "report"], default="serve")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--no-browser", action="store_true", help="do not open Chrome")
-    parser.add_argument("--ipad", action="store_true", help="let the iPad camera connect while a two-camera session runs")
+    parser.add_argument(
+        "--ipad-url", help="address the iPad opens, e.g. https://keyfit.example.com (a proxy in front of --ipad-listen)"
+    )
+    parser.add_argument(
+        "--ipad-listen", help="HOST:PORT on this Mac the proxy reaches, e.g. 192.168.1.50:8766; open only during a session"
+    )
+    parser.add_argument("--ipad-allow", action="append", default=[], help="only this client address may connect (repeatable)")
     args = parser.parse_args()
     if args.command == "report":
         print(format_report(build_report(read_trials(trials_path()))))
         return
-    LISTENER.enabled = args.ipad
+    try:
+        LISTENER.access = ipad_access(args.ipad_url, args.ipad_listen, args.ipad_allow)
+    except ValueError as error:
+        parser.error(str(error))
     serve(args.port, not args.no_browser)

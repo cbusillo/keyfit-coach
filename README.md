@@ -33,13 +33,10 @@ keyboard's own console. Nothing types into the page.
   where the thumb tip sits compared with resting on the ball. Results shows the medians per thumb
   key and for the ball. One side camera reads joint angles to within about 5 to 10 degrees;
   sideways wrist bend is rough from the side.
-- **Second camera (iPad)**: start the coach with `uv run keyfit-coach --ipad`, press **Connect the
-  iPad** on the Camera tab, and open the link it shows in Safari on the iPad. The iPad, on its stand in front of
-  the hands, runs the hand tracking itself and sends only timestamped angles (thumb spread, sideways wrist bend) to the
-  Mac; no video leaves it. Clocks are matched by quick round trips, so its angles line up with key
-  presses. Without `--ipad` nothing listens beyond this Mac. With it, the coach listens for the
-  iPad only while a two-camera session runs, accepts only that session's six-digit code, and
-  serves the iPad nothing but its own page.
+- **Second camera (iPad)**: the iPad, on its stand in front of the hands, opens its own page and
+  runs the hand tracking itself; it sends only timestamped angles (thumb spread, a rough sideways
+  wrist bend) to the Mac, and no video leaves it. Clocks are matched by quick round trips, so its
+  angles line up with key presses. See [iPad access](#ipad-access).
 - **Results**: thumb keys ranked per half (colored on the drawing, green best) and lessons slowest
   first. `uv run keyfit-coach report` prints the same in a terminal.
 
@@ -63,6 +60,27 @@ always shows what the firmware does.
 - Read the raw console: `uv run firmware/tools/console.py 30`.
 
 The console line formats are listed in the keymap above `housekeeping_task_user`.
+
+## iPad access
+
+iPad Safari allows the camera only on an HTTPS page it trusts, so the iPad reaches the coach through
+an HTTPS proxy that forwards to plain HTTP on this Mac. It is off by default:
+
+```bash
+uv run keyfit-coach --ipad-url https://keyfit.example.com --ipad-listen 192.168.1.50:8766 --ipad-allow 192.168.1.2
+```
+
+- `--ipad-url` is the address the iPad opens. `--ipad-listen` is where the proxy reaches the Mac.
+  `--ipad-allow` (repeatable, optional) accepts connections only from those addresses, such as the
+  proxy's.
+- The listener opens only while a two-camera session runs (Connect the iPad on the Camera tab) and
+  closes when it stops. Each session has a new six-digit code, and frames without it are refused.
+- It serves the iPad only `/web/remote.html`, `/web/app.css`, `/web/js/*`, `GET /api/time`, and
+  `POST /api/remote/frames` (JSON bodies up to 64 KiB, about ten a second). Nothing else, results
+  and keymaps included, is reachable through it.
+- The proxy needs no WebSocket support: the iPad uses ordinary requests. Keep the proxy limited to the
+  home network.
+- The iPad page loads MediaPipe from its public hosts, so the iPad needs internet access.
 
 ## Changing keys without flashing (VIA)
 
