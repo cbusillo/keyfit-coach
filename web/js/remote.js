@@ -1,15 +1,17 @@
 import { CameraChoice } from "./camera-choice.js";
-import { CameraTracker } from "./camera.js";
+import { CameraTracker, listCameras } from "./camera.js";
 import { perHandReadout, trackingStatus } from "./hand-status.js";
 import { topViewFrom } from "./posture.js";
 import { ServerClock } from "./server-clock.js";
 
-const SEND_EVERY_MS = 100;
+const TICK_MS = 100;
+const DEVICE_STATE_EVERY_MS = 1000;
+const PREVIEW_EVERY_MS = 500;
 const RESYNC_EVERY_MS = 10000;
 const STATUS_EVERY_MS = 250;
 const VIEW = "front";
 const CAMERA_CHOICE_KEY = "keyfit-coach-ipad-camera";
-const PREVIEW_EVERY_MS = 500;
+const RUNNING_KEY = "keyfit-coach-ipad-running";
 const PREVIEW_WIDTH = 320;
 const PREVIEW_QUALITY = 0.6;
 
@@ -25,8 +27,13 @@ class RemoteCamera {
     constructor() {
         this.clock = new ServerClock();
         this.queue = [];
-        this.timers = [];
         this.lastStatusMs = 0;
+        this.lastStateMs = -Infinity;
+        this.lastPreviewMs = -Infinity;
+        this.loadedVersion = null;
+        this.localChange = null;
+        this.needsTap = false;
+        this.changing = false;
         this.tracker = new CameraTracker({
             video: byId("camera-video"),
             canvas: byId("camera-overlay"),
@@ -37,48 +44,89 @@ class RemoteCamera {
             select: cameraChoice(),
             storageKey: CAMERA_CHOICE_KEY,
             role: "front",
-            onSwitch: (deviceId) => this.switchCamera(deviceId),
+            onSwitch: (deviceId) => this.switchCamera(deviceId, true),
         });
-        byId("camera-start").addEventListener("click", () => this.start());
-        byId("camera-stop").addEventListener("click", () => this.stop());
+        byId("camera-start").addEventListener("click", () => this.startFromHere());
+        byId("camera-stop").addEventListener("click", () => this.stopFromHere());
+        byId("camera-tap").addEventListener("click", () => this.startFromHere());
+        void this.connect();
     }
 
-    async switchCamera(deviceId) {
-        if (!this.tracker.running) {
-            return;
-        }
-        this.showStatus("Switching camera…", "");
-        await this.tracker.start({ deviceId });
-    }
-
-    async start() {
-        this.showStatus("Starting the camera and loading the hand tracker…", "");
+    async connect() {
         try {
             const roundTripMs = await this.clock.sync();
-            const opened = await this.tracker.start(this.choice.firstRequest());
-            await this.choice.fill(opened.deviceId);
             byId("remote-link").textContent =
                 `Connected to the Mac (clock within ${Math.ceil(roundTripMs / 2)} ms)`;
-            this.timers = [
-                setInterval(() => this.send(), SEND_EVERY_MS),
-                setInterval(() => this.clock.sync(), RESYNC_EVERY_MS),
-                setInterval(() => this.sendPreview(), PREVIEW_EVERY_MS),
-            ];
-            byId("camera-start").hidden = true;
-            byId("camera-stop").hidden = false;
+        } catch {
+            byId("remote-link").textContent = "Can't reach the Mac yet; retrying…";
+        }
+        setInterval(() => this.tick(), TICK_MS);
+        setInterval(() => this.clock.sync().catch(() => null), RESYNC_EVERY_MS);
+        if (localStorage.getItem(RUNNING_KEY) === "1") {
+            await this.start();
+        }
+    }
+
+    async startFromHere() {
+        this.localChange = { running: true };
+        await this.start();
+    }
+
+    stopFromHere() {
+        this.localChange = { running: false };
+        this.stop();
+    }
+
+    async start(deviceId = null) {
+        this.showStatus("Starting the camera and loading the hand tracker…", "");
+        this.changing = true;
+        try {
+            const opened = await this.tracker.start(
+                deviceId ? { deviceId } : this.choice.firstRequest(),
+            );
+            await this.choice.fill(opened.deviceId);
+            localStorage.setItem(RUNNING_KEY, "1");
+            this.needsTap = false;
+            this.showRunning(true);
         } catch (error) {
-            this.stop();
-            this.showStatus(`The camera did not start: ${error.message}`, "warn");
+            this.tracker.stop();
+            this.needsTap = true;
+            this.showRunning(false);
+            this.showStatus(`The camera needs a tap to start (${error.message}).`, "warn");
+        } finally {
+            this.changing = false;
         }
     }
 
     stop() {
-        this.timers.forEach(clearInterval);
-        this.timers = [];
         this.tracker.stop();
         this.queue = [];
-        byId("camera-start").hidden = false;
-        byId("camera-stop").hidden = true;
+        localStorage.setItem(RUNNING_KEY, "0");
+        this.showRunning(false);
+        this.showStatus("Camera off.", "");
+    }
+
+    async switchCamera(deviceId, fromHere) {
+        if (fromHere) {
+            this.localChange = { ...this.localChange, camera: deviceId };
+        }
+        if (!this.tracker.running) {
+            return;
+        }
+        this.showStatus("Switching camera…", "");
+        this.changing = true;
+        try {
+            const opened = await this.tracker.start({ deviceId });
+            cameraChoice().value = opened.deviceId ?? deviceId;
+        } finally {
+            this.changing = false;
+        }
+    }
+
+    showRunning(running) {
+        byId("camera-start").hidden = running;
+        byId("camera-stop").hidden = !running;
+        byId("camera-tap").hidden = !this.needsTap;
     }
 
     onPosture(captureMs, posture, status) {
@@ -96,6 +144,105 @@ class RemoteCamera {
             (hand) =>
                 `thumb spread ${degrees(hand.thumbSpread)}, wrist sideways ${degrees(hand.wristSideways)}.`,
         );
+    }
+
+    async deviceState() {
+        const cameras = await listCameras();
+        return {
+            running: this.tracker.running,
+            current: this.tracker.stream?.getVideoTracks()[0]?.getSettings().deviceId ?? null,
+            needsTap: this.needsTap,
+            cameras: cameras.map((camera) => ({ deviceId: camera.deviceId, label: camera.label })),
+        };
+    }
+
+    async tick() {
+        if (this.sending) {
+            return;
+        }
+        const now = performance.now();
+        const body = { code, view: VIEW, frames: this.queue.splice(0) };
+        if (now - this.lastPreviewMs >= PREVIEW_EVERY_MS && this.tracker.running) {
+            body.preview = this.previewImage();
+            this.lastPreviewMs = now;
+        }
+        if (now - this.lastStateMs >= DEVICE_STATE_EVERY_MS) {
+            body.device = await this.deviceState();
+            this.lastStateMs = now;
+        }
+        if (this.localChange) {
+            body.localChange = this.localChange;
+            this.localChange = null;
+        }
+        if (!body.frames.length && !body.preview && !body.device && !body.localChange) {
+            return;
+        }
+        this.sending = true;
+        try {
+            await this.send(body);
+        } finally {
+            this.sending = false;
+        }
+    }
+
+    async send(body) {
+        let response;
+        try {
+            response = await fetch("/api/remote/frames", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(body),
+            });
+        } catch {
+            byId("remote-link").textContent = "Lost the Mac for a moment; reconnecting…";
+            return;
+        }
+        if (response.status === 403) {
+            byId("remote-link").textContent =
+                "This session ended on the Mac. Open the new link from the Mac's Camera tab.";
+            this.stop();
+            return;
+        }
+        if (!response.ok) {
+            byId("remote-link").textContent = "The Mac is restarting; reconnecting…";
+            return;
+        }
+        byId("remote-link").textContent = "Connected to the Mac";
+        await this.follow(await response.json());
+    }
+
+    async follow(reply) {
+        this.reloadIfUpdated(reply);
+        if (this.changing) {
+            return;
+        }
+        const { wanted } = reply;
+        if (wanted.running === true && !this.tracker.running && !this.needsTap) {
+            await this.start(wanted.camera);
+        } else if (wanted.running === false && this.tracker.running) {
+            this.stop();
+        } else if (wanted.camera && this.tracker.running) {
+            const current = this.tracker.stream?.getVideoTracks()[0]?.getSettings().deviceId;
+            if (current && current !== wanted.camera) {
+                localStorage.setItem(CAMERA_CHOICE_KEY, wanted.camera);
+                await this.switchCamera(wanted.camera, false);
+            }
+        }
+    }
+
+    reloadIfUpdated({ version, testing }) {
+        if (!version) {
+            return;
+        }
+        this.loadedVersion ??= version;
+        if (version === this.loadedVersion) {
+            return;
+        }
+        if (testing) {
+            byId("remote-update").hidden = false;
+            return;
+        }
+        location.reload();
     }
 
     previewImage() {
@@ -116,37 +263,6 @@ class RemoteCamera {
             canvas.height,
         );
         return canvas.toDataURL("image/jpeg", PREVIEW_QUALITY);
-    }
-
-    async sendPreview() {
-        const image = this.previewImage();
-        if (!image) {
-            return;
-        }
-        await fetch("/api/remote/preview", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ code, image }),
-        });
-    }
-
-    async send() {
-        if (!this.queue.length) {
-            return;
-        }
-        const frames = this.queue.splice(0);
-        const response = await fetch("/api/remote/frames", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ code, view: VIEW, frames }),
-        });
-        if (response.status === 403) {
-            this.stop();
-            this.showStatus(
-                "This session ended on the Mac. Open the new link from the Mac's Camera tab.",
-                "warn",
-            );
-        }
     }
 
     showStatus(text, kind) {

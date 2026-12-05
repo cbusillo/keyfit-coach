@@ -2,20 +2,20 @@ import { ServerClock } from "./server-clock.js";
 
 const POLL_EVERY_MS = 150;
 const RATE_WINDOW_MS = 2000;
-const PREVIEW_EVERY_N_POLLS = 3;
+const DEVICE_EVERY_N_POLLS = 3;
 
-async function postJson(path) {
+async function postJson(path, body = {}) {
     const response = await fetch(path, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: "{}",
+        body: JSON.stringify(body),
     });
     return response.json();
 }
 
 export class RemoteView {
-    constructor({ onFrame, onStatus, onPreview }) {
-        Object.assign(this, { onFrame, onStatus, onPreview });
+    constructor({ onFrame, onStatus, onDevice }) {
+        Object.assign(this, { onFrame, onStatus, onDevice });
         this.pollCount = 0;
         this.clock = new ServerClock();
         this.timer = null;
@@ -28,18 +28,36 @@ export class RemoteView {
     }
 
     async start() {
-        await this.clock.sync();
         const session = await postJson("/api/remote/start");
-        this.lastServerMs = this.clock.serverTimeAt(performance.now());
-        this.timer = setInterval(() => this.poll(), POLL_EVERY_MS);
+        await this.follow();
         return session;
+    }
+
+    async resumeIfRunning() {
+        const response = await fetch("/api/remote/session", { cache: "no-store" });
+        const session = await response.json();
+        if (session.active) {
+            await this.follow();
+        }
+        return session;
+    }
+
+    async follow() {
+        await this.clock.sync();
+        this.lastServerMs = this.clock.serverTimeAt(performance.now());
+        clearInterval(this.timer);
+        this.timer = setInterval(() => this.poll(), POLL_EVERY_MS);
     }
 
     async stop() {
         clearInterval(this.timer);
         this.timer = null;
-        this.onPreview(null);
+        this.onDevice({ preview: null, device: null, wanted: {} });
         await postJson("/api/remote/stop");
+    }
+
+    control(wish) {
+        return postJson("/api/remote/control", wish);
     }
 
     async poll() {
@@ -56,14 +74,9 @@ export class RemoteView {
         this.recentFrames = this.recentFrames.filter((at) => at > now - RATE_WINDOW_MS);
         this.onStatus(this.recentFrames.length / (RATE_WINDOW_MS / 1000));
         this.pollCount += 1;
-        if (this.pollCount % PREVIEW_EVERY_N_POLLS === 0) {
-            await this.pollPreview();
+        if (this.pollCount % DEVICE_EVERY_N_POLLS === 0) {
+            const device = await fetch("/api/remote/device", { cache: "no-store" });
+            this.onDevice(await device.json());
         }
-    }
-
-    async pollPreview() {
-        const response = await fetch("/api/remote/preview", { cache: "no-store" });
-        const { preview } = await response.json();
-        this.onPreview(preview?.image ?? null);
     }
 }

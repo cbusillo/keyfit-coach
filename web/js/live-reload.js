@@ -63,7 +63,7 @@ export class LiveReload {
         void fetch("/api/page-state", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ busy }),
+            body: JSON.stringify({ busy, testing: busy }),
         }).catch(() => null);
     }
 }

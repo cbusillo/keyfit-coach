@@ -77,15 +77,19 @@ uv run keyfit-coach --ipad-url https://keyfit.example.com --ipad-listen 192.168.
 - `--ipad-url` is the address the iPad opens. `--ipad-listen` is where the proxy reaches the Mac.
   `--ipad-allow` (repeatable, optional) accepts connections only from those addresses, such as the
   proxy's.
-- The listener opens only while a two-camera session runs (Connect the iPad on the Camera tab) and
-  closes when it stops. Each session has a new six-digit code, and frames without it are refused.
-- It serves the iPad only `/web/remote.html`, `/web/app.css`, `/web/js/*`, `GET /api/time`,
-  `POST /api/remote/frames` (angles, about ten a second) and `POST /api/remote/preview` (JSON bodies
-  up to 64 KiB).
-- For aiming, the iPad also sends a small preview (320 pixels wide, twice a second) with its tracking
-  drawn on. The Mac keeps only the latest one in memory and shows it on the Camera tab; it is never
-  written to disk and goes away when the session stops. Nothing else, results
-  and keymaps included, is reachable through it.
+- The listener opens only while a two-camera session runs (Connect the iPad on the Camera tab)
+  and closes on Disconnect the iPad. The session's six-digit code is kept in the data folder, so a
+  restart of the coach reopens the same session and the iPad reconnects by itself; frames without
+  the code are refused.
+- It serves the iPad only `/web/remote.html`, `/web/app.css`, `/web/js/*`, `GET /api/time` and
+  `POST /api/remote/frames`. That one upload carries the iPad's angles, its camera list and state,
+  and a small preview for aiming (320 pixels wide, twice a second, kept only in memory on the Mac and
+  never written to disk). Its reply carries the Mac's wishes (which camera, on or off) and the page
+  version, so the iPad page reloads itself after an update, except during a lesson or thumb test.
+- Set the iPad up once: open the link, press Start camera, and in Safari set Camera to Allow for the
+  site (aA, Website Settings) so it never asks again. After that, start, stop and switch the iPad
+  camera from the Mac's Camera tab. If Safari still wants a tap after a reload, the iPad shows one
+  big button and the Mac says so.
 - The proxy needs no WebSocket support: the iPad uses ordinary requests. Keep the proxy limited to the
   home network.
 - The iPad page loads MediaPipe from its public hosts, so the iPad needs internet access.

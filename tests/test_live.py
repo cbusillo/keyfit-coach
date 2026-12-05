@@ -26,8 +26,8 @@ def test_files_outside_the_watched_kinds_do_not_reload_the_page(tmp_path):
 
 def test_a_busy_page_stays_busy_only_while_it_keeps_saying_so(tmp_path):
     live = LiveState(tmp_path)
-    live.report_page_busy(True)
-    assert live.page_is_busy()
+    live.report_page_state(busy=True, testing=True)
+    assert live.page_is_busy() and live.page_is_testing()
 
-    live.report_page_busy(False)
-    assert not live.page_is_busy()
+    live.report_page_state(busy=False)
+    assert not live.page_is_busy() and not live.page_is_testing()

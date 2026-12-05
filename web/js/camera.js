@@ -14,7 +14,6 @@ const ARM_SEGMENTS = Object.values(POSE_ARMS).flatMap((arm) => [
 ]);
 
 const VIDEO_SIZE = { width: 1280, height: 720 };
-const NOT_THE_PLAIN_BACK_CAMERA = /ultra|tele|dual|triple|lidar|desk/i;
 
 async function openCamera(deviceId, facingMode) {
     const request = (video) =>
@@ -37,7 +36,7 @@ export function preferredCamera(cameras, role) {
         );
     }
     const back = cameras.filter((camera) => /back/i.test(camera.label));
-    return back.find((camera) => !NOT_THE_PLAIN_BACK_CAMERA.test(camera.label)) ?? back[0] ?? null;
+    return back.find((camera) => /ultra/i.test(camera.label)) ?? back[0] ?? null;
 }
 
 export async function listCameras() {

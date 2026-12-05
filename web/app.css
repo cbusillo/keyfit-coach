@@ -413,3 +413,25 @@ th {
 #remote-preview[hidden] {
     display: none;
 }
+
+.big-tap {
+    display: block;
+    width: 100%;
+    font-size: 28px;
+    padding: 28px;
+    margin: 12px 0;
+    background: #3a4f6b;
+    border-color: #4f6a8f;
+}
+
+.big-tap[hidden] {
+    display: none;
+}
+
+#remote-controls[hidden] {
+    display: none;
+}
+
+#remote-controls {
+    margin-bottom: 8px;
+}

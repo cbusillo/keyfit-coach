@@ -7,7 +7,7 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-from keyfit_coach.server import LISTENER, IpadAccess, RemoteHandler, TutorHandler
+from keyfit_coach.server import LISTENER, RELAY, IpadAccess, RemoteHandler, TutorHandler, resume_remote_session
 
 
 @pytest.fixture
@@ -157,3 +157,24 @@ def free_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         return probe.getsockname()[1]
+
+
+def test_after_a_server_restart_the_same_session_code_works_again(coach_url, proxied_ipad):
+    code = post_json_reply(f"{coach_url}/api/remote/start", {})["code"]
+    LISTENER.stop()
+    RELAY.stop()
+
+    resume_remote_session()
+
+    assert post_json(local_url(proxied_ipad.listen_port, "/api/remote/frames"), {"code": code, "view": "front", "frames": []}) == 200
+    post_json(f"{coach_url}/api/remote/stop", {})
+
+
+def test_the_ipad_learns_the_macs_camera_choice_from_its_next_upload(coach_url, ipad_url):
+    code = post_json_reply(f"{coach_url}/api/remote/start", {})["code"]
+    post_json(f"{coach_url}/api/remote/control", {"camera": "ultra", "running": True})
+
+    reply = post_json_reply(f"{ipad_url}/api/remote/frames", {"code": code, "view": "front", "frames": []})
+
+    assert reply["wanted"] == {"camera": "ultra", "running": True}
+    post_json(f"{coach_url}/api/remote/stop", {})

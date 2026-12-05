@@ -92,7 +92,7 @@ def is_valid_layer(layer: object) -> bool:
 RELAY = RemoteRelay()
 LIVE = LiveState(REPO_ROOT)
 REMOTE_PAGE_FILES = ("web/remote.html", "web/app.css", "web/js/")
-REMOTE_UPLOADS = {"/api/remote/frames", "/api/remote/preview"}
+REMOTE_UPLOAD = "/api/remote/frames"
 
 
 @dataclass(frozen=True)
@@ -124,6 +124,11 @@ class RemoteListener:
             server = IpadServer(self.access)
             threading.Thread(target=server.serve_forever, daemon=True).start()
             self.server = server
+        return self.url(code)
+
+    def url(self, code: str | None) -> str | None:
+        if self.access is None or code is None:
+            return None
         return f"{self.access.public_url.rstrip('/')}/web/remote.html?code={code}"
 
     def stop(self) -> None:
@@ -167,15 +172,18 @@ class CoachHandler(SimpleHTTPRequestHandler):
 
     def accept_upload(self) -> None:
         body = self.read_json_body()
-        if not isinstance(body, dict) or not self.accepted(body):
+        wanted = RELAY.accept(body) if isinstance(body, dict) else None
+        if wanted is None:
             self.send_error(HTTPStatus.FORBIDDEN)
             return
-        self.send_json({"saved": True})
-
-    def accepted(self, body: dict) -> bool:
-        if self.path == "/api/remote/preview":
-            return RELAY.accept_preview(body.get("code"), body.get("image"))
-        return RELAY.accept(body.get("code"), body.get("view"), body.get("frames"))
+        self.send_json(
+            {
+                "saved": True,
+                "wanted": wanted,
+                "version": LIVE.page_version() if LIVE.reload_enabled else None,
+                "testing": LIVE.page_is_testing(),
+            }
+        )
 
 
 class RemoteHandler(CoachHandler):
@@ -192,7 +200,7 @@ class RemoteHandler(CoachHandler):
 
     # noinspection PyPep8Naming
     def do_POST(self) -> None:
-        if self.path not in REMOTE_UPLOADS:
+        if self.path != REMOTE_UPLOAD:
             self.send_error(HTTPStatus.NOT_FOUND)
             return
         self.accept_upload()
@@ -229,10 +237,13 @@ class TutorHandler(CoachHandler):
             )
             return
         if self.path == "/api/status":
-            self.send_json({"busy": RELAY.code is not None or LIVE.page_is_busy()})
+            self.send_json({"busy": LIVE.page_is_testing()})
             return
-        if self.path == "/api/remote/preview":
-            self.send_json({"preview": RELAY.latest_preview()})
+        if self.path == "/api/remote/device":
+            self.send_json(RELAY.snapshot())
+            return
+        if self.path == "/api/remote/session":
+            self.send_json({"active": RELAY.code is not None, "code": RELAY.code, "url": LISTENER.url(RELAY.code)})
             return
         if self.path.startswith("/api/remote/frames"):
             since = float(parse_qs(urlparse(self.path).query).get("since", ["0"])[0])
@@ -254,14 +265,22 @@ class TutorHandler(CoachHandler):
         if self.path == "/api/remote/stop":
             LISTENER.stop()
             RELAY.stop()
+            remote_session_path().unlink(missing_ok=True)
             self.send_json({"stopped": True})
             return
-        if self.path in REMOTE_UPLOADS:
+        if self.path == REMOTE_UPLOAD:
             self.accept_upload()
+            return
+        if self.path == "/api/remote/control":
+            body = self.read_json_body()
+            if isinstance(body, dict):
+                RELAY.want(camera=body.get("camera"), running=body.get("running"))
+            self.send_json({"saved": True})
             return
         if self.path == "/api/page-state":
             body = self.read_json_body()
-            LIVE.report_page_busy(isinstance(body, dict) and body.get("busy") is True)
+            state = body if isinstance(body, dict) else {}
+            LIVE.report_page_state(busy=state.get("busy") is True, testing=state.get("testing") is True)
             self.send_json({"saved": True})
             return
         if self.path == "/api/restart-pending":
@@ -283,6 +302,7 @@ class TutorHandler(CoachHandler):
 
     def start_remote_session(self) -> None:
         code = RELAY.start()
+        save_remote_session(code)
         try:
             url = LISTENER.start(code)
         except RemoteSetupError as error:
@@ -295,8 +315,28 @@ class TutorHandler(CoachHandler):
         return any(requested.is_relative_to(REPO_ROOT / directory) for directory in SERVED_DIRECTORIES)
 
 
+def remote_session_path() -> Path:
+    return data_dir() / "ipad-session.json"
+
+
+def save_remote_session(code: str) -> None:
+    path = remote_session_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"code": code}) + "\n")
+
+
+def resume_remote_session() -> None:
+    saved = read_json(remote_session_path())
+    if not saved or LISTENER.access is None:
+        return
+    RELAY.resume(saved["code"])
+    LISTENER.start(saved["code"])
+    print("Resumed the iPad session; the iPad reconnects by itself.", flush=True)
+
+
 def serve(port: int, open_browser: bool) -> None:
     server = ThreadingHTTPServer(("127.0.0.1", port), TutorHandler)
+    resume_remote_session()
     url = f"http://localhost:{port}/web/"
     print(f"KeyFit coach at {url} (data in {data_dir()}); Ctrl-C stops it.")
     if open_browser:

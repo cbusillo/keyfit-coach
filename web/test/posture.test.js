@@ -87,14 +87,14 @@ test("from above, a hand in line with the forearm has no sideways bend", () => {
     close(sidewaysWristBend(pose, POSE_RIGHT_ARM, hand, 1), 45);
 });
 
-test("the iPad uses its plain back camera, not the ultra-wide or the front", async () => {
+test("the iPad, close to the hands, uses its back ultra-wide camera", async () => {
     const { preferredCamera } = await import("../js/camera.js");
     const cameras = [
         { deviceId: "f", label: "Front Camera" },
         { deviceId: "u", label: "Back Ultra Wide Camera" },
         { deviceId: "b", label: "Back Camera" },
     ];
-    assert.equal(preferredCamera(cameras, "front").deviceId, "b");
+    assert.equal(preferredCamera(cameras, "front").deviceId, "u");
     assert.equal(
         preferredCamera(
             [

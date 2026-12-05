@@ -131,13 +131,7 @@ class App {
     }
 
     isBusy() {
-        const camera = this.cameraPanel;
-        return (
-            camera.tracker.running ||
-            camera.remote.active ||
-            this.lessons.running ||
-            this.thumbTest.running
-        );
+        return this.lessons.running || this.thumbTest.running;
     }
 
     onBoard(type, handler) {
@@ -482,7 +476,7 @@ function startLiveReload(app) {
         onWaiting: () => {
             if (!told) {
                 notice.show(
-                    "An update is ready. The page reloads by itself when you stop the camera or test.",
+                    "An update is ready. The page reloads by itself when the lesson or test ends.",
                 );
                 told = true;
             }

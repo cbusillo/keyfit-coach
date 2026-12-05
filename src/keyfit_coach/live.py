@@ -28,14 +28,21 @@ class LiveState:
         self.restart_pending = False
         self.lock = threading.Lock()
         self.page_busy_until = 0.0
+        self.page_testing_until = 0.0
 
     def page_version(self) -> str:
         return files_fingerprint(self.root, WATCHED_PAGE_DIRECTORIES, WATCHED_PAGE_SUFFIXES)
 
-    def report_page_busy(self, busy: bool) -> None:
+    def report_page_state(self, busy: bool, testing: bool = False) -> None:
+        until = time.monotonic() + BUSY_HEARTBEAT_SECONDS
         with self.lock:
-            self.page_busy_until = time.monotonic() + BUSY_HEARTBEAT_SECONDS if busy else 0.0
+            self.page_busy_until = until if busy else 0.0
+            self.page_testing_until = until if testing else 0.0
 
     def page_is_busy(self) -> bool:
         with self.lock:
             return time.monotonic() < self.page_busy_until
+
+    def page_is_testing(self) -> bool:
+        with self.lock:
+            return time.monotonic() < self.page_testing_until

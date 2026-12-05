@@ -8,6 +8,7 @@ import { fillTable } from "./tables.js";
 const STATUS_EVERY_MS = 250;
 const REMOTE_FRAME_WAIT_MS = 1500;
 const CAMERA_CHOICE_KEY = "keyfit-coach-camera";
+const CAMERA_RUNNING_KEY = "keyfit-coach-camera-running";
 const MEASUREMENT_LIMITS =
     "Each camera measures what it sees best: the iPhone's side view the thumb bends, wrist up and thumb height; the iPad's front view the thumb spread (and a rough sideways wrist bend). Without a calibration board each angle is within about 5 to 10 degrees. Heights are in hand lengths (wrist to middle knuckle).";
 
@@ -33,7 +34,7 @@ export class CameraPanel {
         this.remote = new RemoteView({
             onFrame: (pageMs, posture) => posture && this.topRecorder.addFrame(pageMs, posture),
             onStatus: (framesPerSecond) => this.showRemoteRate(framesPerSecond),
-            onPreview: (image) => this.showRemotePreview(image),
+            onDevice: (snapshot) => this.showRemoteDevice(snapshot),
         });
         this.tracker = new CameraTracker({
             video: byId("camera-video"),
@@ -48,12 +49,35 @@ export class CameraPanel {
             navigator.clipboard.writeText(this.remoteLink),
         );
         byId("camera-stop").addEventListener("click", () => this.stop());
+        byId("remote-camera-start").addEventListener("click", () =>
+            this.remote.control({ running: true }),
+        );
+        byId("remote-camera-stop").addEventListener("click", () =>
+            this.remote.control({ running: false }),
+        );
+        byId("remote-camera").addEventListener("change", (event) => {
+            if (event.target instanceof HTMLSelectElement) {
+                void this.remote.control({ camera: event.target.value, running: true });
+            }
+        });
         this.choice = new CameraChoice({
             select: cameraChoice(),
             storageKey: CAMERA_CHOICE_KEY,
             role: "side",
             onSwitch: (deviceId) => this.switchCamera(deviceId),
         });
+        void this.resumeAfterReload();
+    }
+
+    async resumeAfterReload() {
+        const session = await this.remote.resumeIfRunning();
+        if (session.active) {
+            this.topRecorder.start(this.sharedSession(), "iPad");
+            this.showSessionStarted(session);
+        }
+        if (localStorage.getItem(CAMERA_RUNNING_KEY) === "1") {
+            await this.start();
+        }
     }
 
     async fillCameraChoices() {
@@ -76,6 +100,7 @@ export class CameraPanel {
         try {
             const opened = await this.tracker.start(this.choice.firstRequest());
             this.recorder.start(this.sharedSession(), opened.label);
+            localStorage.setItem(CAMERA_RUNNING_KEY, "1");
             await this.choice.fill(opened.deviceId);
             byId("camera-start").hidden = true;
             byId("camera-stop").hidden = false;
@@ -106,6 +131,10 @@ export class CameraPanel {
     async startRemote() {
         const session = await this.remote.start();
         this.topRecorder.start(this.sharedSession(), "iPad");
+        this.showSessionStarted(session);
+    }
+
+    showSessionStarted(session) {
         this.remoteLink = session.url;
         byId("remote-start").hidden = true;
         byId("remote-stop").hidden = false;
@@ -124,20 +153,47 @@ export class CameraPanel {
         byId("remote-status").textContent = "iPad disconnected.";
     }
 
-    showRemotePreview(image) {
-        const preview = /** @type {HTMLImageElement} */ (byId("remote-preview"));
-        preview.hidden = !image;
-        this.previewArriving = Boolean(image);
-        if (image) {
-            preview.src = image;
+    showRemoteDevice({ preview, device }) {
+        const image = /** @type {HTMLImageElement} */ (byId("remote-preview"));
+        image.hidden = !preview;
+        this.previewArriving = Boolean(preview);
+        if (preview) {
+            image.src = preview.image;
         }
+        this.ipadDevice = device;
+        byId("remote-controls").hidden = !device;
+        if (!device) {
+            return;
+        }
+        const select = /** @type {HTMLSelectElement} */ (byId("remote-camera"));
+        const listed = [...select.options].map((option) => option.value).join();
+        if (listed !== device.cameras.map((camera) => camera.deviceId).join()) {
+            select.replaceChildren(
+                ...device.cameras.map((camera, index) =>
+                    Object.assign(document.createElement("option"), {
+                        value: camera.deviceId,
+                        textContent: camera.label || `iPad camera ${index + 1}`,
+                    }),
+                ),
+            );
+        }
+        if (device.current) {
+            select.value = device.current;
+        }
+        byId("remote-camera-start").hidden = device.running;
+        byId("remote-camera-stop").hidden = !device.running;
     }
 
     showRemoteRate(framesPerSecond) {
         if (!this.remoteLink) {
             return;
         }
-        if (framesPerSecond > 0) {
+        if (this.ipadDevice?.needsTap) {
+            byId("remote-status").textContent =
+                "The iPad needs one tap: press the big button on its screen.";
+        } else if (this.ipadDevice && !this.ipadDevice.running) {
+            byId("remote-status").textContent = "iPad connected, camera off. Start it here.";
+        } else if (framesPerSecond > 0) {
             byId("remote-status").textContent =
                 `iPad connected: ${Math.round(framesPerSecond)} angle readings a second.`;
         } else if (this.previewArriving) {
@@ -150,6 +206,7 @@ export class CameraPanel {
     }
 
     stop() {
+        localStorage.setItem(CAMERA_RUNNING_KEY, "0");
         this.tracker.stop();
         this.recorder.stop();
         byId("camera-start").hidden = false;
