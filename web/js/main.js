@@ -5,6 +5,7 @@ import { LABELED_CODES, labelFor, parseKeymap, parseLayerNames, resolveKey } fro
 import { KeymapSync } from "./keymap-sync.js";
 import { buildLayout } from "./layout.js";
 import { LessonRunner } from "./lesson-runner.js";
+import { LiveReload } from "./live-reload.js";
 import { LESSON_ITEMS } from "./lessons.js";
 import { KeyboardState } from "./state.js";
 import { ThumbTest } from "./thumb-test.js";
@@ -127,6 +128,16 @@ class App {
         });
         this.refreshLabels();
         this.listen();
+    }
+
+    isBusy() {
+        const camera = this.cameraPanel;
+        return (
+            camera.tracker.running ||
+            camera.remote.active ||
+            this.lessons.running ||
+            this.thumbTest.running
+        );
     }
 
     onBoard(type, handler) {
@@ -464,8 +475,24 @@ function summarize(report, layout) {
     return sentences.join(" ");
 }
 
+function startLiveReload(app) {
+    let told = false;
+    void new LiveReload({
+        isBusy: () => app.isBusy(),
+        onWaiting: () => {
+            if (!told) {
+                notice.show(
+                    "An update is ready. The page reloads by itself when you stop the camera or test.",
+                );
+                told = true;
+            }
+        },
+    }).start();
+}
+
 try {
     window.coach = new App(await loadModel());
+    startLiveReload(window.coach);
 } catch (error) {
     byId("learn-prompt").textContent = "The coach could not start.";
     byId("learn-hint").textContent = error.message;

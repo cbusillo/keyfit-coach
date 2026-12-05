@@ -8,11 +8,15 @@ Teaches the Thumb Fit split keyboard (v1) by doing, and measures where the thumb
 2. Run:
 
    ```bash
-   uv run keyfit-coach
+   uv run keyfit-coach --reload
    ```
 
    Chrome opens at <http://localhost:8765/web/>. Click **Connect keyboard** once and pick
    "Thumb Fit"; after that the page finds it by itself.
+
+With `--reload` the coach restarts itself when its Python code changes, and open pages reload
+themselves when the page, keymap or layout files change. Neither happens while a camera, a lesson
+or the thumb test is running: the page says an update is ready and reloads when you stop.
 
 The page shows both halves to scale, the active layer, and every key you press, all read from the
 keyboard's own console. Nothing types into the page.

@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import subprocess
+import sys
 import threading
 import webbrowser
 from dataclasses import dataclass
@@ -14,7 +15,10 @@ from pathlib import Path
 from typing import TypeGuard
 from urllib.parse import parse_qs, urlparse
 
+from .live import LiveState
 from .relay import RemoteRelay, server_time_ms
+from .reload import RELOAD_ENV
+from .reload import run as run_with_reload
 from .report import build_report, format_report, read_trials
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -86,6 +90,7 @@ def is_valid_layer(layer: object) -> bool:
 
 
 RELAY = RemoteRelay()
+LIVE = LiveState(REPO_ROOT)
 REMOTE_PAGE_FILES = ("web/remote.html", "web/app.css", "web/js/")
 
 
@@ -207,6 +212,19 @@ class TutorHandler(CoachHandler):
         if self.path == "/api/time":
             self.send_json({"ms": server_time_ms()})
             return
+        if self.path == "/api/version":
+            self.send_json(
+                {
+                    "reload": LIVE.reload_enabled,
+                    "boot": LIVE.boot_id,
+                    "version": LIVE.page_version() if LIVE.reload_enabled else None,
+                    "restartPending": LIVE.restart_pending,
+                }
+            )
+            return
+        if self.path == "/api/status":
+            self.send_json({"busy": RELAY.code is not None or LIVE.page_is_busy()})
+            return
         if self.path.startswith("/api/remote/frames"):
             since = float(parse_qs(urlparse(self.path).query).get("since", ["0"])[0])
             self.send_json({"frames": RELAY.frames_since(since)})
@@ -231,6 +249,15 @@ class TutorHandler(CoachHandler):
             return
         if self.path == "/api/remote/frames":
             self.accept_frames()
+            return
+        if self.path == "/api/page-state":
+            body = self.read_json_body()
+            LIVE.report_page_busy(isinstance(body, dict) and body.get("busy") is True)
+            self.send_json({"saved": True})
+            return
+        if self.path == "/api/restart-pending":
+            LIVE.restart_pending = True
+            self.send_json({"saved": True})
             return
         if self.path not in {"/api/trials", "/api/layout"}:
             self.send_error(HTTPStatus.NOT_FOUND)
@@ -291,6 +318,7 @@ def main() -> None:
     parser.add_argument("command", nargs="?", choices=["serve", "report"], default="serve")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--no-browser", action="store_true", help="do not open Chrome")
+    parser.add_argument("--reload", action="store_true", help="restart on code changes and reload open pages, never mid-session")
     parser.add_argument(
         "--ipad-url", help="address the iPad opens, e.g. https://keyfit.example.com (a proxy in front of --ipad-listen)"
     )
@@ -306,4 +334,8 @@ def main() -> None:
         LISTENER.access = ipad_access(args.ipad_url, args.ipad_listen, args.ipad_allow)
     except ValueError as error:
         parser.error(str(error))
+    if args.reload:
+        run_with_reload([argument for argument in sys.argv[1:] if argument != "--reload"], args.port, REPO_ROOT)
+        return
+    LIVE.reload_enabled = os.environ.get(RELOAD_ENV) == "1"
     serve(args.port, not args.no_browser)
