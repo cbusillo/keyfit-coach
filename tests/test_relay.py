@@ -33,7 +33,7 @@ def test_only_the_latest_small_preview_is_kept_and_it_goes_with_the_session():
 
     assert relay.accept_preview(code, jpeg + "first")
     assert relay.accept_preview(code, jpeg + "second")
-    assert relay.latest_preview()["image"] == jpeg + "second"
+    assert (relay.latest_preview() or {}).get("image") == jpeg + "second"
     assert not relay.accept_preview(code, "data:image/png;base64,AAAA")
     assert not relay.accept_preview(code, jpeg + "A" * 100_000)
 
