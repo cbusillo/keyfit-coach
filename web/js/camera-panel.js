@@ -153,6 +153,10 @@ export class CameraPanel {
         byId("remote-status").textContent = "iPad disconnected.";
     }
 
+    /**
+     * @param {{ preview: ?{ image: string }, device: ?{ running: boolean, current: ?string, needsTap: boolean,
+     *   cameras: { deviceId: string, label: string }[] } }} snapshot
+     */
     showRemoteDevice({ preview, device }) {
         const image = /** @type {HTMLImageElement} */ (byId("remote-preview"));
         image.hidden = !preview;
