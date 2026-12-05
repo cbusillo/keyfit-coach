@@ -51,7 +51,7 @@ def camera_sample(activity: str, cmc: float, angle: int = 10) -> dict:
 
 def test_the_camera_is_trusted_only_when_identical_presses_vary_less_than_keys_differ():
     steady = [camera_sample("trust", 20.0 + (i % 2)) for i in range(20)]
-    keys = [camera_sample("thumb", 20.0, 10)] * 5 + [camera_sample("thumb", 35.0, 110)] * 5
+    keys = [camera_sample("thumb", 20.0)] * 5 + [camera_sample("thumb", 35.0, 110)] * 5
     noisy = [camera_sample("trust", 10.0 + 30 * (i % 2)) for i in range(20)]
 
     def verdict(samples: list[dict]) -> str:

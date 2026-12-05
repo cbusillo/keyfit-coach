@@ -56,7 +56,7 @@ def thumb_test_trials(trials: list[dict]) -> list[dict]:
 def middle_half(values: list[float]) -> tuple[float | None, float | None]:
     if len(values) < 2:
         return None, None
-    low, _, high = statistics.quantiles(values, n=4)
+    low, _, high = statistics.quantiles(values)
     return round(low), round(high)
 
 
