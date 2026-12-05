@@ -65,7 +65,16 @@ export function imagePoints(landmarks, aspect) {
 }
 
 /**
- * @typedef {{ landmarks: any[][], worldLandmarks: any[][] }} TrackingResult
+ * @param {?TrackingResult} pose
+ * @returns {?any[]}
+ */
+function armWorld(pose) {
+    return pose && pose.worldLandmarks.length ? pose.worldLandmarks[0] : null;
+}
+
+/** @typedef {{ landmarks: any[][], worldLandmarks: any[][] }} TrackingResult */
+
+/**
  * @param {TrackingResult} result
  * @param {?TrackingResult} pose
  * @param {number} aspect
@@ -77,7 +86,7 @@ export function postureFrom(result, pose, aspect) {
     const handWorld = result.worldLandmarks[0];
     return {
         thumb: thumbFlexion(handWorld),
-        wrist: pose?.worldLandmarks.length ? wristAngles(pose.worldLandmarks[0], handWorld) : null,
+        wrist: armWorld(pose) ? wristAngles(armWorld(pose), handWorld) : null,
         ...imagePoints(result.landmarks[0], aspect),
     };
 }
