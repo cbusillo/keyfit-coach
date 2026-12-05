@@ -52,9 +52,9 @@ def base_layer() -> Grid:
         "right",
         [
             ["KC_6", "KC_7", "KC_8", "KC_9", "KC_0", "KC_MINS"],
-            ["KC_Y", "KC_U", "KC_I", "KC_O", "KC_P", "KC_LBRC"],
-            ["KC_H", "KC_J", "KC_K", "KC_L", "KC_SCLN", "KC_QUOT"],
-            ["KC_N", "KC_M", "KC_COMM", "KC_DOT", "KC_SLSH", "KC_RBRC"],
+            ["KC_Y", "KC_U", "KC_I", "KC_O", "KC_P", "KC_QUOT"],
+            ["KC_H", "KC_J", "KC_K", "KC_L", "KC_SCLN", "KC_ENT"],
+            ["KC_N", "KC_M", "KC_COMM", "KC_DOT", "KC_SLSH", "KC_RSFT"],
         ],
         ["KC_BSPC", "KC_DEL", "KC_LCTL", "MO(_SYM)", "KC_RALT", "KC_ENT"],
     )
@@ -65,7 +65,7 @@ def base_layer() -> Grid:
             ["KC_5", "KC_4", "KC_3", "KC_2", "KC_1", "KC_GRV"],
             ["KC_T", "KC_R", "KC_E", "KC_W", "KC_Q", "KC_PGDN"],
             ["KC_G", "KC_F", "KC_D", "KC_S", "KC_A", "KC_DOWN"],
-            ["KC_B", "KC_V", "KC_C", "KC_X", "KC_Z", "KC_END"],
+            ["KC_B", "KC_V", "KC_C", "KC_X", "KC_Z", "KC_LSFT"],
         ],
         ["KC_SPC", "KC_ESC", "KC_TAB", "MO(_NAV)", "KC_LGUI", "KC_LSFT"],
     )
@@ -81,7 +81,7 @@ def nav_layer() -> Grid:
             SIX_BLANKS,
             ["KC_HOME", "KC_PGDN", "KC_PGUP", "KC_END", None, None],
             ["KC_LEFT", "KC_DOWN", "KC_UP", "KC_RGHT", None, None],
-            [None, None, "SCRL_DN", "SCRL_UP", None, None],
+            SIX_BLANKS,
         ],
         SIX_BLANKS,
     )
@@ -151,11 +151,15 @@ def keymaps_block() -> str:
     return (
         "// Raw matrix [row][col], 14 x 7, measured Dec 4 2026 (firmware/tools/gen_keymap.py writes this block).\n"
         "const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {\n"
-        + layer_block("_BASE", base_layer(), "keys match the printed caps; thumbs are placeholders for the thumb test")
+        + layer_block(
+            "_BASE",
+            base_layer(),
+            "Shift on both outer bottom keys, Enter on the right outer home key; thumbs: Space and Backspace at 10 deg",
+        )
         + layer_block(
             "_NAV",
             nav_layer(),
-            "hold left thumb 210 deg: arrows on HJKL, pages on YUIO, left-ball scroll speed on , and .; B = flashing mode (left)",
+            "hold left thumb 210 deg: arrows on HJKL, page keys on YUIO; B = flashing mode (left)",
         )
         + layer_block(
             "_SYM",

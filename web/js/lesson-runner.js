@@ -46,10 +46,15 @@ export class LessonRunner {
 
     markTarget() {
         const { target } = this.challenge;
-        const targetKeys = target.code ? findKeysFor(this.layers, target.code) : [];
+        const litCode = target.code ?? target.holdKey;
+        const targetKeys = litCode ? findKeysFor(this.layers, litCode) : [];
         const stepKeys = targetKeys.flatMap((key) => this.layerKeysFor(key.layer));
         if (target.shift) {
-            stepKeys.push(...findKeysFor(this.layers, "KC_LSFT").filter((key) => key.layer === 0));
+            const shifts = [
+                ...findKeysFor(this.layers, "KC_LSFT"),
+                ...findKeysFor(this.layers, "KC_RSFT"),
+            ];
+            stepKeys.push(...shifts.filter((key) => key.layer === 0));
         }
         this.view.setMarked(
             "target",
@@ -59,7 +64,7 @@ export class LessonRunner {
             "step",
             stepKeys.map((key) => `${key.row},${key.col}`),
         );
-        this.view.setBallMarked("target", target.scroll ? ["left"] : []);
+        this.view.setBallMarked("target", []);
         this.view.setBallMarked(
             "step",
             targetKeys.some((key) => key.layer === this.mouseLayer) ? ["right"] : [],

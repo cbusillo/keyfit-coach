@@ -26,10 +26,15 @@ export const LESSON_ITEMS = [
     {
         id: "scroll-down",
         prompt: "Scroll down",
-        hint: "Roll the left ball",
-        target: { scroll: 1 },
+        hint: "Roll the right ball a little, then hold ; and roll it",
+        target: { scroll: 1, holdKey: "DRAG_SCROLL" },
     },
-    { id: "scroll-up", prompt: "Scroll up", hint: "Roll the left ball", target: { scroll: -1 } },
+    {
+        id: "scroll-up",
+        prompt: "Scroll up",
+        hint: "Roll the right ball a little, then hold ; and roll it",
+        target: { scroll: -1, holdKey: "DRAG_SCROLL" },
+    },
     { id: "tab", prompt: "Tab", target: { code: "KC_TAB" } },
     { id: "escape", prompt: "Esc", target: { code: "KC_ESC" } },
     { id: "delete", prompt: "Delete (forward)", target: { code: "KC_DEL" } },

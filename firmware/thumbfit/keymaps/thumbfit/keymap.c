@@ -6,30 +6,30 @@
 #include <stdlib.h>
 
 enum layers { _BASE, _NAV, _SYM, _MOUSE };
-enum custom_keycodes { DRAG_SCROLL = SAFE_RANGE, SNIPE, SPD_DN, SPD_UP, SCRL_DN, SCRL_UP };
+enum custom_keycodes { DRAG_SCROLL = SAFE_RANGE, SNIPE, SPD_DN, SPD_UP };
 
 #define ____ KC_TRNS
 #define XXXX KC_NO
 
 // Raw matrix [row][col], 14 x 7, measured Dec 4 2026 (firmware/tools/gen_keymap.py writes this block).
 const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
-  [_BASE] = { // keys match the printed caps; thumbs are placeholders for the thumb test
+  [_BASE] = { // Shift on both outer bottom keys, Enter on the right outer home key; thumbs: Space and Backspace at 10 deg
     {XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    },
     {XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    },
-    {KC_END  , KC_Z    , KC_X    , KC_C    , KC_V    , KC_B    , XXXX    },
+    {KC_LSFT , KC_Z    , KC_X    , KC_C    , KC_V    , KC_B    , XXXX    },
     {KC_DOWN , KC_A    , KC_S    , KC_D    , KC_F    , KC_G    , XXXX    },
     {KC_PGDN , KC_Q    , KC_W    , KC_E    , KC_R    , KC_T    , XXXX    },
     {KC_GRV  , KC_1    , KC_2    , KC_3    , KC_4    , KC_5    , KC_SPC  },
     {KC_LSFT , KC_LGUI , MO(_NAV), KC_TAB  , KC_ESC  , XXXX    , XXXX    },
     {XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    },
     {XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    },
-    {XXXX    , KC_N    , KC_M    , KC_COMM , KC_DOT  , KC_SLSH , KC_RBRC },
-    {XXXX    , KC_H    , KC_J    , KC_K    , KC_L    , KC_SCLN , KC_QUOT },
-    {XXXX    , KC_Y    , KC_U    , KC_I    , KC_O    , KC_P    , KC_LBRC },
+    {XXXX    , KC_N    , KC_M    , KC_COMM , KC_DOT  , KC_SLSH , KC_RSFT },
+    {XXXX    , KC_H    , KC_J    , KC_K    , KC_L    , KC_SCLN , KC_ENT  },
+    {XXXX    , KC_Y    , KC_U    , KC_I    , KC_O    , KC_P    , KC_QUOT },
     {XXXX    , KC_6    , KC_7    , KC_8    , KC_9    , KC_0    , KC_MINS },
     {KC_BSPC , KC_DEL  , KC_LCTL , MO(_SYM), KC_RALT , KC_ENT  , XXXX    }
   },
-  [_NAV] = { // hold left thumb 210 deg: arrows on HJKL, pages on YUIO, left-ball scroll speed on , and .; B = flashing mode (left)
+  [_NAV] = { // hold left thumb 210 deg: arrows on HJKL, page keys on YUIO; B = flashing mode (left)
     {____    , ____    , ____    , ____    , ____    , ____    , ____    },
     {____    , ____    , ____    , ____    , ____    , ____    , ____    },
     {____    , ____    , ____    , ____    , ____    , QK_BOOT , ____    },
@@ -39,7 +39,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
     {____    , ____    , ____    , ____    , ____    , ____    , ____    },
     {____    , ____    , ____    , ____    , ____    , ____    , ____    },
     {____    , ____    , ____    , ____    , ____    , ____    , ____    },
-    {____    , ____    , ____    , SCRL_DN , SCRL_UP , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
     {____    , KC_LEFT , KC_DOWN , KC_UP   , KC_RGHT , ____    , ____    },
     {____    , KC_HOME , KC_PGDN , KC_PGUP , KC_END  , ____    , ____    },
     {____    , ____    , ____    , ____    , ____    , ____    , ____    },
@@ -92,14 +92,10 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
 #define SNIPE_DIVISOR 3.0f   // precision mode slows the pointer this much
 
 static bool  drag_scroll = false, sniping = false;
-// Speeds in percent, kept in EEPROM (pointer in the low 16 bits, left-ball scroll in the high 16 bits):
-// the right ball's pointer is tuned with U/I on the mouse layer, the left ball's scroll with , and . on the nav layer.
+// Pointer speed multiplier for the right ball in percent, tuned with U/I on the mouse layer and kept in EEPROM.
 #define POINTER_SPEED_MIN 25
 #define POINTER_SPEED_MAX 800
-#define SCROLL_SPEED_DEFAULT 25
-#define SCROLL_SPEED_MIN 5
-#define SCROLL_SPEED_MAX 400
-static uint16_t speed_pct = 100, scroll_speed_pct = SCROLL_SPEED_DEFAULT;
+static uint16_t speed_pct = 100;
 static float    move_x = 0, move_y = 0;
 static float scroll_h = 0, scroll_v = 0, snipe_x = 0, snipe_y = 0;
 // Ball motion and wheel steps since the last console line, for the coach (see "console lines" below).
@@ -114,13 +110,12 @@ static void rotate(float angle_deg, int16_t x, int16_t y, float *ox, float *oy) 
 
 // Scrolling locks to one axis: a roll counts as sideways only when it is clearly sideways (twice the vertical),
 // so a slightly crooked vertical roll never scrolls sideways.
-static void to_scroll(report_mouse_t *r, float x, float y, uint16_t pct) {
-    float per_step = SCROLL_DIVISOR * 100.0f / pct;
+static void to_scroll(report_mouse_t *r, float x, float y) {
     if (fabsf(x) > 2.0f * fabsf(y)) {
-        scroll_h += x / per_step;
+        scroll_h += x / SCROLL_DIVISOR;
         scroll_v = 0;
     } else {
-        scroll_v += -y / per_step;
+        scroll_v += -y / SCROLL_DIVISOR;
         scroll_h = 0;
     }
     r->h = (int8_t)scroll_h; r->v = (int8_t)scroll_v;
@@ -136,10 +131,11 @@ report_mouse_t pointing_device_task_combined_user(report_mouse_t left, report_mo
     ry = -ry;
 #endif
     left_moved_x += lx; left_moved_y += ly; right_moved_x += rx; right_moved_y += ry;
-    // the left ball always scrolls
-    to_scroll(&left, lx, ly, scroll_speed_pct);
+    // The left ball is off until v2 moves it aside: thumbs on the left keys kept rolling it and switching tabs.
+    // Its motion still reaches the console, so the coach can see the thumb rest on it.
+    left = (report_mouse_t){0};
     if (drag_scroll) {
-        to_scroll(&right, rx, ry, 100);
+        to_scroll(&right, rx, ry);
     } else if (sniping) {
         snipe_x += rx / SNIPE_DIVISOR; snipe_y += ry / SNIPE_DIVISOR;
         right.x = (int8_t)snipe_x; right.y = (int8_t)snipe_y;
@@ -162,9 +158,8 @@ report_mouse_t pointing_device_task_combined_user(report_mouse_t left, report_mo
 //   KEY <row> <col> <pressed> <ms>      every key press and release, whatever the key does
 //   LAYER <highest> <mask> <ms>         every layer change, including the mouse layer turning itself on and off
 //   MOVE <L|R> <x> <y> <ms>             ball motion (after rotation) summed over the last 50 ms
-//   SCROLL <v> <h> <ms>                 wheel steps sent to the computer over the last 50 ms
+//   SCROLL <v> <h> <ms>                 wheel steps sent to the computer over the last 50 ms (right-ball drag scroll)
 //   SPEED <n>%                          pointer speed after U/I on the mouse layer
-//   SCROLL_SPEED <n>%                   left-ball scroll speed after , and . on the nav layer
 //   TICK <ms>                           once a second, so the coach knows the board is there and can sync clocks
 #define MOTION_LINE_MS 50
 #define TICK_LINE_MS 1000
@@ -199,7 +194,7 @@ layer_state_t layer_state_set_user(layer_state_t state) {
 }
 
 // Only the right ball's pointer motion and clicks turn on the mouse layer. QMK's default also counts scrolling,
-// so rolling the left ball would turn J/K/L and the keys around them into mouse keys.
+// so scrolling would turn J/K/L and the keys around them into mouse keys.
 bool auto_mouse_activation(report_mouse_t report) {
     static int16_t travel_x = 0, travel_y = 0;
     travel_x += report.x; travel_y += report.y;
@@ -208,22 +203,10 @@ bool auto_mouse_activation(report_mouse_t report) {
     return active;
 }
 
-static void save_speeds(void) {
-    eeconfig_update_user((uint32_t)scroll_speed_pct << 16 | speed_pct);
-}
-
-static uint16_t stepped(uint16_t pct, bool faster, uint16_t min, uint16_t max) {
-    uint16_t next = faster ? pct * 5 / 4 : pct * 4 / 5;
-    if (faster && next == pct) next = pct + 1;
-    return next < min ? min : next > max ? max : next;
-}
-
 void keyboard_post_init_user(void) {
     set_auto_mouse_enable(true);
     uint32_t saved = eeconfig_read_user();
-    uint16_t pointer = saved & 0xFFFF, scroll = saved >> 16;
-    if (pointer >= POINTER_SPEED_MIN && pointer <= POINTER_SPEED_MAX) speed_pct = pointer;
-    if (scroll >= SCROLL_SPEED_MIN && scroll <= SCROLL_SPEED_MAX) scroll_speed_pct = scroll;
+    if (saved >= POINTER_SPEED_MIN && saved <= POINTER_SPEED_MAX) speed_pct = saved;
 }
 
 bool is_mouse_record_user(uint16_t keycode, keyrecord_t *record) {
@@ -238,17 +221,11 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
         case SPD_DN:
         case SPD_UP:
             if (record->event.pressed) {
-                speed_pct = stepped(speed_pct, keycode == SPD_UP, POINTER_SPEED_MIN, POINTER_SPEED_MAX);
-                save_speeds();
+                speed_pct = keycode == SPD_UP ? speed_pct * 5 / 4 : speed_pct * 4 / 5;
+                if (speed_pct < POINTER_SPEED_MIN) speed_pct = POINTER_SPEED_MIN;
+                if (speed_pct > POINTER_SPEED_MAX) speed_pct = POINTER_SPEED_MAX;
+                eeconfig_update_user(speed_pct);
                 uprintf("SPEED %u%%\n", speed_pct);
-            }
-            return false;
-        case SCRL_DN:
-        case SCRL_UP:
-            if (record->event.pressed) {
-                scroll_speed_pct = stepped(scroll_speed_pct, keycode == SCRL_UP, SCROLL_SPEED_MIN, SCROLL_SPEED_MAX);
-                save_speeds();
-                uprintf("SCROLL_SPEED %u%%\n", scroll_speed_pct);
             }
             return false;
     }

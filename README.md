@@ -23,6 +23,8 @@ keyboard's own console. Nothing types into the page.
   quick and accurate.
 - **Thumb test**: rest the thumb on the lit ball, roll it a little, wait for a thumb key to light up,
   press it. Each of the 12 thumb keys comes up four times. Timing uses the keyboard's clock.
+  On v1 only the 10° keys (Space, Backspace) are within comfortable reach, so the other ten are
+  measured for the v2 placement rather than used for typing.
 - **Results**: thumb keys ranked per half (colored on the drawing, green best) and lessons slowest
   first. `uv run keyfit-coach report` prints the same in a terminal.
 
@@ -30,6 +32,10 @@ Every result is appended to `~/Library/Application Support/keyfit-coach/trials.j
 (`KEYFIT_COACH_DATA` changes the folder).
 
 ## Firmware
+
+On v1, Shift is the bottom key of each outer column and Enter is the right outer home key; `'`
+moved up beside it, and `[` `]` are on the Sym layer. The left ball is off (its motion still
+reaches the console for the coach), and the right ball scrolls while `;` is held on the mouse layer.
 
 `firmware/thumbfit` is the QMK keyboard folder (`cosmos/thumbfit`); the keymap is
 `keymaps/thumbfit/keymap.c`, shared by both halves. The coach reads that file directly, so the page
