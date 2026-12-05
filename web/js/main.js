@@ -141,7 +141,7 @@ class App {
         this.onBoard("via", (detail) => detail.available && this.keymapSync.connect());
         this.onBoard("KEY", (detail) => {
             this.onKey(detail);
-            this.cameraPanel.recorder.onKey(detail);
+            this.cameraPanel.onKey(detail);
         });
         this.onBoard("LAYER", (detail) => {
             this.state.setFirmwareLayers(detail.mask);
@@ -150,7 +150,7 @@ class App {
         this.onBoard("MOVE", (detail) => {
             this.view.flashBall(detail.side);
             this.thumbTest.onMove(detail);
-            this.cameraPanel.recorder.onMove(detail);
+            this.cameraPanel.onMove(detail);
         });
         this.onBoard("SCROLL", (detail) =>
             this.lessons.onScroll(detail, this.recentWheelDirection()),

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>KeyFit coach: iPad camera</title>
+        <link rel="stylesheet" href="app.css" />
+        <script type="module" src="js/remote.js"></script>
+    </head>
+    <body>
+        <header>
+            <h1>KeyFit coach: iPad camera</h1>
+            <div class="status"><span id="remote-link">Not connected</span></div>
+        </header>
+        <main>
+            <section id="panel">
+                <div class="camera">
+                    <div class="camera-view">
+                        <video id="camera-video" playsinline muted></video>
+                        <canvas id="camera-overlay"></canvas>
+                    </div>
+                    <div class="camera-side">
+                        <p class="hint">
+                            This iPad tracks the hand itself and sends only the angles to the Mac.
+                            No video leaves the iPad. The camera turns on only when you press Start.
+                        </p>
+                        <div class="controls">
+                            <select id="camera-choice"></select>
+                            <button id="camera-start">Start camera</button>
+                            <button id="camera-stop" class="secondary" hidden>Stop camera</button>
+                        </div>
+                        <p id="camera-status" class="hint"></p>
+                        <p id="camera-readout" class="readout"></p>
+                        <details open>
+                            <summary>Placing the iPad</summary>
+                            <ol class="guide">
+                                <li>
+                                    Stand the iPad upright (portrait) on the desk behind the right
+                                    half, screen facing you. The front camera is the dot at the top.
+                                </li>
+                                <li>
+                                    Put it about 35 to 50 cm from the trackball, raised so the
+                                    camera is 25 to 35 cm above the desk, and tilt it down toward
+                                    the hand. The more it looks down, the better it sees sideways
+                                    wrist bend.
+                                </li>
+                                <li>
+                                    In the picture you should see the whole right hand and the
+                                    forearm back to the elbow.
+                                </li>
+                                <li>Use the front camera and keep the iPad plugged in.</li>
+                            </ol>
+                        </details>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </body>
+</html>

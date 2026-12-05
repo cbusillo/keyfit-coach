@@ -48,7 +48,7 @@ def test_a_thumb_key_reached_by_dropping_the_thumb_shows_below_the_ball():
 
     assert groups["Right thumb key 110°"].tip_height_vs_ball == -0.5
     assert groups["Right thumb key 110°"].thumb_cmc == 30.0
-    assert groups["Ball (right)"].samples == 2
+    assert groups["Ball (right)"].side_samples == 2
 
 
 def test_wrist_angles_ignore_frames_where_the_elbow_was_out_of_view():
@@ -58,3 +58,22 @@ def test_wrist_angles_ignore_frames_where_the_elbow_was_out_of_view():
 
     assert group.wrist_extension == 20.0
     assert group.tip_height_vs_ball is None
+
+
+def test_sideways_wrist_bend_comes_from_the_ipad_when_it_saw_the_key_press():
+    side = posture("key", 0.5, 10.0, keyKind="finger")
+    side["wrist"]["deviation"] = -30.0
+    top = {
+        "kind": "posture",
+        "view": "top",
+        "session": "s1",
+        "source": "key",
+        "keyKind": "finger",
+        "thumbSpread": 40.0,
+        "wristSideways": 12.0,
+    }
+
+    group = build_report([side, top]).posture[0]
+
+    assert (group.wrist_sideways, group.wrist_sideways_from, group.thumb_spread) == (12.0, "iPad", 40.0)
+    assert group.thumb_cmc == 10.0

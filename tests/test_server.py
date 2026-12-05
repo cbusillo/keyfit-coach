@@ -6,7 +6,7 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-from keyfit_coach.server import TutorHandler
+from keyfit_coach.server import RemoteHandler, TutorHandler
 
 
 @pytest.fixture
@@ -79,3 +79,44 @@ def test_an_applied_proposal_is_no_longer_offered(coach_url, tmp_path):
     assert post_json(f"{coach_url}/api/proposal/applied", {}) == 200
 
     assert get_json(f"{coach_url}/api/proposal")["proposal"] is None
+
+
+@pytest.fixture
+def ipad_url(tmp_path, monkeypatch):
+    monkeypatch.setenv("KEYFIT_COACH_DATA", str(tmp_path))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), RemoteHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+
+
+def test_the_ipad_side_serves_only_its_own_page_and_never_results(ipad_url):
+    assert get_status(f"{ipad_url}/web/remote.html") == 200
+    assert get_status(f"{ipad_url}/api/report") == 404
+    assert get_status(f"{ipad_url}/web/index.html") == 404
+    assert get_status(f"{ipad_url}/firmware/thumbfit/keymaps/thumbfit/keymap.c") == 404
+
+
+def test_ipad_frames_reach_the_mac_page_only_with_the_session_code(coach_url, ipad_url):
+    session = post_json_reply(f"{coach_url}/api/remote/start", {})
+    frame = {"t": 100.0, "posture": {"thumbSpread": 30.0}}
+
+    assert post_json(f"{ipad_url}/api/remote/frames", {"code": "nope", "view": "top", "frames": [frame]}) == 403
+    assert post_json(f"{ipad_url}/api/remote/frames", {"code": session["code"], "view": "top", "frames": [frame]}) == 200
+
+    assert get_json(f"{coach_url}/api/remote/frames?since=0")["frames"][0]["posture"] == {"thumbSpread": 30.0}
+    post_json(f"{coach_url}/api/remote/stop", {})
+
+
+def test_without_the_ipad_option_a_session_explains_how_to_turn_it_on(coach_url):
+    session = post_json_reply(f"{coach_url}/api/remote/start", {})
+
+    assert session["url"] is None
+    assert "--ipad" in session["problem"]
+    post_json(f"{coach_url}/api/remote/stop", {})
+
+
+def post_json_reply(url: str, payload: object) -> dict:
+    request = urllib.request.Request(url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request) as response:
+        return json.load(response)

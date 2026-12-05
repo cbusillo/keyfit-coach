@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { HAND, POSE_RIGHT_ARM, flexionAt, thumbFlexion, wristAngles } from "../js/posture.js";
+import {
+    HAND,
+    POSE_RIGHT_ARM,
+    flexionAt,
+    sidewaysWristBend,
+    thumbFlexion,
+    thumbSpread,
+    wristAngles,
+} from "../js/posture.js";
 
 const point = (x, y, z = 0) => ({ x, y, z });
 const close = (actual, expected) =>
@@ -51,4 +59,25 @@ test("wrist angles are not guessed when the elbow is out of view", () => {
     const [pose, hand] = arm(point(0, -1, -1));
     pose[POSE_RIGHT_ARM.elbow].visibility = 0.1;
     assert.equal(wristAngles(pose, hand), null);
+});
+
+test("from above, the thumb's spread is the angle between its base bone and the index bone", () => {
+    const hand = [];
+    hand[HAND.wrist] = point(0, 0);
+    hand[HAND.thumbCmc] = point(0, 0);
+    hand[HAND.thumbMcp] = point(1, -1);
+    hand[HAND.indexMcp] = point(0, -1);
+    close(thumbSpread(hand, 1), 45);
+});
+
+test("from above, a hand in line with the forearm has no sideways bend", () => {
+    const pose = [];
+    pose[POSE_RIGHT_ARM.elbow] = { ...point(0, 1), visibility: 1 };
+    pose[POSE_RIGHT_ARM.wrist] = { ...point(0, 0.5), visibility: 1 };
+    const hand = [];
+    hand[HAND.wrist] = point(0, 0.5);
+    hand[HAND.middleMcp] = point(0, 0);
+    close(sidewaysWristBend(pose, hand, 1), 0);
+    hand[HAND.middleMcp] = point(0.5, 0);
+    close(sidewaysWristBend(pose, hand, 1), 45);
 });

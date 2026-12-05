@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import ssl
 import subprocess
 import threading
 import webbrowser
@@ -11,7 +12,9 @@ from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TypeGuard
+from urllib.parse import parse_qs, urlparse
 
+from .relay import RemoteRelay, server_time_ms
 from .report import build_report, format_report, read_trials
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -82,10 +85,106 @@ def is_valid_layer(layer: object) -> bool:
     return all(isinstance(row, list) and all(isinstance(code, str) for code in row) for row in layer["grid"])
 
 
-class TutorHandler(SimpleHTTPRequestHandler):
+RELAY = RemoteRelay()
+REMOTE_PAGE_FILES = ("web/remote.html", "web/app.css", "web/js/")
+
+
+def remote_settings_path() -> Path:
+    return data_dir() / "remote.json"
+
+
+class RemoteListener:
+    def __init__(self) -> None:
+        self.server: ThreadingHTTPServer | None = None
+        self.enabled = False
+
+    def start(self, code: str) -> str:
+        settings = read_json(remote_settings_path())
+        if not self.enabled:
+            raise RemoteSetupError("Start the coach with --ipad to let the iPad connect.")
+        if settings is None:
+            raise RemoteSetupError(f"iPad access is not set up yet ({remote_settings_path()} is missing).")
+        if self.server is None:
+            self.server = self.secure_server(settings)
+            threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        return f"https://{settings['name']}:{settings['port']}/web/remote.html?code={code}"
+
+    @staticmethod
+    def secure_server(settings: dict) -> ThreadingHTTPServer:
+        context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+        context.load_cert_chain(data_dir() / settings["certFile"], data_dir() / settings["keyFile"])
+        server = ThreadingHTTPServer((settings["host"], settings["port"]), RemoteHandler)
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        return server
+
+    def stop(self) -> None:
+        if self.server is not None:
+            self.server.shutdown()
+            self.server.server_close()
+            self.server = None
+
+
+class RemoteSetupError(Exception):
+    pass
+
+
+LISTENER = RemoteListener()
+
+
+class CoachHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args: object, **kwargs: object) -> None:
         super().__init__(*args, directory=str(REPO_ROOT), **kwargs)
 
+    def read_json_body(self) -> object:
+        length = int(self.headers.get("Content-Length", 0))
+        if length > MAX_BODY_BYTES:
+            return None
+        try:
+            return json.loads(self.rfile.read(length))
+        except json.JSONDecodeError:
+            return None
+
+    def end_headers(self) -> None:
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
+    def send_json(self, payload: dict) -> None:
+        body = json.dumps(payload).encode()
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def accept_frames(self) -> None:
+        body = self.read_json_body()
+        if not isinstance(body, dict) or not RELAY.accept(body.get("code"), body.get("view"), body.get("frames")):
+            self.send_error(HTTPStatus.FORBIDDEN)
+            return
+        self.send_json({"saved": True})
+
+
+class RemoteHandler(CoachHandler):
+    # noinspection PyPep8Naming
+    def do_GET(self) -> None:
+        if self.path == "/api/time":
+            self.send_json({"ms": server_time_ms()})
+            return
+        requested = urlparse(self.path).path.lstrip("/")
+        if not any(requested == allowed or requested.startswith(allowed) for allowed in REMOTE_PAGE_FILES):
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+        super().do_GET()
+
+    # noinspection PyPep8Naming
+    def do_POST(self) -> None:
+        if self.path != "/api/remote/frames":
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+        self.accept_frames()
+
+
+class TutorHandler(CoachHandler):
     # noinspection PyPep8Naming
     def do_GET(self) -> None:
         if self.path == "/":
@@ -102,6 +201,13 @@ class TutorHandler(SimpleHTTPRequestHandler):
         if self.path == "/api/proposal":
             self.send_json({"proposal": read_json(proposal_path())})
             return
+        if self.path == "/api/time":
+            self.send_json({"ms": server_time_ms()})
+            return
+        if self.path.startswith("/api/remote/frames"):
+            since = float(parse_qs(urlparse(self.path).query).get("since", ["0"])[0])
+            self.send_json({"frames": RELAY.frames_since(since)})
+            return
         if not self.is_served_path():
             self.send_error(HTTPStatus.NOT_FOUND)
             return
@@ -112,17 +218,21 @@ class TutorHandler(SimpleHTTPRequestHandler):
         if self.path == "/api/proposal/applied":
             self.send_json({"applied": mark_proposal_applied()})
             return
+        if self.path == "/api/remote/start":
+            self.start_remote_session()
+            return
+        if self.path == "/api/remote/stop":
+            LISTENER.stop()
+            RELAY.stop()
+            self.send_json({"stopped": True})
+            return
+        if self.path == "/api/remote/frames":
+            self.accept_frames()
+            return
         if self.path not in {"/api/trials", "/api/layout"}:
             self.send_error(HTTPStatus.NOT_FOUND)
             return
-        length = int(self.headers.get("Content-Length", 0))
-        if length > MAX_BODY_BYTES:
-            self.send_error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
-            return
-        try:
-            body = json.loads(self.rfile.read(length))
-        except json.JSONDecodeError:
-            body = None
+        body = self.read_json_body()
         if self.path == "/api/trials" and is_valid_trial(body):
             append_trial(body)
         elif self.path == "/api/layout" and is_valid_layout(body):
@@ -132,21 +242,18 @@ class TutorHandler(SimpleHTTPRequestHandler):
             return
         self.send_json({"saved": True})
 
-    def end_headers(self) -> None:
-        self.send_header("Cache-Control", "no-store")
-        super().end_headers()
+    def start_remote_session(self) -> None:
+        code = RELAY.start()
+        try:
+            url = LISTENER.start(code)
+        except RemoteSetupError as error:
+            self.send_json({"code": code, "url": None, "problem": str(error)})
+            return
+        self.send_json({"code": code, "url": url, "problem": None})
 
     def is_served_path(self) -> bool:
         requested = Path(self.translate_path(self.path)).resolve()
         return any(requested.is_relative_to(REPO_ROOT / directory) for directory in SERVED_DIRECTORIES)
-
-    def send_json(self, payload: dict) -> None:
-        body = json.dumps(payload).encode()
-        self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
 
 
 def serve(port: int, open_browser: bool) -> None:
@@ -172,8 +279,10 @@ def main() -> None:
     parser.add_argument("command", nargs="?", choices=["serve", "report"], default="serve")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--no-browser", action="store_true", help="do not open Chrome")
+    parser.add_argument("--ipad", action="store_true", help="let the iPad camera connect while a two-camera session runs")
     args = parser.parse_args()
     if args.command == "report":
         print(format_report(build_report(read_trials(trials_path()))))
         return
+    LISTENER.enabled = args.ipad
     serve(args.port, not args.no_browser)

@@ -33,6 +33,13 @@ keyboard's own console. Nothing types into the page.
   where the thumb tip sits compared with resting on the ball. Results shows the medians per thumb
   key and for the ball. One side camera reads joint angles to within about 5 to 10 degrees;
   sideways wrist bend is rough from the side.
+- **Second camera (iPad)**: start the coach with `uv run keyfit-coach --ipad`, press **Connect the
+  iPad** on the Camera tab, and open the link it shows in Safari on the iPad. The iPad runs the
+  hand tracking itself and sends only timestamped angles (thumb spread, sideways wrist bend) to the
+  Mac; no video leaves it. Clocks are matched by quick round trips, so its angles line up with key
+  presses. Without `--ipad` nothing listens beyond this Mac. With it, the coach listens for the
+  iPad only while a two-camera session runs, accepts only that session's six-digit code, and
+  serves the iPad nothing but its own page.
 - **Results**: thumb keys ranked per half (colored on the drawing, green best) and lessons slowest
   first. `uv run keyfit-coach report` prints the same in a terminal.
 

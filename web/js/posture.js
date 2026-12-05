@@ -1,5 +1,13 @@
 const DEGREES_PER_RADIAN = 180 / Math.PI;
-export const HAND = { wrist: 0, thumbCmc: 1, thumbMcp: 2, thumbIp: 3, thumbTip: 4, middleMcp: 9 };
+export const HAND = {
+    wrist: 0,
+    thumbCmc: 1,
+    thumbMcp: 2,
+    thumbIp: 3,
+    thumbTip: 4,
+    indexMcp: 5,
+    middleMcp: 9,
+};
 export const POSE_RIGHT_ARM = { shoulder: 12, elbow: 14, wrist: 16 };
 const MIN_VISIBILITY = 0.5;
 
@@ -88,5 +96,48 @@ export function postureFrom(result, pose, aspect) {
         thumb: thumbFlexion(handWorld),
         wrist: armWorld(pose) ? wristAngles(armWorld(pose), handWorld) : null,
         ...imagePoints(result.landmarks[0], aspect),
+    };
+}
+
+function flatVector(from, to, aspect) {
+    return { x: (to.x - from.x) * aspect, y: to.y - from.y, z: 0 };
+}
+
+export function thumbSpread(landmarks, aspect) {
+    return angleBetween(
+        flatVector(landmarks[HAND.thumbCmc], landmarks[HAND.thumbMcp], aspect),
+        flatVector(landmarks[HAND.wrist], landmarks[HAND.indexMcp], aspect),
+    );
+}
+
+export function sidewaysWristBend(poseLandmarks, handLandmarks, aspect) {
+    const elbow = poseLandmarks?.[POSE_RIGHT_ARM.elbow];
+    const wrist = poseLandmarks?.[POSE_RIGHT_ARM.wrist];
+    if (
+        !elbow ||
+        !wrist ||
+        Math.min(elbow.visibility ?? 1, wrist.visibility ?? 1) < MIN_VISIBILITY
+    ) {
+        return null;
+    }
+    return angleBetween(
+        flatVector(elbow, wrist, aspect),
+        flatVector(handLandmarks[HAND.wrist], handLandmarks[HAND.middleMcp], aspect),
+    );
+}
+
+/**
+ * @param {TrackingResult} result
+ * @param {?TrackingResult} pose
+ * @param {number} aspect
+ */
+export function topViewFrom(result, pose, aspect) {
+    if (!result.landmarks.length) {
+        return null;
+    }
+    const hand = result.landmarks[0];
+    return {
+        thumbSpread: thumbSpread(hand, aspect),
+        wristSideways: sidewaysWristBend(pose?.landmarks[0] ?? null, hand, aspect),
     };
 }

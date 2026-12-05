@@ -7,6 +7,7 @@ const HAND_MODEL =
 const POSE_MODEL =
     "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
 const POSE_EVERY_N_FRAMES = 2;
+const ELBOW_VISIBLE = 0.5;
 const ARM_SEGMENTS = [
     [POSE_RIGHT_ARM.shoulder, POSE_RIGHT_ARM.elbow],
     [POSE_RIGHT_ARM.elbow, POSE_RIGHT_ARM.wrist],
@@ -38,8 +39,8 @@ async function loadTrackers() {
  */
 
 export class CameraTracker {
-    constructor({ video, canvas, onPosture }) {
-        Object.assign(this, { video, canvas, onPosture });
+    constructor({ video, canvas, onPosture, measure = postureFrom }) {
+        Object.assign(this, { video, canvas, onPosture, measure });
         /** @type {?Trackers} */
         this.trackers = null;
         this.stream = null;
@@ -89,11 +90,12 @@ export class CameraTracker {
         }
         this.frameCount += 1;
         const aspect = this.video.videoWidth / this.video.videoHeight;
-        const posture = postureFrom(hand, this.pose, aspect);
+        const posture = this.measure(hand, this.pose, aspect);
         this.draw(hand, this.pose);
         this.onPosture(metadata.captureTime ?? now, posture, {
             handFound: hand.landmarks.length > 0,
-            elbowFound: posture?.wrist !== null && posture?.wrist !== undefined,
+            elbowFound:
+                (this.pose?.landmarks[0]?.[POSE_RIGHT_ARM.elbow]?.visibility ?? 0) > ELBOW_VISIBLE,
         });
         this.video.requestVideoFrameCallback((next, nextMetadata) =>
             this.track(next, nextMetadata),

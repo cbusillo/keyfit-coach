@@ -1,19 +1,28 @@
 const FRAME_HISTORY_MS = 2000;
 const MAX_FRAME_GAP_MS = 80;
-const GIVE_UP_AFTER_MS = 500;
+const LOCAL_FRAME_WAIT_MS = 500;
 const BALL_SAMPLE_EVERY_MS = 500;
 const FIRST_RIGHT_HALF_ROW = 7;
-const DECIMALS = 10;
+const DECIMALS = 10000;
 
-const rounded = (value) => (value === null ? null : Math.round(value * DECIMALS) / DECIMALS);
-const roundedAll = (values) =>
-    values
-        ? Object.fromEntries(Object.entries(values).map(([name, value]) => [name, rounded(value)]))
-        : null;
+function rounded(value) {
+    if (typeof value === "number") {
+        return Math.round(value * DECIMALS) / DECIMALS;
+    }
+    if (Array.isArray(value)) {
+        return value.map(rounded);
+    }
+    if (value && typeof value === "object") {
+        return Object.fromEntries(
+            Object.entries(value).map(([name, inner]) => [name, rounded(inner)]),
+        );
+    }
+    return value;
+}
 
 export class PostureRecorder {
-    constructor({ clock, layout, save }) {
-        Object.assign(this, { clock, layout, save });
+    constructor({ clock, layout, save, view = "side", frameWaitMs = LOCAL_FRAME_WAIT_MS }) {
+        Object.assign(this, { clock, layout, save, view, frameWaitMs });
         this.frames = [];
         this.waiting = [];
         this.session = null;
@@ -81,7 +90,7 @@ export class PostureRecorder {
         this.waiting = this.waiting.filter((pending) => {
             if (
                 latestCaptureMs < pending.pageMs &&
-                performance.now() - pending.pageMs < GIVE_UP_AFTER_MS
+                performance.now() - pending.pageMs < this.frameWaitMs
             ) {
                 return true;
             }
@@ -102,17 +111,15 @@ export class PostureRecorder {
         if (!nearest?.posture || gapMs > MAX_FRAME_GAP_MS) {
             return;
         }
-        const { thumb, wrist, tip, handLength } = nearest.posture;
         this.save({
             kind: "posture",
+            view: this.view,
             session: this.session,
             at: new Date().toISOString(),
             camera: this.camera,
             frameGapMs: Math.round(gapMs),
-            thumb: roundedAll(thumb),
-            wrist: roundedAll(wrist),
-            tip: tip.map((value) => Math.round(value * 10000) / 10000),
-            handLength: Math.round(handLength * 10000) / 10000,
+            eventPageMs: Math.round(pageMs),
+            ...rounded(nearest.posture),
             ...details,
         });
     }

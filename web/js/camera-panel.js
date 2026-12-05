@@ -1,11 +1,13 @@
 import { CameraTracker, listCameras } from "./camera.js";
 import { PostureRecorder } from "./posture-recorder.js";
+import { RemoteView } from "./remote-view.js";
 import { fillTable } from "./tables.js";
 
 const STATUS_EVERY_MS = 250;
+const REMOTE_FRAME_WAIT_MS = 1500;
 const CAMERA_CHOICE_KEY = "keyfit-coach-camera";
 const MEASUREMENT_LIMITS =
-    "One side camera: joint angles are within about 5 to 10 degrees; sideways wrist bend is rough from the side. Heights are in hand lengths (wrist to middle knuckle).";
+    "Each camera measures what it sees best: the iPhone's side view the thumb bends, wrist up and thumb height; the iPad's view the thumb spread and wrist sideways. Without a calibration board each angle is within about 5 to 10 degrees. Heights are in hand lengths (wrist to middle knuckle).";
 
 const byId = (id) => document.getElementById(id);
 const cameraChoice = () => /** @type {HTMLSelectElement} */ (byId("camera-choice"));
@@ -14,7 +16,19 @@ const degrees = (value) => (value === null || value === undefined ? "–" : `${M
 export class CameraPanel {
     constructor({ clock, layout, save, newSessionId }) {
         this.newSessionId = newSessionId;
+        this.session = null;
         this.recorder = new PostureRecorder({ clock, layout, save });
+        this.topRecorder = new PostureRecorder({
+            clock,
+            layout,
+            save,
+            view: "top",
+            frameWaitMs: REMOTE_FRAME_WAIT_MS,
+        });
+        this.remote = new RemoteView({
+            onFrame: (pageMs, posture) => posture && this.topRecorder.addFrame(pageMs, posture),
+            onStatus: (framesPerSecond) => this.showRemoteRate(framesPerSecond),
+        });
         this.tracker = new CameraTracker({
             video: byId("camera-video"),
             canvas: byId("camera-overlay"),
@@ -22,6 +36,11 @@ export class CameraPanel {
         });
         this.lastStatusMs = 0;
         byId("camera-start").addEventListener("click", () => this.start());
+        byId("remote-start").addEventListener("click", () => this.startRemote());
+        byId("remote-stop").addEventListener("click", () => this.stopRemote());
+        byId("remote-copy").addEventListener("click", () =>
+            navigator.clipboard.writeText(this.remoteLink),
+        );
         byId("camera-stop").addEventListener("click", () => this.stop());
         byId("camera-choice").addEventListener("change", (event) => {
             if (event.target instanceof HTMLSelectElement) {
@@ -50,7 +69,7 @@ export class CameraPanel {
         this.showStatus("Starting the camera and loading the hand tracker…", "");
         try {
             const label = await this.tracker.start(cameraChoice().value);
-            this.recorder.start(this.newSessionId(), label);
+            this.recorder.start(this.sharedSession(), label);
             await this.fillCameraChoices();
             byId("camera-start").hidden = true;
             byId("camera-stop").hidden = false;
@@ -58,6 +77,55 @@ export class CameraPanel {
             this.tracker.stop();
             this.showStatus(`The camera did not start: ${error.message}`, "warn");
         }
+    }
+
+    sharedSession() {
+        if (!this.tracker.running && !this.remote.active) {
+            this.session = null;
+        }
+        this.session ??= this.newSessionId();
+        return this.session;
+    }
+
+    onKey(event) {
+        this.recorder.onKey(event);
+        this.topRecorder.onKey(event);
+    }
+
+    onMove(event) {
+        this.recorder.onMove(event);
+        this.topRecorder.onMove(event);
+    }
+
+    async startRemote() {
+        const session = await this.remote.start();
+        this.topRecorder.start(this.sharedSession(), "iPad");
+        this.remoteLink = session.url;
+        byId("remote-start").hidden = true;
+        byId("remote-stop").hidden = false;
+        byId("remote-copy").hidden = !session.url;
+        byId("remote-status").textContent = session.url
+            ? `Open ${session.url} on the iPad (code ${session.code}).`
+            : `The iPad can't connect yet: ${session.problem}`;
+    }
+
+    async stopRemote() {
+        await this.remote.stop();
+        this.topRecorder.stop();
+        byId("remote-start").hidden = false;
+        byId("remote-stop").hidden = true;
+        byId("remote-copy").hidden = true;
+        byId("remote-status").textContent = "iPad disconnected.";
+    }
+
+    showRemoteRate(framesPerSecond) {
+        if (!this.remoteLink) {
+            return;
+        }
+        byId("remote-status").textContent =
+            framesPerSecond > 0
+                ? `iPad connected: ${Math.round(framesPerSecond)} angle readings a second.`
+                : `Waiting for the iPad. Open ${this.remoteLink} there and press Start camera.`;
     }
 
     stop() {
@@ -109,23 +177,27 @@ export class CameraPanel {
     renderResults(groups) {
         const rows = groups.map((group) => [
             group.label,
-            group.samples,
+            `${group.side_samples} / ${group.top_samples}`,
             degrees(group.thumb_cmc),
             degrees(group.thumb_mcp),
             degrees(group.thumb_ip),
+            degrees(group.thumb_spread),
             degrees(group.wrist_extension),
-            degrees(group.wrist_deviation),
+            group.wrist_sideways_from
+                ? `${degrees(group.wrist_sideways)} (${group.wrist_sideways_from})`
+                : "–",
             group.tip_height_vs_ball === null ? "–" : group.tip_height_vs_ball.toFixed(2),
         ]);
         fillTable(
             byId("posture-results"),
-            `Right hand from the camera (medians). ${MEASUREMENT_LIMITS}`,
+            `Right hand from the cameras (medians). ${MEASUREMENT_LIMITS}`,
             [
                 "Where",
-                "Samples",
+                "Samples (iPhone / iPad)",
                 "Thumb base",
                 "Thumb middle",
                 "Thumb tip",
+                "Thumb spread",
                 "Wrist up",
                 "Wrist sideways",
                 "Thumb tip vs ball",
