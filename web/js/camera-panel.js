@@ -176,7 +176,7 @@ export class CameraPanel {
     }
 
     /**
-     * @param {{ preview: ?{ image: string }, device: ?{ running: boolean, current: ?string, needsTap: boolean,
+     * @param {{ preview: ?{ image: string }, device: ?{ running: boolean, current: ?string, needsTap: boolean, watching: ?string,
      *   cameras: { deviceId: string, label: string }[] } }} snapshot
      */
     showRemoteDevice({ preview, device }) {
