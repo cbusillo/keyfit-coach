@@ -1,0 +1,1 @@
+#include "../thumbfit/keymap.c"

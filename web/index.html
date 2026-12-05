@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <title>KeyFit coach</title>
+        <link rel="stylesheet" href="app.css" />
+        <script type="module" src="js/main.js"></script>
+    </head>
+    <body>
+        <header>
+            <h1>KeyFit coach</h1>
+            <nav>
+                <button data-tab="learn" class="active">Learn</button>
+                <button data-tab="thumb">Thumb test</button>
+                <button data-tab="results">Results</button>
+            </nav>
+            <div class="status">
+                <span id="layer-name">Base</span>
+                <span id="keymap-source">keys from the firmware file</span>
+                <span id="connection" class="off">Keyboard not connected</span>
+                <button id="connect">Connect keyboard</button>
+            </div>
+        </header>
+
+        <div id="notice" class="notice" hidden>
+            <span id="notice-text"></span>
+            <button id="notice-action" hidden></button>
+        </div>
+
+        <main>
+            <section id="panel">
+                <div data-panel="learn">
+                    <p class="prompt" id="learn-prompt">Connect the keyboard, then press Start.</p>
+                    <p class="hint" id="learn-hint"></p>
+                    <p class="feedback" id="learn-feedback"></p>
+                    <div class="controls">
+                        <button id="learn-start" disabled>Start</button>
+                        <button id="learn-stop" class="secondary" hidden>Stop</button>
+                    </div>
+                    <ol class="progress" id="learn-progress"></ol>
+                </div>
+
+                <div data-panel="thumb" hidden>
+                    <p class="prompt" id="thumb-prompt">Thumb test</p>
+                    <p class="hint" id="thumb-hint">
+                        Each round: rest your thumb on the lit ball and roll it a little. Wait until
+                        one thumb key lights up, then press it as fast as is comfortable. 48
+                        presses, about four minutes.
+                    </p>
+                    <div class="meter"><div id="thumb-meter"></div></div>
+                    <div class="controls">
+                        <button id="thumb-start" disabled>Start thumb test</button>
+                        <button id="thumb-stop" class="secondary" hidden>Stop</button>
+                    </div>
+                </div>
+
+                <div data-panel="results" hidden>
+                    <p class="hint" id="results-summary"></p>
+                    <div class="results">
+                        <table id="thumb-results"></table>
+                        <table id="lesson-results"></table>
+                    </div>
+                </div>
+            </section>
+
+            <section id="keyboard-area">
+                <svg id="keyboard" role="img" aria-label="Both keyboard halves"></svg>
+                <p id="last-key" class="last-key"></p>
+            </section>
+        </main>
+    </body>
+</html>

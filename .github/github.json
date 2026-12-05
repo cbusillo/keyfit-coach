@@ -1,0 +1,101 @@
+{
+  "defaultBranch": "main",
+  "projectType": "keyboard-coach-web-app",
+  "docs": {
+    "direction": "DIRECTION.md",
+    "agentInstructions": "AGENTS.md",
+    "overview": "README.md",
+    "keymap": "firmware/thumbfit/keymaps/thumbfit/keymap.c",
+    "ciWorkflow": ".github/workflows/ci.yml",
+    "viaDefinition": "firmware/via.json"
+  },
+  "qualityGate": {
+    "test": {
+      "local": "uv run pytest {test_paths}",
+      "ci": "uv run pytest -q && node --test web/test/*.test.js",
+      "web": "node --test web/test/*.test.js",
+      "firmwareBuild": "firmware/flash.sh left --build-only"
+    },
+    "lint": {
+      "python": "uv run ruff format --check . && uv run ruff check .",
+      "web": "npx --yes prettier@3 --check \"web/**/*.{js,css,html}\" \"firmware/tools/*.mjs\""
+    },
+    "smoke": {
+      "cli": "uv run keyfit-coach report"
+    },
+    "inspection": {
+      "scopePreference": [
+        "changed_files",
+        "directory",
+        "whole_project"
+      ],
+      "profile": ".idea/inspectionProfiles/Project_Default.xml",
+      "prepare": {
+        "python": {
+          "version": "3.13",
+          "moduleName": "keyfit-coach",
+          "testRoots": [
+            "tests"
+          ],
+          "sync": true
+        }
+      },
+      "lanes": [
+        {
+          "id": "python",
+          "ide": "PyCharm",
+          "required": true,
+          "include": [
+            "src/**/*.py",
+            "tests/**/*.py",
+            "firmware/tools/*.py"
+          ]
+        },
+        {
+          "id": "web",
+          "ide": "WebStorm",
+          "required": true,
+          "include": [
+            "web/**/*.js",
+            "firmware/tools/*.mjs"
+          ]
+        }
+      ]
+    },
+    "docsRequiredWhen": [
+      "behavior changes",
+      "console line format changes",
+      "keymap or wiring changes",
+      "lesson or thumb-test changes the owner will notice"
+    ]
+  },
+  "importantWorkflows": [
+    "CI"
+  ],
+  "requiredStatusChecks": [
+    "acceptance"
+  ],
+  "relatedRepos": [
+    "cbusillo/Cosmos-Keyboards"
+  ],
+  "githubSignals": {
+    "postMerge": {
+      "waitForActions": true,
+      "checkSecurityAndQuality": true
+    }
+  },
+  "cleanup": {
+    "deleteMergedLocalBranches": true,
+    "removeMergedCleanWorktrees": true
+  },
+  "metadataFreshness": {
+    "updateWhen": [
+      "docs routing changes",
+      "validation gates change",
+      "primary commands change",
+      "important workflows change",
+      "required status checks or rulesets change",
+      "repo relationship changes"
+    ]
+  }
+}

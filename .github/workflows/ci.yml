@@ -1,0 +1,66 @@
+---
+name: CI
+
+"on":
+  push:
+    branches:
+      - main
+      - "launchplane/train/**"
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "22"
+
+      - name: Run complete tests
+        run: |
+          set -euo pipefail
+          test_command="$(jq -er '.qualityGate.test.ci | select(type == "string" and length > 0)' .github/github.json)"
+          bash -euo pipefail -c "$test_command"
+
+      - name: Lint Python
+        run: |
+          set -euo pipefail
+          bash -euo pipefail -c "$(jq -er '.qualityGate.lint.python' .github/github.json)"
+
+      - name: Check web formatting
+        run: |
+          set -euo pipefail
+          bash -euo pipefail -c "$(jq -er '.qualityGate.lint.web' .github/github.json)"
+
+      - name: Run CLI smoke
+        run: uv run keyfit-coach report
+
+  # The one required check: every lane passed, or skipped on purpose.
+  acceptance:
+    needs: [tests]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every lane to pass or skip
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          printf '%s' "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          printf '%s' "$RESULTS" | jq -e 'all(.[]; .result == "success" or .result == "skipped")' > /dev/null

@@ -1,0 +1,234 @@
+// Thumb Fit v1 test keymap. Keys follow the printed caps; thumb keys are placeholders until the thumb test
+// picks the best spots. See the matrix note above the keymaps.
+#include QMK_KEYBOARD_H
+#include "print.h"
+#include <math.h>
+#include <stdlib.h>
+
+enum layers { _BASE, _NAV, _SYM, _MOUSE };
+// VIA numbers custom keycodes from QK_KB_0, in this order (firmware/via.json names them).
+enum custom_keycodes { DRAG_SCROLL = QK_KB_0, SNIPE, SPD_DN, SPD_UP };
+
+#define ____ KC_TRNS
+#define XXXX KC_NO
+
+// Raw matrix [row][col], 14 x 7, measured Dec 4 2026 (firmware/tools/gen_keymap.py writes this block).
+const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
+  [_BASE] = { // Shift on both outer bottom keys, Enter on the right outer home key; thumbs: Space and Backspace at 10 deg
+    {XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    },
+    {XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    },
+    {KC_LSFT , KC_Z    , KC_X    , KC_C    , KC_V    , KC_B    , XXXX    },
+    {KC_DOWN , KC_A    , KC_S    , KC_D    , KC_F    , KC_G    , XXXX    },
+    {KC_PGDN , KC_Q    , KC_W    , KC_E    , KC_R    , KC_T    , XXXX    },
+    {KC_GRV  , KC_1    , KC_2    , KC_3    , KC_4    , KC_5    , KC_SPC  },
+    {KC_LSFT , KC_LGUI , MO(_NAV), KC_TAB  , KC_ESC  , XXXX    , XXXX    },
+    {XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    },
+    {XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    },
+    {XXXX    , KC_N    , KC_M    , KC_COMM , KC_DOT  , KC_SLSH , KC_RSFT },
+    {XXXX    , KC_H    , KC_J    , KC_K    , KC_L    , KC_SCLN , KC_ENT  },
+    {XXXX    , KC_Y    , KC_U    , KC_I    , KC_O    , KC_P    , KC_QUOT },
+    {XXXX    , KC_6    , KC_7    , KC_8    , KC_9    , KC_0    , KC_MINS },
+    {KC_BSPC , KC_DEL  , KC_LCTL , MO(_SYM), KC_RALT , KC_ENT  , XXXX    }
+  },
+  [_NAV] = { // hold left thumb 210 deg: arrows on HJKL, page keys on YUIO; B = flashing mode (left)
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , QK_BOOT , ____    },
+    {____    , KC_LCTL , KC_LALT , KC_LGUI , KC_LSFT , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , KC_LEFT , KC_DOWN , KC_UP   , KC_RGHT , ____    , ____    },
+    {____    , KC_HOME , KC_PGDN , KC_PGUP , KC_END  , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    }
+  },
+  [_SYM] = { // hold right thumb 210 deg: symbols on the left hand, F-keys on the number row; - = flashing mode (right)
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , KC_PERC , KC_CIRC , KC_LBRC , KC_RBRC , KC_PIPE , ____    },
+    {____    , KC_HASH , KC_DLR  , KC_LPRN , KC_RPRN , KC_EQL  , ____    },
+    {____    , KC_EXLM , KC_AT   , KC_LCBR , KC_RCBR , KC_PLUS , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , KC_AMPR , KC_ASTR , KC_UNDS , KC_BSLS , KC_F12  , ____    },
+    {____    , KC_F6   , KC_F7   , KC_F8   , KC_F9   , KC_F10  , QK_BOOT },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    }
+  },
+  [_MOUSE] = { // on by itself while the ball moves: J K L click, ; scrolls, H precision, U slower, I faster; thumb below M clicks
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {____    , SNIPE   , MS_BTN1 , MS_BTN2 , MS_BTN3 , DRAG_SCROLL, ____    },
+    {____    , ____    , SPD_DN  , SPD_UP  , ____    , ____    , ____    },
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {MS_BTN1 , ____    , ____    , ____    , ____    , ____    , ____    }
+  },
+};
+
+// --- trackballs ---------------------------------------------------------------------------------------------
+// Each sensor sits at an angle in its cup; rotate its motion so rolling the ball away from you moves the pointer
+// up. Angles are set by the calibration step (degrees, counterclockwise).
+#ifndef RIGHT_BALL_ANGLE
+#    define RIGHT_BALL_ANGLE 0.0f
+#endif
+#ifndef LEFT_BALL_ANGLE
+#    define LEFT_BALL_ANGLE 0.0f
+#endif
+#define SCROLL_DIVISOR 24.0f // ball counts per scroll step
+#define SNIPE_DIVISOR 3.0f   // precision mode slows the pointer this much
+
+static bool  drag_scroll = false, sniping = false;
+// Pointer speed multiplier for the right ball in percent, tuned with U/I on the mouse layer and kept in EEPROM.
+#define POINTER_SPEED_MIN 25
+#define POINTER_SPEED_MAX 800
+static uint16_t speed_pct = 100;
+static float    move_x = 0, move_y = 0;
+static float scroll_h = 0, scroll_v = 0, snipe_x = 0, snipe_y = 0;
+// Ball motion and wheel steps since the last console line, for the coach (see "console lines" below).
+static float   left_moved_x = 0, left_moved_y = 0, right_moved_x = 0, right_moved_y = 0;
+static int32_t wheel_v = 0, wheel_h = 0;
+
+static void rotate(float angle_deg, int16_t x, int16_t y, float *ox, float *oy) {
+    float a = angle_deg * (float)M_PI / 180.0f, c = cosf(a), s = sinf(a);
+    *ox = x * c - y * s;
+    *oy = x * s + y * c;
+}
+
+// Scrolling locks to one axis: a roll counts as sideways only when it is clearly sideways (twice the vertical),
+// so a slightly crooked vertical roll never scrolls sideways.
+static void to_scroll(report_mouse_t *r, float x, float y) {
+    if (fabsf(x) > 2.0f * fabsf(y)) {
+        scroll_h += x / SCROLL_DIVISOR;
+        scroll_v = 0;
+    } else {
+        scroll_v += -y / SCROLL_DIVISOR;
+        scroll_h = 0;
+    }
+    r->h = (int8_t)scroll_h; r->v = (int8_t)scroll_v;
+    scroll_h -= r->h; scroll_v -= r->v;
+    r->x = 0; r->y = 0;
+}
+
+report_mouse_t pointing_device_task_combined_user(report_mouse_t left, report_mouse_t right) {
+    float lx, ly, rx, ry;
+    rotate(LEFT_BALL_ANGLE, left.x, left.y, &lx, &ly);
+    rotate(RIGHT_BALL_ANGLE, right.x, right.y, &rx, &ry);
+#ifdef RIGHT_BALL_FLIP_Y
+    ry = -ry;
+#endif
+    left_moved_x += lx; left_moved_y += ly; right_moved_x += rx; right_moved_y += ry;
+    // The left ball is off until v2 moves it aside: thumbs on the left keys kept rolling it and switching tabs.
+    // Its motion still reaches the console, so the coach can see the thumb rest on it.
+    left = (report_mouse_t){0};
+    if (drag_scroll) {
+        to_scroll(&right, rx, ry);
+    } else if (sniping) {
+        snipe_x += rx / SNIPE_DIVISOR; snipe_y += ry / SNIPE_DIVISOR;
+        right.x = (int8_t)snipe_x; right.y = (int8_t)snipe_y;
+        snipe_x -= right.x; snipe_y -= right.y;
+    } else {
+        move_x += rx * speed_pct / 100.0f; move_y += ry * speed_pct / 100.0f;
+        int16_t ox = (int16_t)move_x, oy = (int16_t)move_y;
+        ox = ox > 127 ? 127 : ox < -127 ? -127 : ox;
+        oy = oy > 127 ? 127 : oy < -127 ? -127 : oy;
+        right.x = ox; right.y = oy;
+        move_x -= ox; move_y -= oy;
+    }
+    report_mouse_t combined = pointing_device_combine_reports(left, right);
+    wheel_v += combined.v; wheel_h += combined.h;
+    return combined;
+}
+
+// --- console lines for the coach --------------------------------------------------------------------------
+// Every line ends with the board's clock in ms, so the coach can time events on the board's own clock.
+//   KEY <row> <col> <pressed> <ms>      every key press and release, whatever the key does
+//   LAYER <highest> <mask> <ms>         every layer change, including the mouse layer turning itself on and off
+//   MOVE <L|R> <x> <y> <ms>             ball motion (after rotation) summed over the last 50 ms
+//   SCROLL <v> <h> <ms>                 wheel steps sent to the computer over the last 50 ms (right-ball drag scroll)
+//   SPEED <n>%                          pointer speed after U/I on the mouse layer
+//   TICK <ms>                           once a second, so the coach knows the board is there and can sync clocks
+#define MOTION_LINE_MS 50
+#define TICK_LINE_MS 1000
+
+static void print_ball_motion(char side, float *x, float *y) {
+    long ix = (long)*x, iy = (long)*y;
+    if (!ix && !iy) return;
+    uprintf("MOVE %c %ld %ld %lu\n", side, ix, iy, timer_read32());
+    *x -= ix; *y -= iy;
+}
+
+void housekeeping_task_user(void) {
+    static uint32_t last_motion = 0, last_tick = 0;
+    if (timer_elapsed32(last_motion) >= MOTION_LINE_MS) {
+        last_motion = timer_read32();
+        print_ball_motion('L', &left_moved_x, &left_moved_y);
+        print_ball_motion('R', &right_moved_x, &right_moved_y);
+        if (wheel_v || wheel_h) {
+            uprintf("SCROLL %ld %ld %lu\n", (long)wheel_v, (long)wheel_h, timer_read32());
+            wheel_v = 0; wheel_h = 0;
+        }
+    }
+    if (timer_elapsed32(last_tick) >= TICK_LINE_MS) {
+        last_tick = timer_read32();
+        uprintf("TICK %lu\n", last_tick);
+    }
+}
+
+layer_state_t layer_state_set_user(layer_state_t state) {
+    uprintf("LAYER %u %lu %lu\n", get_highest_layer(state), (uint32_t)state, timer_read32());
+    return state;
+}
+
+// Only the right ball's pointer motion and clicks turn on the mouse layer. QMK's default also counts scrolling,
+// so scrolling would turn J/K/L and the keys around them into mouse keys.
+bool auto_mouse_activation(report_mouse_t report) {
+    static int16_t travel_x = 0, travel_y = 0;
+    travel_x += report.x; travel_y += report.y;
+    bool active = abs(travel_x) > AUTO_MOUSE_THRESHOLD || abs(travel_y) > AUTO_MOUSE_THRESHOLD || report.buttons;
+    if (active) travel_x = travel_y = 0;
+    return active;
+}
+
+void keyboard_post_init_user(void) {
+    set_auto_mouse_enable(true);
+    uint32_t saved = eeconfig_read_user();
+    if (saved >= POINTER_SPEED_MIN && saved <= POINTER_SPEED_MAX) speed_pct = saved;
+}
+
+bool is_mouse_record_user(uint16_t keycode, keyrecord_t *record) {
+    return keycode == DRAG_SCROLL || keycode == SNIPE || keycode == SPD_DN || keycode == SPD_UP;
+}
+
+bool process_record_user(uint16_t keycode, keyrecord_t *record) {
+    uprintf("KEY %u %u %u %lu\n", record->event.key.row, record->event.key.col, record->event.pressed, timer_read32());
+    switch (keycode) {
+        case DRAG_SCROLL: drag_scroll = record->event.pressed; return false;
+        case SNIPE: sniping = record->event.pressed; return false;
+        case SPD_DN:
+        case SPD_UP:
+            if (record->event.pressed) {
+                speed_pct = keycode == SPD_UP ? speed_pct * 5 / 4 : speed_pct * 4 / 5;
+                if (speed_pct < POINTER_SPEED_MIN) speed_pct = POINTER_SPEED_MIN;
+                if (speed_pct > POINTER_SPEED_MAX) speed_pct = POINTER_SPEED_MAX;
+                eeconfig_update_user(speed_pct);
+                uprintf("SPEED %u%%\n", speed_pct);
+            }
+            return false;
+    }
+    return true;
+}
