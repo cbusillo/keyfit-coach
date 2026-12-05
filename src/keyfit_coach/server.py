@@ -105,8 +105,9 @@ class RemoteListener:
         if settings is None:
             raise RemoteSetupError(f"iPad access is not set up yet ({remote_settings_path()} is missing).")
         if self.server is None:
-            self.server = self.secure_server(settings)
-            threading.Thread(target=self.server.serve_forever, daemon=True).start()
+            server = self.secure_server(settings)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.server = server
         return f"https://{settings['name']}:{settings['port']}/web/remote.html?code={code}"
 
     @staticmethod

@@ -10,7 +10,10 @@ const MEASUREMENT_LIMITS =
     "Each camera measures what it sees best: the iPhone's side view the thumb bends, wrist up and thumb height; the iPad's view the thumb spread and wrist sideways. Without a calibration board each angle is within about 5 to 10 degrees. Heights are in hand lengths (wrist to middle knuckle).";
 
 const byId = (id) => document.getElementById(id);
-const cameraChoice = () => /** @type {HTMLSelectElement} */ (byId("camera-choice"));
+/** @returns {HTMLSelectElement} */
+function cameraChoice() {
+    return /** @type {HTMLSelectElement} */ (document.getElementById("camera-choice"));
+}
 const degrees = (value) => (value === null || value === undefined ? "–" : `${Math.round(value)}°`);
 
 export class CameraPanel {
@@ -174,6 +177,11 @@ export class CameraPanel {
         byId("camera-status").className = `hint ${kind}`;
     }
 
+    /**
+     * @param {{ label: string, side_samples: number, top_samples: number, thumb_cmc: ?number,
+     *   thumb_mcp: ?number, thumb_ip: ?number, thumb_spread: ?number, wrist_extension: ?number,
+     *   wrist_sideways: ?number, wrist_sideways_from: ?string, tip_height_vs_ball: ?number }[]} groups
+     */
     renderResults(groups) {
         const rows = groups.map((group) => [
             group.label,

@@ -8,7 +8,10 @@ const STATUS_EVERY_MS = 250;
 const VIEW = "top";
 
 const byId = (id) => document.getElementById(id);
-const cameraChoice = () => /** @type {HTMLSelectElement} */ (byId("camera-choice"));
+/** @returns {HTMLSelectElement} */
+function cameraChoice() {
+    return /** @type {HTMLSelectElement} */ (document.getElementById("camera-choice"));
+}
 const degrees = (value) => (value === null || value === undefined ? "–" : `${Math.round(value)}°`);
 const code = new URLSearchParams(location.search).get("code") ?? "";
 

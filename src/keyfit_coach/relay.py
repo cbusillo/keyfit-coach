@@ -21,9 +21,10 @@ class RemoteRelay:
 
     def start(self) -> str:
         with self.lock:
-            self.code = f"{secrets.randbelow(10**CODE_DIGITS):0{CODE_DIGITS}d}"
+            code = f"{secrets.randbelow(10**CODE_DIGITS):0{CODE_DIGITS}d}"
+            self.code = code
             self.frames.clear()
-            return self.code
+            return code
 
     def stop(self) -> None:
         with self.lock:
@@ -31,10 +32,10 @@ class RemoteRelay:
             self.frames.clear()
 
     def accept(self, code: object, view: object, frames: object) -> bool:
-        if not isinstance(view, str) or not isinstance(frames, list):
+        if not isinstance(code, str) or not isinstance(view, str) or not isinstance(frames, list):
             return False
         with self.lock:
-            if self.code is None or not secrets.compare_digest(str(code), self.code):
+            if self.code is None or not secrets.compare_digest(code, self.code):
                 return False
             for frame in frames:
                 if isinstance(frame, dict) and isinstance(frame.get("t"), int | float):
