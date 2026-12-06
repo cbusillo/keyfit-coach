@@ -116,3 +116,25 @@ private func waitFor(seconds: Double = 10, _ condition: () -> Bool) async -> Boo
     mac.stop()
     device.stop()
 }
+
+struct CaptureSettingsDecodingTests {
+    @Test func settingsFromAnOlderMacStillDecode() throws {
+        // A start from a build that knew none of the newer fields.
+        let older = #"{"lens":"wide","framesPerSecond":120,"zoom":1,"pickUp":0.7,"autostart":false,"sound":true,"shutter":0.002}"#
+        let settings = try JSONDecoder().decode(CaptureSettings.self, from: Data(older.utf8))
+        #expect(settings.framesPerSecond == 120)
+        #expect(settings.shutter == 0.002)
+        #expect(settings.sound)
+        #expect(settings.bufferWidth == CaptureSettings().bufferWidth)
+        #expect(settings.track == CaptureSettings().track)
+    }
+
+    @Test func settingsRoundTrip() throws {
+        var settings = CaptureSettings()
+        settings.trackRate = 30
+        settings.pressWindow = [250, 150]
+        settings.focus = 0.4
+        let again = try JSONDecoder().decode(CaptureSettings.self, from: JSONEncoder().encode(settings))
+        #expect(again == settings)
+    }
+}

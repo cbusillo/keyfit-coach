@@ -60,6 +60,34 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
 
     public init() {}
 
+    private enum CodingKeys: String, CodingKey {
+        case lens, framesPerSecond, shutter, iso, zoom, focus, pickUp, autostart, previewWidth, previewQuality, trackCrop, dimScreen, track, trackRate, pressWindow, bufferWidth, sound
+    }
+
+    /// Every field is optional on the wire and falls back to its default, so a Mac and a device built from different
+    /// versions still understand each other: on December 6 a new field with a default made an older headset
+    /// drop every start, because synthesized decoding requires every key.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if let value = try container.decodeIfPresent(Lens.self, forKey: .lens) { lens = value }
+        if let value = try container.decodeIfPresent(Int.self, forKey: .framesPerSecond) { framesPerSecond = value }
+        if let value = try container.decodeIfPresent(Double.self, forKey: .shutter) { shutter = value }
+        if let value = try container.decodeIfPresent(Double.self, forKey: .iso) { iso = value }
+        if let value = try container.decodeIfPresent(Double.self, forKey: .zoom) { zoom = value }
+        if let value = try container.decodeIfPresent(Double.self, forKey: .focus) { focus = value }
+        if let value = try container.decodeIfPresent(Double.self, forKey: .pickUp) { pickUp = value }
+        if let value = try container.decodeIfPresent(Bool.self, forKey: .autostart) { autostart = value }
+        if let value = try container.decodeIfPresent(Double.self, forKey: .previewWidth) { previewWidth = value }
+        if let value = try container.decodeIfPresent(Double.self, forKey: .previewQuality) { previewQuality = value }
+        if let value = try container.decodeIfPresent([Double].self, forKey: .trackCrop) { trackCrop = value }
+        if let value = try container.decodeIfPresent(Bool.self, forKey: .dimScreen) { dimScreen = value }
+        if let value = try container.decodeIfPresent(Bool.self, forKey: .track) { track = value }
+        if let value = try container.decodeIfPresent(Double.self, forKey: .trackRate) { trackRate = value }
+        if let value = try container.decodeIfPresent([Double].self, forKey: .pressWindow) { pressWindow = value }
+        if let value = try container.decodeIfPresent(Double.self, forKey: .bufferWidth) { bufferWidth = value }
+        if let value = try container.decodeIfPresent(Bool.self, forKey: .sound) { sound = value }
+    }
+
     public init(arguments: [String]) {
         func value(_ flag: String) -> String? {
             guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
