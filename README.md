@@ -108,9 +108,8 @@ uv run keyfit-coach --reload --public-url https://keyfit.example.com --listen 19
   one, its view and the hand it watches; lens and zoom are saved with every reading. The
   camera page reloads itself after an update (never during a lesson or thumb test) and reconnects
   after restarts.
-- Set each device up once: open `/camera`, sign in, add it to the Home Screen and open it
-  from there, set Camera to Allow for the site (aA, Website Settings), set Auto-Lock to Never and
-  keep it on power. If Safari still wants a tap after some event, the device shows one big button
+- Set each device up once: open `/camera` in Safari and sign in, set Camera to Allow for the site
+  (aA, Website Settings), set Auto-Lock to Never and keep it on power. If Safari still wants a tap after some event, the device shows one big button
   and the Mac says so.
 - The cameras do not use Continuity Camera: Chrome often does not see the iPhone until another app
   has opened it, and it drops out.
