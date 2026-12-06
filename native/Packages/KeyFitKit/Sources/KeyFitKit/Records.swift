@@ -48,6 +48,10 @@ public struct StatsRecord: Codable, Equatable, Sendable {
     /// The detector's pick-up threshold for a hand not yet tracked.
     public var pickUp: Double?
     public var trackMs: Double?
+    /// True while sound is arriving from the microphone; nil when sound was not asked for.
+    public var microphone: Bool?
+    /// Sound onsets found in the last second.
+    public var onsetsPerSecond: Double?
 
     public init(
         wallMs: Double, lens: String, format: String, requestedFps: Int, framesPerSecond: Double, gapJitterMs: Double,
@@ -104,6 +108,8 @@ public struct DeviceStateRecord: Codable, Equatable, Sendable {
     public var reason: String
     /// notDetermined (iOS will ask on the device), denied, restricted or authorized.
     public var cameraAccess: String
+    /// The same for the microphone, which only the front camera uses for switch clicks.
+    public var microphoneAccess: String?
     /// False while the device is locked with a passcode (protected data unavailable).
     public var unlocked: Bool
     /// active, inactive or background.
@@ -114,12 +120,13 @@ public struct DeviceStateRecord: Codable, Equatable, Sendable {
     public var screenBrightness: Double?
 
     public init(
-        wallMs: Double, reason: String, cameraAccess: String, unlocked: Bool, appState: String, running: Bool,
-        screenAwake: Bool, screenBrightness: Double?
+        wallMs: Double, reason: String, cameraAccess: String, microphoneAccess: String? = nil, unlocked: Bool, appState: String,
+        running: Bool, screenAwake: Bool, screenBrightness: Double?
     ) {
         self.wallMs = wallMs
         self.reason = reason
         self.cameraAccess = cameraAccess
+        self.microphoneAccess = microphoneAccess
         self.unlocked = unlocked
         self.appState = appState
         self.running = running

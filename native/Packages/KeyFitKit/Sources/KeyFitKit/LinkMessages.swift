@@ -40,6 +40,19 @@ public struct CameraStatus: Codable, Equatable, Sendable {
     }
 }
 
+/// A small live picture from a camera, for the Mac window only: shown, then dropped. Never stored.
+public struct CameraPicture: Codable, Equatable, Sendable {
+    public var jpeg: Data
+    public var captureS: Double
+    public var wallMs: Double
+
+    public init(jpeg: Data, captureS: Double, wallMs: Double) {
+        self.jpeg = jpeg
+        self.captureS = captureS
+        self.wallMs = wallMs
+    }
+}
+
 /// Everything a device sends the Mac.
 public enum DeviceMessage: Codable, Equatable, Sendable {
     case hello(DeviceHello)
@@ -49,6 +62,8 @@ public enum DeviceMessage: Codable, Equatable, Sendable {
     case stats(StatsRecord)
     case frame(FrameRecord)
     case mark(MarkRecord)
+    case sound(SoundOnset)
+    case picture(CameraPicture)
     case clock(ClockReply)
 
     /// The name written in session files.
@@ -61,6 +76,8 @@ public enum DeviceMessage: Codable, Equatable, Sendable {
         case .stats: "stats"
         case .frame: "frame"
         case .mark: "mark"
+        case .sound: "sound"
+        case .picture: "picture"
         case .clock: "clock"
         }
     }
@@ -79,4 +96,6 @@ public enum MacMessage: Codable, Equatable, Sendable {
     case start(CaptureSettings)
     case stop
     case clock(macSentMs: Double)
+    /// Send live pictures (true) or stop (false). The device also stops when the Mac disconnects.
+    case pictures(Bool)
 }

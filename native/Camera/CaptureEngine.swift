@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import CoreImage
 import KeyFitKit
 import UIKit
 
@@ -18,6 +19,18 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
     private var brightness: Double?
     private var lastStatsAt = 0.0
     private var lastTrackMs: Double?
+    private let audioOutput = AVCaptureAudioDataOutput()
+    private var audioInput: AVCaptureDeviceInput?
+    private var onsets = OnsetDetector()
+    private var onsetTimes = FrameStats()
+    private var lastAudioS: Double?
+    /// Live pictures for the Mac window: small JPEGs a few times a second, made off the capture queue.
+    private var picturesOn = false
+    private var lastPictureS = 0.0
+    private let pictureQueue = DispatchQueue(label: "keyfit.pictures", qos: .utility)
+    private let pictureContext = CIContext(options: [.useSoftwareRenderer: false])
+    private static let pictureEverySeconds = 0.2
+    private static let pictureWidth = 320.0
 
     var onStats: (@Sendable (StatsRecord) -> Void)?
     /// The tracked hand's 21 points in picture coordinates after every tracked frame, nil when no hand was found.
@@ -98,7 +111,7 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
         defer { session.commitConfiguration() }
         session.sessionPreset = .inputPriority
         if chosen != device {
-            session.inputs.forEach(session.removeInput)
+            session.inputs.filter { $0 !== audioInput }.forEach(session.removeInput)
             guard let input = try? AVCaptureDeviceInput(device: chosen), session.canAddInput(input) else { return }
             session.addInput(input)
             device = chosen
@@ -109,10 +122,95 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
             output.setSampleBufferDelegate(self, queue: queue)
             if session.canAddOutput(output) { session.addOutput(output) }
         }
+        configureSound(wanted.sound)
         apply(wanted, to: chosen)
         frames = FrameStats()
         tracked = FrameStats()
         withHand = FrameStats()
+    }
+
+    func sendPictures(_ on: Bool) {
+        queue.async { [self] in picturesOn = on }
+    }
+
+    /// At most one picture in flight: a frame is skipped while the last one is still being made.
+    private var pictureInFlight = false
+
+    private func sendPictureIfDue(_ sampleBuffer: CMSampleBuffer, captureS: Double) {
+        guard picturesOn, !pictureInFlight, captureS - lastPictureS >= Self.pictureEverySeconds,
+              let pixels = CMSampleBufferGetImageBuffer(sampleBuffer)
+        else { return }
+        lastPictureS = captureS
+        pictureInFlight = true
+        let hostNow = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+        let wallMs = (Date().timeIntervalSince1970 - (hostNow - captureS)) * 1000
+        nonisolated(unsafe) let pixelBuffer = pixels
+        pictureQueue.async { [self] in
+            let image = CIImage(cvPixelBuffer: pixelBuffer)
+            let scale = Self.pictureWidth / image.extent.width
+            let small = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            let jpeg = pictureContext.jpegRepresentation(
+                of: small, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
+                options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.5]
+            )
+            if let jpeg { outbox.send(.picture(CameraPicture(jpeg: jpeg, captureS: captureS, wallMs: wallMs))) }
+            queue.async { [self] in pictureInFlight = false }
+        }
+    }
+
+    /// The microphone joins the same capture session as the camera, so its samples share the video's clock. It is
+    /// attached only while sound is asked for and the camera runs.
+    private func configureSound(_ wanted: Bool) {
+        if wanted, audioInput == nil, let microphone = AVCaptureDevice.default(for: .audio),
+           let input = try? AVCaptureDeviceInput(device: microphone), session.canAddInput(input) {
+            session.addInput(input)
+            audioInput = input
+            if !session.outputs.contains(audioOutput), session.canAddOutput(audioOutput) {
+                audioOutput.setSampleBufferDelegate(self, queue: queue)
+                session.addOutput(audioOutput)
+            }
+            onsets = OnsetDetector()
+        } else if !wanted, let input = audioInput {
+            session.removeInput(input)
+            session.removeOutput(audioOutput)
+            audioInput = nil
+            lastAudioS = nil
+        }
+    }
+
+    /// Finds onsets in one audio buffer and sends each as a time and a loudness; the samples go nowhere else.
+    private func listen(to sampleBuffer: CMSampleBuffer) {
+        guard let format = CMSampleBufferGetFormatDescription(sampleBuffer),
+              let description = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee
+        else { return }
+        let startS = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
+        lastAudioS = startS
+        var samples: [Float] = []
+        let channels = Int(max(1, description.mChannelsPerFrame))
+        let isFloat = description.mFormatFlags & kAudioFormatFlagIsFloat != 0
+        var blockBuffer: CMBlockBuffer?
+        var list = AudioBufferList()
+        guard CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
+            sampleBuffer, bufferListSizeNeededOut: nil, bufferListOut: &list, bufferListSize: MemoryLayout<AudioBufferList>.size,
+            blockBufferAllocator: nil, blockBufferMemoryAllocator: nil, flags: 0, blockBufferOut: &blockBuffer
+        ) == noErr, let data = list.mBuffers.mData else { return }
+        let bytes = Int(list.mBuffers.mDataByteSize)
+        if isFloat {
+            let values = data.bindMemory(to: Float.self, capacity: bytes / 4)
+            samples = stride(from: 0, to: bytes / 4, by: channels).map { values[$0] }
+        } else {
+            let values = data.bindMemory(to: Int16.self, capacity: bytes / 2)
+            samples = stride(from: 0, to: bytes / 2, by: channels).map { Float(values[$0]) / 32768 }
+        }
+        let hostNow = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+        let wallNowMs = Date().timeIntervalSince1970 * 1000
+        for onset in onsets.add(samples, startS: startS, sampleRate: description.mSampleRate) {
+            onsetTimes.add(frameAt: onset.timeS)
+            outbox.send(.sound(SoundOnset(
+                captureS: onset.timeS, wallMs: wallNowMs - (hostNow - onset.timeS) * 1000,
+                loudnessDb: (onset.loudnessDb * 10).rounded() / 10
+            )))
+        }
     }
 
     private func apply(_ wanted: CaptureSettings, to device: AVCaptureDevice) {
@@ -172,7 +270,7 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
     private func writeStatsIfDue(now captureS: Double) {
         guard captureS - lastStatsAt >= Self.statsEverySeconds, let device else { return }
         lastStatsAt = captureS
-        let record = StatsRecord(
+        var record = StatsRecord(
             wallMs: Date().timeIntervalSince1970 * 1000,
             lens: Self.lens(of: device)?.rawValue ?? device.localizedName,
             format: Self.describe(device.activeFormat),
@@ -189,6 +287,10 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
             pickUp: tracker?.pickUp,
             trackMs: lastTrackMs.map { ($0 * 10).rounded() / 10 }
         )
+        if settings.sound {
+            record.microphone = lastAudioS.map { captureS - $0 < 1 } ?? false
+            record.onsetsPerSecond = onsetTimes.framesPerSecond
+        }
         outbox.send(.stats(record))
         onStats?(record)
     }
@@ -196,6 +298,10 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
 
 extension CaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        if output === audioOutput {
+            listen(to: sampleBuffer)
+            return
+        }
         let captureS = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
         frames.add(frameAt: captureS)
         frameCount += 1
@@ -203,6 +309,7 @@ extension CaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate {
             brightness = Brightness.mean(of: pixels)
         }
         tracker?.submitIfIdle(sampleBuffer, captureS: captureS)
+        sendPictureIfDue(sampleBuffer, captureS: captureS)
         writeStatsIfDue(now: captureS)
     }
 
@@ -210,3 +317,6 @@ extension CaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate {
         frames.addDrop()
     }
 }
+
+/// Audio buffers arrive through the same captureOutput method as video frames, which tells them apart.
+extension CaptureEngine: AVCaptureAudioDataOutputSampleBufferDelegate {}

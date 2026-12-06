@@ -212,7 +212,11 @@ public final class DeviceLink: @unchecked Sendable {
             }
         }
         next.onEnd = { [self, weak next] reason in
-            if stream === next { stream = nil }
+            if stream === next {
+                stream = nil
+                // Nobody is watching any more.
+                onCommand(.pictures(false))
+            }
             onEvent?("Mac disconnected: \(reason)")
         }
         stream = next

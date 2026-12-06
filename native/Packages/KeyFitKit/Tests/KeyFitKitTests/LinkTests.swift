@@ -51,12 +51,14 @@ import Testing
         .camera(CameraStatus(settings: CaptureSettings(arguments: ["-fps", "120", "-shutter", "0.001"]), running: true)),
         .frame(frame),
         .mark(MarkRecord(wallMs: 1, label: "key", point: [0.1, 0.2])),
+        .sound(SoundOnset(captureS: 1.5, wallMs: 2, loudnessDb: 18)),
+        .picture(CameraPicture(jpeg: Data([0xFF, 0xD8, 0xFF]), captureS: 1, wallMs: 2)),
         .clock(ClockReply(macSentMs: 1, deviceReceivedMs: 2, deviceSentMs: 3)),
     ]
     for message in device {
         #expect(try JSONDecoder().decode(DeviceMessage.self, from: JSONEncoder().encode(message)) == message)
     }
-    for message: MacMessage in [.start(CaptureSettings()), .stop, .clock(macSentMs: 5)] {
+    for message: MacMessage in [.start(CaptureSettings()), .stop, .clock(macSentMs: 5), .pictures(true)] {
         #expect(try JSONDecoder().decode(MacMessage.self, from: JSONEncoder().encode(message)) == message)
     }
 }

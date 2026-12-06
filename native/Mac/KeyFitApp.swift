@@ -8,7 +8,7 @@ struct KeyFitApp: App {
     var body: some Scene {
         Window("KeyFit", id: "main") {
             StationView(station: delegate.station)
-                .frame(minWidth: 640, minHeight: 360)
+                .frame(minWidth: 1000, minHeight: 760)
         }
     }
 }
@@ -27,6 +27,7 @@ struct StationView: View {
     @Bindable var station: Station
 
     var body: some View {
+        ScrollView {
         VStack(alignment: .leading, spacing: 16) {
             session
             HStack {
@@ -37,6 +38,12 @@ struct StationView: View {
                     Text(String(format: "clock ±%.1f ms", clock.errorMs)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                 }
             }
+            KeyboardView(station: station)
+            HStack(alignment: .top) {
+                ForEach(station.rows) { row in CameraPictureView(row: row) }
+            }
+            .frame(maxHeight: 240)
+            Toggle("Live camera pictures (shown only, never saved)", isOn: $station.showPictures)
             Divider()
             Text("Cameras").font(.headline)
             if station.rows.isEmpty {
@@ -55,10 +62,12 @@ struct StationView: View {
                 }
             }
             Spacer()
+            KeymapView(station: station)
             if let report = station.report { ReportView(report: report) }
             if !station.notice.isEmpty { Text(station.notice).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled) }
         }
         .padding()
+        }
         .toolbar {
             Button("Look for devices", systemImage: "arrow.clockwise") { Task { await station.refreshCandidates() } }
         }
@@ -96,6 +105,10 @@ struct DeviceView: View {
                 .labelsHidden()
                 .fixedSize()
                 Text(row.status).foregroundStyle(row.status == "tracking" ? .green : .secondary)
+                if let microphone = row.stats?.microphone {
+                    Label(microphone ? "mic on" : "mic off", systemImage: microphone ? "mic.fill" : "mic.slash")
+                        .foregroundStyle(microphone ? .primary : .secondary)
+                }
                 Spacer()
                 if let clock = row.clock {
                     Text(String(format: "clock ±%.1f ms", clock.errorMs)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
@@ -143,6 +156,7 @@ struct ReportView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Report: \(report.session)").font(.headline)
+            if let debounce = report.debounce { Text("Debounce: \(debounce)").font(.footnote) }
             if report.typingPosture != true {
                 Text(report.typingPosture == false
                     ? "Not typing posture: the hands were not resting as if typing, so posture and positions here are not placement evidence."
@@ -151,6 +165,9 @@ struct ReportView: View {
             }
             ForEach(report.keys, id: \.key) { key in
                 Text("Key row \(key.key.row), column \(key.key.col): \(key.presses) presses").bold()
+                if let clicks = key.clicks {
+                    Text(clickLine(clicks, presses: key.presses)).font(.footnote.monospacedDigit())
+                }
                 ForEach(key.views, id: \.camera) { view in
                     Text(line(view, presses: key.presses)).font(.footnote.monospacedDigit())
                 }
@@ -178,6 +195,52 @@ struct ReportView: View {
             parts.append(String(format: "bends %.0f° ±%.1f, %.0f° ±%.1f, %.0f° ±%.1f, spread %.0f° ±%.1f",
                                 base.mean, base.spread, middle.mean, middle.spread, last.mean, last.spread, spread.mean, spread.spread))
         }
+        if let cue = view.cueMinusClickMs {
+            parts.append(String(format: "cue lands %+.0f ms from the click (middle half %+.0f to %+.0f)", cue.median, cue.lowerQuarter, cue.upperQuarter))
+        }
+        if let posture = view.atClick, let base = posture.base, let middle = posture.middle, let last = posture.last, let spread = posture.spread {
+            parts.append(String(format: "at the click: bends %.0f° ±%.1f, %.0f° ±%.1f, %.0f° ±%.1f, spread %.0f° ±%.1f",
+                                base.mean, base.spread, middle.mean, middle.spread, last.mean, last.spread, spread.mean, spread.spread))
+        }
         return parts.joined(separator: "; ")
+    }
+
+    private func clickLine(_ clicks: SessionReport.Clicks, presses: Int) -> String {
+        var parts = ["click heard at \(clicks.heard) of \(presses)"]
+        if let offset = clicks.offsetMs {
+            parts.append(String(format: "click %+.1f ms from the electrical press (spread %.1f, middle half %+.1f to %+.1f)",
+                                offset.median, offset.spread, offset.lowerQuarter, offset.upperQuarter))
+        }
+        if let clack = clicks.clackAfterClickMs {
+            parts.append(String(format: "clack %.1f ms after the click (spread %.1f)", clack.median, clack.spread))
+        }
+        return parts.joined(separator: "; ")
+    }
+}
+
+/// The keyboard's stored keymap against the firmware files: every difference by position, and Apply, which is the
+/// only way the Mac writes the keyboard.
+struct KeymapView: View {
+    let station: Station
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Keymap").font(.headline)
+                Text(station.keymapNote).foregroundStyle(.secondary)
+                Spacer()
+                Button("Compare with the firmware files") { Task { await station.compareKeymap() } }
+                    .disabled(station.keymapBusy)
+                if let differences = station.keymapDifferences, !differences.isEmpty {
+                    Button("Apply \(differences.count) change\(differences.count == 1 ? "" : "s")") { Task { await station.applyKeymap() } }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(station.keymapBusy)
+                }
+            }
+            ForEach(Array((station.keymapDifferences ?? []).enumerated()), id: \.offset) { _, difference in
+                Text("\(difference.layerName) layer, \(difference.position): \(difference.liveName) becomes \(difference.wantedName)")
+                    .font(.footnote.monospaced())
+            }
+        }
     }
 }

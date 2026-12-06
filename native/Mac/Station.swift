@@ -14,6 +14,10 @@ final class DeviceRow: @MainActor Identifiable {
     var state: DeviceStateRecord?
     var camera: CameraStatus?
     var stats: StatsRecord?
+    /// The latest live picture (JPEG), shown and then replaced; never stored.
+    var picture: Data?
+    /// The tracked hand's 21 points from the latest frame, nil when it found none.
+    var hand: [[Double]]?
     var clock: ClockEstimator.Estimate?
     /// From devicectl while the link is down: true locked, false unlocked, nil unknown.
     private(set) var locked: Bool?
@@ -74,7 +78,28 @@ final class Station {
     private(set) var recorder: SessionRecorder?
     /// The report of the last session stopped or asked for.
     private(set) var report: SessionReport?
+    /// Where the keyboard differs from the firmware files, from the last comparison; nil until one has run.
+    private(set) var keymapDifferences: [KeyDifference]?
+    private(set) var keymapNote = ""
+    private(set) var keymapBusy = false
+    /// The keymap stored on the keyboard, every layer, from the last VIA read.
+    private(set) var liveKeymap: [[[UInt16]]]?
+    private(set) var keyNames: KeycodeTable?
+    /// Both halves to draw, from the outline files; nil if they could not be read.
+    private(set) var drawing: KeyboardDrawing?
+    /// The highest active layer, from the keyboard's LAYER lines.
+    private(set) var currentLayer = 0
+    /// Keys held right now, as "row,col".
+    private(set) var pressedKeys: Set<String> = []
+    /// The key an instruction points at, as "row,col".
+    private(set) var target: String?
+    /// Live pictures from the cameras in the window. They are never stored.
+    var showPictures = true {
+        didSet { for row in rows where row.connected { row.link.send(.pictures(showPictures)) } }
+    }
     var sessionsRoot: URL
+    /// The keyfit-coach checkout, for reading firmware settings into reports (`-firmware <folder>`).
+    let firmwareRepository: URL?
     var notice = ""
     private let recording = RecorderBox()
     private let keyboard = KeyboardReader()
@@ -99,6 +124,8 @@ final class Station {
             .appendingPathComponent("KeyFit Sessions", isDirectory: true)
         sessionsRoot = arguments.firstIndex(of: "-sessions").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
             .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? defaultRoot
+        firmwareRepository = arguments.firstIndex(of: "-firmware").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
+            .map { URL(fileURLWithPath: $0, isDirectory: true) }
         let defaults = CaptureSettings(arguments: arguments)
         for key in Self.loadKeys() { add(key, wanted: defaults) }
         let roles = Self.loadRoles()
@@ -106,6 +133,37 @@ final class Station {
         Task { await refreshCandidates() }
         Task { await watch() }
         watchKeyboard()
+        loadDrawing()
+        Task { await compareKeymap() }
+    }
+
+    private func loadDrawing() {
+        guard let repository = firmwareRepository else { return }
+        do {
+            let wiring = try JSONDecoder().decode(
+                KeyboardWiring.self, from: Data(contentsOf: repository.appendingPathComponent("firmware/matrix.json"))
+            )
+            let halves = try ["left", "right"].map {
+                try JSONDecoder().decode(KeyOutlines.self, from: Data(contentsOf: repository.appendingPathComponent("layout/keys-\($0).json")))
+            }
+            drawing = try KeyboardDrawing(halves: halves, wiring: wiring)
+        } catch {
+            notice = "Could not draw the keyboard: \(error)"
+        }
+    }
+
+    /// What a key does on the current layer, falling through to lower layers like the keyboard does.
+    func label(row: Int, col: Int) -> String {
+        guard let live = liveKeymap, let names = keyNames else { return "" }
+        for layer in stride(from: min(currentLayer, live.count - 1), through: 0, by: -1) {
+            let code = live[layer][row][col]
+            if code != 1 { return names.label(code) }
+        }
+        return ""
+    }
+
+    func setTarget(row: Int?, col: Int?) {
+        target = row.flatMap { row in col.map { "\(row),\($0)" } }
     }
 
     // MARK: Keyboard
@@ -120,7 +178,19 @@ final class Station {
         keyboard.onLine = { [weak self] text, macMs in
             guard let self, let line = KeyboardLine(text) else { return }
             if let boardMs = line.boardMs { boardClock.add(boardMs: boardMs, macMs: macMs) }
-            if case let .key(row, col, true, _) = line { lastKey = (row, col) }
+            switch line {
+            case let .key(row, col, pressed, _):
+                if pressed {
+                    lastKey = (row, col)
+                    pressedKeys.insert("\(row),\(col)")
+                } else {
+                    pressedKeys.remove("\(row),\(col)")
+                }
+            case let .layer(highest, _, _):
+                currentLayer = highest
+            default:
+                break
+            }
             recorder?.record(line, receivedMacMs: macMs, offsetMs: boardClock.estimate?.offsetMs)
         }
         keyboard.start()
@@ -164,13 +234,22 @@ final class Station {
         let name = key.name
         row.link.onMessage = { [weak row] message, received, clock in
             recording.current?.record(message, from: name, receivedMacMs: received, offsetMs: clock?.offsetMs)
-            if case .frame = message { return }
-            Task { @MainActor [weak row] in row?.take(message) }
+            switch message {
+            case let .frame(frame):
+                Task { @MainActor [weak row] in row?.hand = frame.landmarks }
+            case let .picture(picture):
+                Task { @MainActor [weak row] in row?.picture = picture.jpeg }
+            default:
+                Task { @MainActor [weak row] in row?.take(message) }
+            }
         }
         row.link.onConnection = { [weak row] connected, note in
             recording.current?.note("link", ["device": name, "connected": connected, "note": note])
-            Task { @MainActor [weak row] in
+            Task { @MainActor [weak row, weak self] in
                 row?.linked(connected, note: note)
+                // Pictures flow only while this window is showing them.
+                if connected, let row, self?.showPictures == true { row.link.send(.pictures(true)) }
+                if !connected { row?.picture = nil }
             }
         }
         row.link.onClock = { [weak row] estimate in
@@ -182,9 +261,12 @@ final class Station {
 
     // MARK: Cameras
 
+    /// The front camera, nearest the keys, also listens for switch clicks while it runs.
     func start(_ row: DeviceRow) {
-        row.link.send(.start(row.wanted))
-        recorder?.note("start", ["device": row.key.name, "settings": Self.describe(row.wanted)])
+        var settings = row.wanted
+        settings.sound = row.role == .front
+        row.link.send(.start(settings))
+        recorder?.note("start", ["device": row.key.name, "settings": Self.describe(settings)])
     }
 
     func stop(_ row: DeviceRow) {
@@ -234,6 +316,86 @@ final class Station {
         recorder = nil
     }
 
+    // MARK: Keymap
+
+    private struct FirmwareLayout: Sendable {
+        var keymap: Keymap
+        var names: KeycodeTable
+        var wiring: KeyboardWiring
+    }
+
+    private func firmwareLayout() throws -> FirmwareLayout {
+        guard let repository = firmwareRepository else {
+            throw ViaKeyboard.Failure(description: "the Mac app was started without -firmware, so it has no layout to compare with")
+        }
+        let firmware = repository.appendingPathComponent("firmware")
+        let keycodes = try JSONDecoder().decode([String: UInt16].self, from: Data(contentsOf: firmware.appendingPathComponent("keycodes.json")))
+        let source = try String(contentsOf: firmware.appendingPathComponent("thumbfit/keymaps/thumbfit/keymap.c"), encoding: .utf8)
+        return FirmwareLayout(
+            keymap: try Keymap(keymapC: source, keycodes: keycodes),
+            names: KeycodeTable(keycodes: keycodes, keymapC: source),
+            wiring: try JSONDecoder().decode(KeyboardWiring.self, from: Data(contentsOf: firmware.appendingPathComponent("matrix.json")))
+        )
+    }
+
+    /// Reads every layer from the keyboard and lists where it differs from the firmware files. Changes nothing.
+    func compareKeymap() async {
+        keymapBusy = true
+        defer { keymapBusy = false }
+        do {
+            let layout = try firmwareLayout()
+            let shape = (rows: layout.keymap.layers[0].count, cols: layout.keymap.layers[0][0].count)
+            let live = try await Task.detached { try ViaKeyboard.readKeymap(rows: shape.rows, cols: shape.cols) }.value
+            let differences = KeyDifference.between(live: live, files: layout.keymap, names: layout.names, wiring: layout.wiring)
+            keymapDifferences = differences
+            liveKeymap = live
+            keyNames = layout.names
+            keymapNote = differences.isEmpty
+                ? "The keyboard matches the firmware files on every layer."
+                : "The keyboard differs from the firmware files in \(differences.count) place\(differences.count == 1 ? "" : "s")."
+            logLayout("read", ["differences": differences.count])
+        } catch {
+            keymapNote = "Could not compare the keymap: \(error)"
+        }
+    }
+
+    /// Writes exactly the differences on screen, then reads the whole keymap back. Only the Apply button calls this.
+    func applyKeymap() async {
+        guard let differences = keymapDifferences, !differences.isEmpty else { return }
+        keymapBusy = true
+        defer { keymapBusy = false }
+        do {
+            let keys = differences.map { (layer: $0.layer, row: $0.row, col: $0.col, code: $0.wanted) }
+            try await Task.detached { try ViaKeyboard.write(keys) }.value
+            logLayout("apply", ["keys": differences.map { ["layer": $0.layerName, "position": $0.position, "from": $0.liveName, "to": $0.wantedName] }])
+            await compareKeymap()
+            keymapNote = (keymapDifferences?.isEmpty ?? false)
+                ? "Applied \(differences.count) change\(differences.count == 1 ? "" : "s"); the read-back matches the firmware files on every layer."
+                : "Applied, but the read-back still differs in \(keymapDifferences?.count ?? 0) place(s)."
+            logLayout("verify", ["differences": keymapDifferences?.count ?? -1])
+        } catch {
+            keymapNote = "Could not apply the keymap: \(error)"
+        }
+    }
+
+    /// `layout-history.jsonl` beside the sessions: every read, write and check, with its time.
+    private func logLayout(_ kind: String, _ fields: [String: Any]) {
+        var line = fields
+        line["kind"] = kind
+        line["macMs"] = Date().timeIntervalSince1970 * 1000
+        guard var data = try? JSONSerialization.data(withJSONObject: line, options: [.sortedKeys]) else { return }
+        data.append(0x0A)
+        let url = sessionsRoot.appendingPathComponent("layout-history.jsonl")
+        try? FileManager.default.createDirectory(at: sessionsRoot, withIntermediateDirectories: true)
+        if let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            handle.write(data)
+            try? handle.close()
+        } else {
+            try? data.write(to: url)
+        }
+    }
+
     // MARK: Roles and reports
 
     func setRole(_ role: CameraRole?, for row: DeviceRow) {
@@ -249,7 +411,8 @@ final class Station {
     /// for sessions recorded before roles were saved.
     func makeReport(for folder: URL, roles: [String: CameraRole] = [:]) {
         do {
-            let report = try SessionReport.read(folder: folder, roles: roles)
+            var report = try SessionReport.read(folder: folder, roles: roles)
+            report.debounce = firmwareRepository.map { Firmware.debounce(repository: $0) }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             try encoder.encode(report).write(to: folder.appendingPathComponent("report.json"), options: [.atomic])
@@ -284,6 +447,12 @@ final class Station {
         case "session/posture":
             // Whether both hands rest on the keyboard as if typing; recorded into the running session.
             recorder?.note("posture", ["typing": query["typing"] == "true", "note": query["note"] ?? ""])
+        case "keyboard/target":
+            // Lights one key on screen for an instruction; no row and column clears it.
+            setTarget(row: query["row"].flatMap(Int.init), col: query["col"].flatMap(Int.init))
+        case "keymap/compare":
+            // Reading and comparing only: writing the keyboard is the Apply button, a person's click.
+            Task { await compareKeymap() }
         case "role":
             for row in targets { setRole(query["role"].flatMap(CameraRole.init(rawValue:)), for: row) }
         case "report":
@@ -324,12 +493,22 @@ final class Station {
             var fields: [String: Any] = ["name": row.key.name, "status": row.status, "connected": row.connected]
             if let clock = row.clock { fields["clockErrorMs"] = clock.errorMs }
             if let camera = row.camera { fields["running"] = camera.running }
+            if let microphone = row.stats?.microphone { fields["microphone"] = microphone }
             return fields
         }
         let status: [String: Any] = [
             "macMs": Date().timeIntervalSince1970 * 1000, "devices": devices,
             "session": recorder?.folder.path ?? NSNull(), "notice": notice,
             "keyboard": ["status": keyboardStatus, "clockErrorMs": boardClock.estimate?.errorMs ?? NSNull()] as [String: Any],
+            "keyboard view": [
+                "drawn": drawing?.keys.count ?? 0, "layer": currentLayer, "target": target ?? NSNull(),
+                "pressed": Array(pressedKeys), "labelled": liveKeymap != nil,
+            ] as [String: Any],
+            "pictures": Dictionary(uniqueKeysWithValues: rows.map { ($0.key.name, $0.picture?.count ?? 0) }),
+            "keymap": [
+                "note": keymapNote,
+                "differences": keymapDifferences.map { $0.map { ["layer": $0.layerName, "position": $0.position, "keyboard": $0.liveName, "files": $0.wantedName] } } ?? NSNull(),
+            ] as [String: Any],
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: status, options: [.prettyPrinted, .sortedKeys]) else { return }
         try? FileManager.default.createDirectory(at: sessionsRoot, withIntermediateDirectories: true)
@@ -344,6 +523,7 @@ final class Station {
         var fields: [String: Any] = ["lens": settings.lens.rawValue, "fps": settings.framesPerSecond, "zoom": settings.zoom]
         if let shutter = settings.shutter { fields["shutter"] = shutter }
         if let iso = settings.iso { fields["iso"] = iso }
+        if settings.sound { fields["sound"] = true }
         return fields
     }
 

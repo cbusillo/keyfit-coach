@@ -14,6 +14,8 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
     /// own thresholds, which this does not change.
     public var pickUp = 0.7
     public var autostart = false
+    /// Record sound onsets (switch clicks) alongside the video. Off unless asked for.
+    public var sound = false
 
     public enum Lens: String, Codable, CaseIterable, Sendable {
         case wide, ultraWide, telephoto, dual, dualWide, triple
@@ -43,6 +45,7 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
         iso = value("-iso").flatMap(Double.init)
         if let zoom = value("-zoom").flatMap(Double.init) { self.zoom = zoom }
         if let pickUp = value("-pickup").flatMap(Double.init) { self.pickUp = pickUp }
+        if let sound = value("-sound") { self.sound = sound == "true" }
         autostart = arguments.contains("-autostart")
     }
 }

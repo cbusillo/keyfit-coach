@@ -60,6 +60,8 @@ final class CameraModel {
             start()
         case .stop:
             stop()
+        case let .pictures(on):
+            engine.sendPictures(on)
         case .clock:
             break
         }
@@ -111,18 +113,13 @@ final class CameraModel {
         case .background: "background"
         @unknown default: "unknown"
         }
-        let access = switch AVCaptureDevice.authorizationStatus(for: .video) {
-        case .authorized: "authorized"
-        case .denied: "denied"
-        case .restricted: "restricted"
-        case .notDetermined: "notDetermined"
-        @unknown default: "unknown"
-        }
+        let access = Self.describe(AVCaptureDevice.authorizationStatus(for: .video))
         engine.outbox.send(
             .state(DeviceStateRecord(
                 wallMs: Date().timeIntervalSince1970 * 1000,
                 reason: reason,
                 cameraAccess: access,
+                microphoneAccess: Self.describe(AVCaptureDevice.authorizationStatus(for: .audio)),
                 unlocked: application.isProtectedDataAvailable,
                 appState: appState,
                 running: running,
@@ -130,6 +127,16 @@ final class CameraModel {
                 screenBrightness: screen.map { Double($0.brightness) }
             ))
         )
+    }
+
+    private static func describe(_ status: AVAuthorizationStatus) -> String {
+        switch status {
+        case .authorized: "authorized"
+        case .denied: "denied"
+        case .restricted: "restricted"
+        case .notDetermined: "notDetermined"
+        @unknown default: "unknown"
+        }
     }
 
     func start() {
@@ -140,6 +147,13 @@ final class CameraModel {
         Task {
             let granted = await AVCaptureDevice.requestAccess(for: .video)
             reportDeviceState(granted ? "camera access granted" : "camera access refused")
+            if settings.sound {
+                if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+                    reportDeviceState("asking for microphone access on the device")
+                }
+                let heard = await AVCaptureDevice.requestAccess(for: .audio)
+                reportDeviceState(heard ? "microphone access granted" : "microphone access refused")
+            }
             let device = UIDevice.current
             engine.start(
                 settings,
