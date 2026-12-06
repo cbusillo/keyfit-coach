@@ -14,6 +14,7 @@
                 <button data-tab="learn" class="active">Learn</button>
                 <button data-tab="thumb">Thumb test</button>
                 <button data-tab="camera">Camera</button>
+                <button data-tab="baseline">Baseline</button>
                 <button data-tab="results">Results</button>
             </nav>
             <div class="status">
@@ -89,11 +90,34 @@
                     <div id="camera-devices" class="camera-devices"></div>
                 </div>
 
+                <div data-panel="baseline" hidden>
+                    <p class="prompt">Typing baseline on your usual keyboard</p>
+                    <p class="hint">
+                        Type the passage on your usual keyboard, at your normal pace and with your
+                        normal fingers; this records how you type today, before any retraining. A
+                        wrong key holds the cursor until you type the right one. The split keyboard
+                        is not used here.
+                    </p>
+                    <div class="controls">
+                        <input
+                            id="baseline-keyboard"
+                            value="MX Mechanical"
+                            aria-label="Which keyboard you are typing on"
+                        />
+                        <button id="baseline-start">Start a passage</button>
+                        <button id="baseline-stop" class="secondary" hidden>Stop</button>
+                    </div>
+                    <p id="baseline-text" class="baseline-text"></p>
+                    <p id="baseline-status" class="hint"></p>
+                </div>
+
                 <div data-panel="results" hidden>
                     <p class="hint" id="results-summary"></p>
                     <div class="results">
                         <table id="thumb-results"></table>
                         <table id="lesson-results"></table>
+                        <table id="baseline-results"></table>
+                        <table id="baseline-keys"></table>
                         <table id="posture-results"></table>
                         <table id="thumb-misses"></table>
                         <table id="trust-results"></table>

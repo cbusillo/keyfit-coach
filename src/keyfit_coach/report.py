@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from .baseline import BaselineKey, BaselineRun, baseline_keys, baseline_runs
 from .thumb_report import (
     TapHoldKey,
     ThumbPosition,
@@ -56,6 +57,8 @@ class Report:
     thumb_misses: list[WrongKey]
     trust_check: list[TrustRow]
     tap_hold: list[TapHoldKey]
+    baseline_runs: list[BaselineRun]
+    baseline_keys: list[BaselineKey]
 
     def to_json(self) -> dict:
         return asdict(self)
@@ -179,6 +182,8 @@ def build_report(trials: list[dict]) -> Report:
         thumb_misses=wrong_keys(trials),
         trust_check=trust_check(trials),
         tap_hold=tap_hold_keys(trials),
+        baseline_runs=baseline_runs(trials),
+        baseline_keys=baseline_keys(trials),
     )
 
 

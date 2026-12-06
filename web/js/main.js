@@ -1,3 +1,4 @@
+import { BaselineTyping } from "./baseline.js";
 import { Board } from "./board.js";
 import { CameraPanel } from "./camera-panel.js";
 import { Keycodes, parseCustomKeycodes } from "./keycodes.js";
@@ -21,7 +22,7 @@ import { fillTable } from "./tables.js";
 import { KeyboardView } from "./view.js";
 
 const WHEEL_MATCH_MS = 300;
-const TABS = ["learn", "thumb", "camera", "results"];
+const TABS = ["learn", "thumb", "camera", "baseline", "results"];
 
 const byId = (id) => document.getElementById(id);
 
@@ -153,6 +154,12 @@ class App {
             save,
             newSessionId,
         });
+        this.baseline = new BaselineTyping({
+            save,
+            newSessionId,
+            show: (text, position, wrong) => showPassage(text, position, wrong),
+            done: (summary) => this.finishBaseline(summary),
+        });
         this.tapHold = new TapHoldCounter({ save, session: newSessionId() });
         this.tapHold.reportRegularly();
         this.refreshLabels();
@@ -172,7 +179,7 @@ class App {
     }
 
     isBusy() {
-        return this.lessons.running || this.thumbTest.running;
+        return this.lessons.running || this.thumbTest.running || this.baseline.running;
     }
 
     onBoard(type, handler) {
@@ -214,6 +221,8 @@ class App {
         byId("thumb-start").addEventListener("click", () => this.startThumbTest("thumb"));
         byId("thumb-trust").addEventListener("click", () => this.startThumbTest("trust"));
         byId("thumb-stop").addEventListener("click", () => this.stopRuns());
+        byId("baseline-start").addEventListener("click", () => void this.startBaseline());
+        byId("baseline-stop").addEventListener("click", () => this.stopRuns());
         for (const tab of /** @type {NodeListOf<HTMLElement>} */ (
             document.querySelectorAll("nav button")
         )) {
@@ -344,12 +353,27 @@ class App {
 
     setRunning(running, stopButtonId) {
         document.body.classList.toggle("running", running);
-        for (const id of ["learn-start", "thumb-start", "thumb-trust"]) {
+        for (const id of ["learn-start", "thumb-start", "thumb-trust", "baseline-start"]) {
             byId(id).hidden = running;
         }
-        for (const id of ["learn-stop", "thumb-stop"]) {
+        for (const id of ["learn-stop", "thumb-stop", "baseline-stop"]) {
             byId(id).hidden = !(running && id === stopButtonId);
         }
+    }
+
+    async startBaseline() {
+        const keyboard = /** @type {HTMLInputElement} */ (byId("baseline-keyboard")).value.trim();
+        this.setRunning(true, "baseline-stop");
+        byId("baseline-status").textContent =
+            "Type the passage. Mistakes are counted; just carry on.";
+        await this.baseline.start(keyboard || "Other keyboard");
+    }
+
+    finishBaseline(summary) {
+        this.setRunning(false);
+        byId("baseline-status").textContent =
+            `${summary.wordsPerMinute} words a minute, ${Math.round(summary.accuracy * 100)}% accurate ` +
+            `(${summary.mistakes} mistakes in ${summary.characters} characters). Saved. Start another for a steadier number.`;
     }
 
     async startLessons() {
@@ -366,6 +390,7 @@ class App {
     stopRuns() {
         this.lessons.stop();
         this.thumbTest.stop();
+        this.baseline.stop();
         this.setRunning(false);
     }
 
@@ -432,6 +457,7 @@ class App {
         renderTrustCheck(report.trust_check);
         renderTapHold(report.tap_hold);
         this.renderLessonResults(report.lesson_items);
+        renderBaseline(report.baseline_runs, report.baseline_keys);
         this.cameraPanel.renderResults(report.posture);
         byId("results-summary").textContent = summarize(report, this.layout);
     }
@@ -451,6 +477,42 @@ class App {
             rows,
         );
     }
+}
+
+function showPassage(text, position, wrong) {
+    const span = (className, part) =>
+        Object.assign(document.createElement("span"), { className, textContent: part });
+    byId("baseline-text").replaceChildren(
+        span("typed", text.slice(0, position)),
+        span(wrong ? "next wrong" : "next", text[position] ?? ""),
+        span("ahead", text.slice(position + 1)),
+    );
+}
+
+function renderBaseline(runs, keys) {
+    fillTable(
+        byId("baseline-results"),
+        "Typing baseline on other keyboards (your normal speed)",
+        ["When", "Keyboard", "Words a minute", "Accuracy"],
+        runs.map((run) => [
+            new Date(run.at).toLocaleString(),
+            run.keyboard,
+            run.words_per_minute,
+            `${Math.round(run.accuracy * 100)}%`,
+        ]),
+    );
+    fillTable(
+        byId("baseline-keys"),
+        "Baseline keys, slowest first (time from the previous key)",
+        ["Keyboard", "Key", "Median ms", "Mistakes", "Presses"],
+        keys.map((key) => [
+            key.keyboard,
+            key.character === " " ? "space" : key.character,
+            key.median_ms ?? "–",
+            `${Math.round(key.error_rate * 100)}%`,
+            key.presses,
+        ]),
+    );
 }
 
 function actionName(itemId) {

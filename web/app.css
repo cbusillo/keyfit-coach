@@ -515,3 +515,23 @@ th {
     padding: 5px 8px;
     width: 13em;
 }
+
+.baseline-text {
+    font-family: ui-monospace, Menlo, monospace;
+    font-size: 22px;
+    line-height: 1.6;
+    max-width: 60ch;
+}
+
+.baseline-text .typed {
+    color: var(--muted);
+}
+
+.baseline-text .next {
+    background: #3a4f6b;
+    border-radius: 3px;
+}
+
+.baseline-text .next.wrong {
+    background: #8b3a3a;
+}

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TypeGuard
 
 DEFAULT_DATA_DIR = Path.home() / "Library/Application Support/keyfit-coach"
-TRIAL_KINDS = {"thumb", "lesson", "posture", "tapHold"}
+TRIAL_KINDS = {"thumb", "lesson", "posture", "tapHold", "baseline", "baseKey"}
 
 
 def data_dir() -> Path:
