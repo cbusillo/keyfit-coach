@@ -24,6 +24,7 @@ targets:
     platform: iOS
     sources:
       - path: Camera
+      - path: Shared
       - path: Resources/Models
         buildPhase: resources
         excludes:

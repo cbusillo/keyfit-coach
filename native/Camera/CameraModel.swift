@@ -28,13 +28,12 @@ final class CameraModel {
         reportCamera()
         waitForKey()
         if settings.autostart { start() }
-        UIDevice.current.isBatteryMonitoringEnabled = true
         Task { await reportPowerEvery30Seconds() }
     }
 
     /// The screen's brightness before dimming, restored when the camera stops.
     private var brightnessBeforeDim: CGFloat?
-    private var lastCPU: (seconds: Double, at: Date)?
+    private var devicePower = DevicePower()
 
     private func reportPowerEvery30Seconds() async {
         while true {
@@ -42,14 +41,6 @@ final class CameraModel {
             reportDeviceState("power")
             try? await Task.sleep(for: .seconds(30))
         }
-    }
-
-    /// This process's CPU time, user and system, in seconds.
-    private static func cpuSeconds() -> Double {
-        var usage = rusage()
-        getrusage(RUSAGE_SELF, &usage)
-        func seconds(_ t: timeval) -> Double { Double(t.tv_sec) + Double(t.tv_usec) / 1_000_000 }
-        return seconds(usage.ru_utime) + seconds(usage.ru_stime)
     }
 
     /// Hides the preview and dims the screen while running with dimScreen; otherwise puts the screen back.
@@ -163,37 +154,11 @@ final class CameraModel {
             screenAwake: application.isIdleTimerDisabled,
             screenBrightness: screen.map { Double($0.brightness) }
         )
-        let power = power()
-        record.batteryPercent = power.battery
-        record.batteryState = power.state
-        record.thermal = power.thermal
-        record.lowPower = power.lowPower
-        record.cpuPercent = power.cpu
-        record.screenDimmed = power.dimmed
+        devicePower.fill(&record)
+        record.screenDimmed = brightnessBeforeDim != nil
         engine.outbox.send(.state(record))
     }
 
-    private func power() -> (battery: Double?, state: String, thermal: String, lowPower: Bool, cpu: Double?, dimmed: Bool) {
-        let device = UIDevice.current
-        let state = switch device.batteryState {
-        case .charging: "charging"
-        case .full: "full"
-        case .unplugged: "unplugged"
-        default: "unknown"
-        }
-        let thermal = switch ProcessInfo.processInfo.thermalState {
-        case .nominal: "nominal"
-        case .fair: "fair"
-        case .serious: "serious"
-        case .critical: "critical"
-        @unknown default: "unknown"
-        }
-        let now = (seconds: Self.cpuSeconds(), at: Date())
-        let cpu = lastCPU.map { (now.seconds - $0.seconds) / now.at.timeIntervalSince($0.at) * 100 }
-        lastCPU = now
-        return (device.batteryLevel >= 0 ? (Double(device.batteryLevel) * 1000).rounded() / 10 : nil, state, thermal,
-                ProcessInfo.processInfo.isLowPowerModeEnabled, cpu.map { ($0 * 10).rounded() / 10 }, brightnessBeforeDim != nil)
-    }
 
     private static func describe(_ status: AVAuthorizationStatus) -> String {
         switch status {
