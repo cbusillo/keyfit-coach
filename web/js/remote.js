@@ -355,7 +355,9 @@ class RemoteCamera {
             body.localChange = this.localChange;
             this.localChange = null;
         }
-        if (!body.frames.length && !body.preview && !body.device && !body.localChange) {
+        const nothingNew =
+            !body.frames.length && !body.preview && !body.device && !body.localChange;
+        if (nothingNew && !this.tracker.running) {
             return;
         }
         this.sending = true;
