@@ -78,6 +78,8 @@ final class LEDMapping {
     /// How far through the run, for the screen.
     var step: Int { position + 1 }
     private(set) var found: [String: Int] = [:]
+    /// Every light and every press, in order, so a run that goes wrong can be read afterwards.
+    private(set) var events: [[String: Any]] = []
     private(set) var lastPress = ""
     private(set) var finished = false
     private var deadline = Date.distantFuture
@@ -106,6 +108,7 @@ final class LEDMapping {
         guard !finished, position < indices.count else { return }
         found[key] = index
         lastPress = key
+        events.append(["kind": "press", "led": index, "key": key, "macMs": Date().timeIntervalSince1970 * 1000])
         deadline = .distantPast // advance on the next tick
     }
 
@@ -113,10 +116,12 @@ final class LEDMapping {
         finished = true
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+        station.logMapping(events, found: found, quick: indices.count < LEDSender.count)
         station.finishMapping(found, quick: indices.count < LEDSender.count)
     }
 
     private func light(_ station: Station) {
+        events.append(["kind": "light", "led": index, "macMs": Date().timeIntervalSince1970 * 1000])
         station.ledSender.want([index: Self.glow])
         deadline = Date().addingTimeInterval(Self.waitSeconds)
     }
@@ -236,6 +241,24 @@ extension Station {
             }
         }
         return map
+    }
+
+    /// `mapping-runs.jsonl` beside the sessions: one line per run with every light and press.
+    func logMapping(_ events: [[String: Any]], found: [String: Int], quick: Bool) {
+        nonisolated(unsafe) let line: [String: Any] = [
+            "kind": quick ? "quick" : "full", "macMs": Date().timeIntervalSince1970 * 1000,
+            "found": found, "events": events,
+        ]
+        guard var data = try? JSONSerialization.data(withJSONObject: line, options: [.sortedKeys]) else { return }
+        data.append(0x0A)
+        let url = sessionsRoot.appendingPathComponent("mapping-runs.jsonl")
+        if let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            handle.write(data)
+            try? handle.close()
+        } else {
+            try? data.write(to: url)
+        }
     }
 
     func testLEDs(_ which: String) {

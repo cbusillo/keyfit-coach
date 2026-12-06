@@ -48,7 +48,7 @@ struct StationView: View {
                 Toggle("Keyboard LEDs follow the screen", isOn: $station.ledsOn)
                 Text(station.ledNote).font(.footnote).foregroundStyle(.secondary)
                 Spacer()
-                Button("Map the keyboard's LEDs") { station.startQuickMapping() }
+                Button("Map every LED (about 5 minutes)") { station.startMapping() }
             }
             Divider()
             Text("Cameras").font(.headline)
