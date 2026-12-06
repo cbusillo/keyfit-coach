@@ -15,7 +15,7 @@ final class HandTracker: @unchecked Sendable {
         var delegate: String
         var thumb: ThumbPosture?
         var handScore: Double?
-        var tipInPicture: [Double]?
+        var landmarks: [[Double]]?
     }
 
     private struct Pending: Sendable {
@@ -102,8 +102,7 @@ final class HandTracker: @unchecked Sendable {
             let metres = world.map { Point3(x: Double($0.x), y: Double($0.y), z: Double($0.z)) }
             reading.thumb = thumbPosture(image: picture, world: metres, aspect: done.aspect)
             reading.handScore = result.handedness.first?.first.map { Double($0.score) }
-            let tip = picture[HandJoint.thumbTip.rawValue]
-            reading.tipInPicture = [tip.x, tip.y]
+            reading.landmarks = picture.map { [($0.x * 10_000).rounded() / 10_000, ($0.y * 10_000).rounded() / 10_000] }
         }
         report(reading)
     }

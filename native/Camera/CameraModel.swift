@@ -8,7 +8,8 @@ final class CameraModel {
     var settings: CaptureSettings
     var running = false
     var stats: StatsRecord?
-    var tip: [Double]?
+    /// The latest tracked hand, nil when the last tracked frame had none.
+    var hand: [[Double]]?
     var markLabel = "key"
     let engine = CaptureEngine()
 
@@ -19,7 +20,7 @@ final class CameraModel {
     init(arguments: [String] = ProcessInfo.processInfo.arguments) {
         settings = CaptureSettings(arguments: arguments)
         engine.onStats = { [weak self] stats in Task { @MainActor in self?.stats = stats } }
-        engine.onTip = { [weak self] tip in Task { @MainActor in self?.tip = tip } }
+        engine.onHand = { [weak self] hand in Task { @MainActor in self?.hand = hand } }
         watchDeviceState()
         keepScreenAwake()
         reportDeviceState("launch")

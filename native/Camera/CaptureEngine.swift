@@ -2,7 +2,7 @@
 import KeyFitKit
 import UIKit
 
-/// Owns the capture session. Everything here runs on `queue`; the screen gets copies through `onStats` and `onTip`.
+/// Owns the capture session. Everything here runs on `queue`; the screen gets copies through `onStats` and `onHand`.
 final class CaptureEngine: NSObject, @unchecked Sendable {
     let session = AVCaptureSession()
     let readings = ReadingsFile()
@@ -13,13 +13,15 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
     private var tracker: HandTracker?
     private var frames = FrameStats()
     private var tracked = FrameStats()
+    private var withHand = FrameStats()
     private var frameCount = 0
     private var brightness: Double?
     private var lastStatsAt = 0.0
     private var lastTrackMs: Double?
 
     var onStats: (@Sendable (StatsRecord) -> Void)?
-    var onTip: (@Sendable ([Double]?) -> Void)?
+    /// The tracked hand's 21 points in picture coordinates after every tracked frame, nil when no hand was found.
+    var onHand: (@Sendable ([[Double]]?) -> Void)?
 
     private static let brightnessEvery = 15
     private static let statsEverySeconds = 1.0
@@ -108,6 +110,7 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
         apply(wanted, to: chosen)
         frames = FrameStats()
         tracked = FrameStats()
+        withHand = FrameStats()
     }
 
     private func apply(_ wanted: CaptureSettings, to device: AVCaptureDevice) {
@@ -148,6 +151,7 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
     private func trackerFinished(_ result: HandTracker.Result) {
         queue.async { [self] in
             tracked.add(frameAt: result.captureS)
+            if result.thumb != nil { withHand.add(frameAt: result.captureS) }
             lastTrackMs = result.trackMs
             let record = FrameRecord(
                 captureS: result.captureS,
@@ -155,10 +159,11 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
                 trackMs: result.trackMs,
                 exposureMs: (device?.exposureDuration.seconds ?? 0) * 1000,
                 thumb: result.thumb,
-                handScore: result.handScore
+                handScore: result.handScore,
+                landmarks: result.landmarks
             )
             readings.write(record)
-            onTip?(result.tipInPicture)
+            onHand?(result.landmarks)
         }
     }
 
@@ -178,6 +183,7 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
             zoom: Double(device.videoZoomFactor),
             brightness: brightness.map { ($0 * 10).rounded() / 10 },
             trackedPerSecond: (tracked.framesPerSecond * 10).rounded() / 10,
+            handsPerSecond: (withHand.framesPerSecond * 10).rounded() / 10,
             trackMs: lastTrackMs.map { ($0 * 10).rounded() / 10 }
         )
         readings.write(record, echo: true)

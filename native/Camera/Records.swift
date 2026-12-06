@@ -32,6 +32,8 @@ struct StatsRecord: Codable, Sendable {
     var zoom: Double
     var brightness: Double?
     var trackedPerSecond: Double
+    /// Tracked frames per second that contained a hand.
+    var handsPerSecond: Double
     var trackMs: Double?
 }
 
@@ -44,6 +46,8 @@ struct FrameRecord: Codable, Sendable {
     var exposureMs: Double
     var thumb: ThumbPosture?
     var handScore: Double?
+    /// All 21 hand points in picture coordinates (0 to 1), for checks that need more than the thumb.
+    var landmarks: [[Double]]?
 }
 
 /// What the device lets the app do right now, written at launch and on every change, so the Mac can say exactly

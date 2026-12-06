@@ -16,7 +16,7 @@ struct ContentView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            PreviewView(session: model.engine.session, tip: model.tip) { point in
+            PreviewView(session: model.engine.session, hand: model.running ? model.hand : nil, showsNoHand: model.running) { point in
                 model.engine.mark(label: model.markLabel, point: point)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
