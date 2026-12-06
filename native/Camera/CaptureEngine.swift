@@ -51,8 +51,10 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
     func start(_ wanted: CaptureSettings, device: String, system: String, cameraAccess: String) {
         queue.async { [self] in
             if tracker == nil {
-                tracker = HandTracker { [weak self] result in self?.trackerFinished(result) }
                 writeInventory(device: device, system: system, cameraAccess: cameraAccess)
+            }
+            if tracker?.pickUp != wanted.pickUp {
+                tracker = HandTracker(pickUp: wanted.pickUp) { [weak self] result in self?.trackerFinished(result) }
             }
             configure(wanted)
             if !session.isRunning { session.startRunning() }
@@ -184,6 +186,7 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
             brightness: brightness.map { ($0 * 10).rounded() / 10 },
             trackedPerSecond: (tracked.framesPerSecond * 10).rounded() / 10,
             handsPerSecond: (withHand.framesPerSecond * 10).rounded() / 10,
+            pickUp: tracker?.pickUp,
             trackMs: lastTrackMs.map { ($0 * 10).rounded() / 10 }
         )
         readings.write(record, echo: true)

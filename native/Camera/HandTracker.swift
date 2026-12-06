@@ -30,10 +30,14 @@ final class HandTracker: @unchecked Sendable {
     private let pending = OSAllocatedUnfairLock<Pending?>(initialState: nil)
     private static let log = Logger(subsystem: "com.shinycomputers.keyfit.camera", category: "tracker")
 
-    private static let detectionConfidence: Float = 0.7
+    /// Keeping a tracked hand: how sure the model must be that a hand is still there, and that it is the same hand.
+    private static let presenceConfidence: Float = 0.7
     private static let trackingConfidence: Float = 0.6
 
-    init(finished: @escaping @Sendable (Result) -> Void) {
+    let pickUp: Double
+
+    init(pickUp: Double, finished: @escaping @Sendable (Result) -> Void) {
+        self.pickUp = pickUp
         let slot = OSAllocatedUnfairLock<HandTracker?>(initialState: nil)
         let handler: HandLandmarkerOptions.LiveStreamResultHandler = { outcome, _ in
             slot.withLock { $0 }?.didFinish(try? outcome.get(), report: finished)
@@ -44,8 +48,8 @@ final class HandTracker: @unchecked Sendable {
                 baseOptions: BaseOptions(modelAssetPath: modelPath, delegate: delegate),
                 runningMode: .liveStream,
                 numHands: 1,
-                minHandDetectionConfidence: Self.detectionConfidence,
-                minHandPresenceConfidence: Self.detectionConfidence,
+                minHandDetectionConfidence: Float(pickUp),
+                minHandPresenceConfidence: Self.presenceConfidence,
                 minTrackingConfidence: Self.trackingConfidence,
                 liveStreamResultHandler: handler
             )

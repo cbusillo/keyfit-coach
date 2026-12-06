@@ -34,6 +34,8 @@ struct StatsRecord: Codable, Sendable {
     var trackedPerSecond: Double
     /// Tracked frames per second that contained a hand.
     var handsPerSecond: Double
+    /// The detector's pick-up threshold for a hand not yet tracked.
+    var pickUp: Double?
     var trackMs: Double?
 }
 

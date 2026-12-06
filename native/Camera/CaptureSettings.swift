@@ -1,7 +1,7 @@
 import Foundation
 
 /// What the camera should do. Launch arguments can set every field, so an agent can run a device without touching it:
-/// `-lens wide|ultraWide|telephoto|dual|dualWide|triple -fps 120 -shutter 0.002 -iso 800 -zoom 1.5 -autostart`.
+/// `-lens wide|ultraWide|telephoto|dual|dualWide|triple -fps 120 -shutter 0.002 -iso 800 -zoom 1.5 -pickup 0.5 -autostart`.
 struct CaptureSettings: Codable, Equatable, Sendable {
     var lens: Lens = .wide
     var framesPerSecond = 60
@@ -10,6 +10,9 @@ struct CaptureSettings: Codable, Equatable, Sendable {
     /// Locked ISO; used only with a locked shutter. Nil keeps the current ISO.
     var iso: Double?
     var zoom = 1.0
+    /// How sure the hand detector must be to pick up a hand that is not yet tracked. Keeping a tracked hand uses its
+    /// own thresholds, which this does not change.
+    var pickUp = 0.7
     var autostart = false
 
     enum Lens: String, Codable, CaseIterable, Sendable {
@@ -39,6 +42,7 @@ struct CaptureSettings: Codable, Equatable, Sendable {
         shutter = value("-shutter").flatMap(Double.init)
         iso = value("-iso").flatMap(Double.init)
         if let zoom = value("-zoom").flatMap(Double.init) { self.zoom = zoom }
+        if let pickUp = value("-pickup").flatMap(Double.init) { self.pickUp = pickUp }
         autostart = arguments.contains("-autostart")
     }
 }
