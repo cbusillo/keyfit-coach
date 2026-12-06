@@ -18,7 +18,8 @@ reaches the console), and the right ball scrolls while `;` is held on the mouse 
   It rewrites the keymap block and `firmware/matrix.json` (which matrix position each drawn key is).
 - Build and flash the left half: `firmware/flash.sh left`, then hold the left thumb Nav key and
   press B. Only the USB half can be flashed; keymap changes need only the left.
-- Read the raw console: `uv run firmware/tools/console.py 30`.
+- Read the console: the KeyFit Mac app (`native/`) shows the keyboard and records every console line into each
+  session's `keyboard.jsonl`.
 
 The console line formats are listed in the keymap above `housekeeping_task_user`.
 

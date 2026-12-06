@@ -28,6 +28,39 @@ final class SessionRecorder: @unchecked Sendable {
         }
     }
 
+    /// A keyboard console line, written to `keyboard.jsonl` with its board time and, once the board clock is known,
+    /// its Mac time. `offsetMs` is Mac time minus board time.
+    func record(_ line: KeyboardLine, receivedMacMs: Double, offsetMs: Double?) {
+        queue.async { [self] in
+            var fields: [String: Any] = ["kind": line.kind, "receivedMacMs": receivedMacMs]
+            switch line {
+            case let .key(row, col, pressed, _):
+                fields["row"] = row
+                fields["col"] = col
+                fields["pressed"] = pressed
+            case let .layer(highest, mask, _):
+                fields["highest"] = highest
+                fields["mask"] = mask
+            case let .move(side, x, y, _):
+                fields["side"] = side
+                fields["x"] = x
+                fields["y"] = y
+            case let .scroll(vertical, horizontal, _):
+                fields["vertical"] = vertical
+                fields["horizontal"] = horizontal
+            case let .speed(percent):
+                fields["percent"] = percent
+            case .tick:
+                break
+            }
+            if let boardMs = line.boardMs {
+                fields["boardMs"] = boardMs
+                if let offsetMs { fields["macMs"] = boardMs + offsetMs }
+            }
+            write(fields, to: "keyboard.jsonl")
+        }
+    }
+
     func note(_ kind: String, _ fields: [String: Any]) {
         nonisolated(unsafe) let fields = fields
         queue.async { [self] in
