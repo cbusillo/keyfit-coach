@@ -1,8 +1,8 @@
 {
-    "name": "keyfit-coach-web",
+    "name": "keyfit-coach-firmware-tools",
     "private": true,
     "type": "module",
     "scripts": {
-        "test": "node --test web/test/*.test.js"
+        "test": "node --test firmware/tools/via/*.test.mjs"
     }
 }
