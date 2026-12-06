@@ -8,7 +8,9 @@ coach is gone.
 ## Firmware
 
 On v1, Shift is the bottom key of each outer column and Enter is the right outer home key; `'`
-moved up beside it, and `[` `]` are on the Sym layer. The left ball is off (its motion still
+moved up beside it, and `[` `]` are on the Sym layer. The left outer column is Cmd (home row), Tab (top
+letter row) and Esc (number row), with `` ` `` on the Sym layer above Cmd. The 10° thumb keys tap Space and
+Backspace and hold Nav and Sym. The left ball is off (its motion still
 reaches the console), and the right ball scrolls while `;` is held on the mouse layer.
 
 `firmware/thumbfit` is the QMK keyboard folder (`cosmos/thumbfit`); the keymap is
