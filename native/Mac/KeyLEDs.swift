@@ -128,9 +128,11 @@ extension Station {
     static let layerTints: [Int: LEDSender.Color] = [1: (0, 0, 10), 2: (0, 10, 0), 3: (8, 0, 8)]
 
     /// What the LEDs should show now: the targets orange, held keys green, the rest tinted by layer.
+    /// Without a map there is nothing to mirror, so the LEDs are left as they are: clearing them here once wiped a
+    /// lighting test the moment the screen changed.
     func updateLEDs() {
-        guard mapping == nil else { return }
-        guard ledsOn, !ledMap.isEmpty else {
+        guard mapping == nil, !ledMap.isEmpty else { return }
+        guard ledsOn else {
             ledSender.want([:])
             return
         }
