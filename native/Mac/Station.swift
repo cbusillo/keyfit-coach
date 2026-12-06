@@ -49,9 +49,13 @@ final class DeviceRow: @MainActor Identifiable {
         locked = value
     }
 
+    /// Why a message from this device could not be read, from the current connection; nil while all decode.
+    var unreadable: String?
+
     func linked(_ connected: Bool, note: String) {
         self.connected = connected
         self.note = note
+        unreadable = nil
         if connected {
             locked = nil
             lockSeen = false
@@ -69,6 +73,7 @@ final class DeviceRow: @MainActor Identifiable {
             case nil: return "not reachable: \(note)"
             }
         }
+        if let unreadable { return "built from a different version than this Mac: rebuild it (\(unreadable))" }
         // A headset reports hand tracking where a camera reports its camera.
         let sensor = role == .headset ? "hand tracking" : "the camera"
         if let access = state?.cameraAccess, access == "denied" || access == "restricted" {
@@ -333,6 +338,10 @@ final class Station {
         }
         row.link.onClock = { [weak row] estimate in
             Task { @MainActor [weak row] in row?.clock = estimate }
+        }
+        row.link.onUnreadable = { [weak row] reason in
+            recording.current?.note("unreadable", ["device": name, "reason": reason])
+            Task { @MainActor [weak row] in row?.unreadable = reason }
         }
         rows.append(row)
         row.link.start()

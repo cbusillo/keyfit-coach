@@ -11,8 +11,13 @@ import os
 final class HandModel {
     static let spaceID = "hands"
 
-    /// The Mac's (or the button's) wish; the window opens or closes the space to match.
-    var wantsTracking: Bool
+    /// The Mac's (or the button's) wish; the window opens or closes the space to match. It outlives the space, which
+    /// the system closes when the headset comes off.
+    var wantsTracking: Bool {
+        didSet { spaceRequest += 1 }
+    }
+    /// Changes whenever the space should be opened or closed again.
+    private(set) var spaceRequest = 0
     private(set) var spaceOpen = false
     private(set) var status = "Waiting to start."
     private(set) var linkNote = "Not approved on the Mac yet."
@@ -20,6 +25,7 @@ final class HandModel {
     private var session: ARKitSession?
     private var authorization = "notDetermined"
     private var sender: Task<Void, Never>?
+    private var power = DevicePower()
 
     init(arguments: [String] = ProcessInfo.processInfo.arguments) {
         // Tracking starts at launch unless told otherwise, so nothing on the headset needs a tap.
@@ -28,6 +34,13 @@ final class HandModel {
         report("launch")
         reportTracking()
         waitForKey()
+        // Also while tracking is off, so heat and charging can be watched between runs.
+        Task { [weak self] in
+            while !Task.isCancelled {
+                self?.report("power")
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
     }
 
     func note(_ text: String) {
@@ -81,10 +94,15 @@ final class HandModel {
         session = nil
         sender?.cancel()
         sender = nil
-        wantsTracking = false
-        status = "Stopped."
+        status = wantsTracking ? "The system closed the space; it opens again when the app is in front." : "Stopped."
         reportTracking()
         report("space closed")
+    }
+
+    /// Back in front with tracking wanted: open the space again.
+    func phaseChanged(_ phase: String) {
+        report("scene \(phase)")
+        if phase == "active", wantsTracking, !spaceOpen { spaceRequest += 1 }
     }
 
     private func readAuthorization() async {
@@ -112,8 +130,13 @@ final class HandModel {
             status = "Tracking."
             reportTracking()
             report("tracking")
-            let outbox = outbox
-            sender = Task.detached { await HandStream(outbox: outbox).run(provider) }
+            let stream = HandStream(outbox: outbox)
+            sender = Task.detached {
+                // Stats go out every second whether or not any hand arrives, so "no hand" reads as no hand, not silence.
+                async let stats: Void = stream.reportEverySecond()
+                await stream.run(provider)
+                _ = await stats
+            }
         }
     }
 
@@ -130,11 +153,13 @@ final class HandModel {
         @unknown default: "unknown"
         }
         // The headset has no camera for apps: its access is hand tracking.
-        outbox.send(.state(DeviceStateRecord(
+        var record = DeviceStateRecord(
             wallMs: Date().timeIntervalSince1970 * 1000, reason: reason, cameraAccess: authorization,
             unlocked: application.isProtectedDataAvailable, appState: appState, running: session != nil,
             screenAwake: false, screenBrightness: nil
-        )))
+        )
+        power.fill(&record)
+        outbox.send(.state(record))
         let device = UIDevice.current
         outbox.send(.inventory(InventoryRecord(
             device: "Apple Vision Pro", system: "\(device.systemName) \(device.systemVersion)", cameraAccess: authorization, lenses: []
@@ -152,8 +177,21 @@ final class HandModel {
 }
 
 /// Turns hand anchor updates into frames, off the main actor, and counts them for the once-a-second stats.
-private struct HandStream {
+private final class HandStream: Sendable {
     let outbox: Outbox
+
+    private struct Counts {
+        var cadence: [HandSides.Side: FrameStats] = [.left: FrameStats(), .right: FrameStats()]
+        var updates = 0
+        var tracked = 0
+        var ages: [Double] = []
+    }
+
+    private let counts = OSAllocatedUnfairLock(initialState: Counts())
+
+    init(outbox: Outbox) {
+        self.outbox = outbox
+    }
 
     /// ARKit's joints in MediaPipe's 21-point order, so the posture math is the cameras'.
     static let joints: [HandSkeleton.JointName] = [
@@ -166,18 +204,13 @@ private struct HandStream {
     ]
 
     func run(_ provider: HandTrackingProvider) async {
-        var cadence: [HandSides.Side: FrameStats] = [.left: FrameStats(), .right: FrameStats()]
-        var tracked = 0, ages: [Double] = []
-        var lastStats = CACurrentMediaTime()
         for await update in provider.anchorUpdates {
             if Task.isCancelled { break }
             let anchor = update.anchor
             let side: HandSides.Side = anchor.chirality == .left ? .left : .right
-            let now = CACurrentMediaTime()
             // The update's time is on the same uptime clock as CACurrentMediaTime; its age turns it into wall time.
-            let ageS = now - update.timestamp
+            let ageS = CACurrentMediaTime() - update.timestamp
             let wallMs = (Date().timeIntervalSince1970 - ageS) * 1000
-            cadence[side]?.add(frameAt: update.timestamp)
             var hands: [TrackedHand] = []
             if anchor.isTracked, let skeleton = anchor.handSkeleton {
                 var world: [[Double]] = []
@@ -193,30 +226,45 @@ private struct HandStream {
                     landmarks: [], thumb: thumbPosture(world: points), trackerLabel: nil, trackerScore: nil,
                     side: side, world: world, inferred: inferred.isEmpty ? nil : inferred
                 ))
-                tracked += 1
-                ages.append(ageS * 1000)
+            }
+            let tracked = !hands.isEmpty
+            counts.withLock {
+                $0.updates += 1
+                if tracked {
+                    $0.cadence[side]?.add(frameAt: update.timestamp)
+                    $0.tracked += 1
+                    $0.ages.append(ageS * 1000)
+                }
             }
             outbox.send(.frame(FrameRecord(
                 captureS: update.timestamp, wallMs: wallMs, trackMs: ageS * 1000, exposureMs: 0,
                 thumb: nil, handScore: nil, landmarks: nil, hands: hands
             )))
-            if now - lastStats >= 1 {
-                let seconds = now - lastStats
-                let rates = cadence.values.map(\.framesPerSecond)
-                var stats = StatsRecord(
-                    wallMs: Date().timeIntervalSince1970 * 1000, lens: "headset", format: "ARKit hand tracking",
-                    requestedFps: 0, framesPerSecond: rates.max() ?? 0,
-                    gapJitterMs: (cadence.values.map(\.gapJitter).max() ?? 0) * 1000, dropped: 0, exposureMs: 0, iso: 0,
-                    zoom: 1, brightness: nil, trackedPerSecond: Double(tracked) / seconds,
-                    handsPerSecond: Double(tracked) / seconds, pickUp: nil,
-                    trackMs: ages.isEmpty ? nil : ages.reduce(0, +) / Double(ages.count)
-                )
-                stats.microphone = nil
-                outbox.send(.stats(stats))
-                tracked = 0
-                ages = []
-                lastStats = now
+        }
+    }
+
+    /// Hand updates per second per hand (the provider's rate while a hand is seen), hands seen per second, and the
+    /// mean age of an update when it reached the app (`trackMs`).
+    func reportEverySecond() async {
+        var last = CACurrentMediaTime()
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(1))
+            let now = CACurrentMediaTime()
+            let seconds = now - last
+            last = now
+            let taken = counts.withLock { counts in
+                defer { counts.updates = 0; counts.tracked = 0; counts.ages = [] }
+                return counts
             }
+            let rates = taken.cadence.values.map(\.framesPerSecond)
+            outbox.send(.stats(StatsRecord(
+                wallMs: Date().timeIntervalSince1970 * 1000, lens: "headset", format: "ARKit hand tracking",
+                requestedFps: 0, framesPerSecond: taken.tracked == 0 ? 0 : rates.max() ?? 0,
+                gapJitterMs: (taken.cadence.values.map(\.gapJitter).max() ?? 0) * 1000, dropped: 0, exposureMs: 0, iso: 0,
+                zoom: 1, brightness: nil, trackedPerSecond: Double(taken.updates) / seconds,
+                handsPerSecond: Double(taken.tracked) / seconds, pickUp: nil,
+                trackMs: taken.ages.isEmpty ? nil : taken.ages.reduce(0, +) / Double(taken.ages.count)
+            )))
         }
     }
 }

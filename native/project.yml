@@ -76,6 +76,7 @@ targets:
       - path: Vision
       # The same outbox as the cameras: standing messages wait for the link, the rest go straight to the Mac.
       - path: Camera/Outbox.swift
+      - path: Shared
     dependencies:
       - package: KeyFitKit
     info:
