@@ -20,13 +20,64 @@ final class CameraModel {
         settings = CaptureSettings(arguments: arguments)
         engine.onStats = { [weak self] stats in Task { @MainActor in self?.stats = stats } }
         engine.onTip = { [weak self] tip in Task { @MainActor in self?.tip = tip } }
+        watchDeviceState()
+        reportDeviceState("launch")
         if settings.autostart { start() }
+    }
+
+    private func watchDeviceState() {
+        let changes: [(Notification.Name, String)] = [
+            (UIApplication.didBecomeActiveNotification, "became active"),
+            (UIApplication.willResignActiveNotification, "resigning active"),
+            (UIApplication.didEnterBackgroundNotification, "entered background"),
+            (UIApplication.protectedDataDidBecomeAvailableNotification, "unlocked"),
+            (UIApplication.protectedDataWillBecomeUnavailableNotification, "locking"),
+            (AVCaptureSession.wasInterruptedNotification, "camera interrupted"),
+            (AVCaptureSession.interruptionEndedNotification, "camera interruption ended"),
+        ]
+        for (name, reason) in changes {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.reportDeviceState(reason) }
+            }
+        }
+    }
+
+    func reportDeviceState(_ reason: String) {
+        let application = UIApplication.shared
+        let appState = switch application.applicationState {
+        case .active: "active"
+        case .inactive: "inactive"
+        case .background: "background"
+        @unknown default: "unknown"
+        }
+        let access = switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized: "authorized"
+        case .denied: "denied"
+        case .restricted: "restricted"
+        case .notDetermined: "notDetermined"
+        @unknown default: "unknown"
+        }
+        engine.readings.write(
+            DeviceStateRecord(
+                wallMs: Date().timeIntervalSince1970 * 1000,
+                reason: reason,
+                cameraAccess: access,
+                unlocked: application.isProtectedDataAvailable,
+                appState: appState,
+                running: running
+            ),
+            echo: true
+        )
     }
 
     func start() {
         running = true
+        if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
+            reportDeviceState("asking for camera access on the device")
+        }
         Task {
             let granted = await AVCaptureDevice.requestAccess(for: .video)
+            reportDeviceState(granted ? "camera access granted" : "camera access refused")
             let device = UIDevice.current
             engine.start(
                 settings,

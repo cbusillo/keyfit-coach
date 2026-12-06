@@ -46,6 +46,21 @@ struct FrameRecord: Codable, Sendable {
     var handScore: Double?
 }
 
+/// What the device lets the app do right now, written at launch and on every change, so the Mac can say exactly
+/// what a fixtured device needs without anyone touching it.
+struct DeviceStateRecord: Codable, Sendable {
+    var kind = "deviceState"
+    var wallMs: Double
+    var reason: String
+    /// notDetermined (iOS will ask on the device), denied, restricted or authorized.
+    var cameraAccess: String
+    /// False while the device is locked with a passcode (protected data unavailable).
+    var unlocked: Bool
+    /// active, inactive or background.
+    var appState: String
+    var running: Bool
+}
+
 /// A point the user tapped in the preview, in the tracker's picture coordinates, to mark where a key is.
 struct MarkRecord: Codable, Sendable {
     var kind = "mark"

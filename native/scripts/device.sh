@@ -4,6 +4,7 @@
 #   scripts/device.sh install <device>
 #   scripts/device.sh run <device> [app arguments, e.g. -lens wide -fps 120 -shutter 0.002 -autostart]
 #   scripts/device.sh readings <device> <destination folder>
+#   scripts/device.sh status <device>   (locked or not, app installed, app running; changes nothing)
 # <device> is the device's identifier (UDID) from `xcrun devicectl list devices`. Building for a device registers it
 # with the team, so its first build needs Xcode signed in to the paid team's account.
 set -eu
@@ -36,13 +37,26 @@ run)
     shift 2
     xcrun devicectl device process launch --device "$device" --terminate-existing --console -- "$bundle" "$@"
     ;;
+status)
+    xcrun devicectl device info lockState --device "$2" 2>&1 | grep -E "passcodeRequired|unlockedSinceBoot"
+    if xcrun devicectl device info apps --device "$2" --bundle-id "$bundle" 2>&1 | grep -q "$bundle"; then
+        echo "app installed: yes"
+    else
+        echo "app installed: no"
+    fi
+    if xcrun devicectl device info processes --device "$2" 2>&1 | grep -q "KeyFitCamera.app"; then
+        echo "app running: yes"
+    else
+        echo "app running: no"
+    fi
+    ;;
 readings)
     mkdir -p "$3"
     xcrun devicectl device copy from --device "$2" --domain-type appDataContainer \
         --domain-identifier "$bundle" --source Documents --destination "$3"
     ;;
 *)
-    sed -n '2,9p' "$0"
+    sed -n '2,10p' "$0"
     exit 2
     ;;
 esac
