@@ -8,7 +8,7 @@ struct KeyFitApp: App {
     var body: some Scene {
         Window("KeyFit", id: "main") {
             StationView(station: delegate.station)
-                .frame(minWidth: 640, minHeight: 360)
+                .frame(minWidth: 1000, minHeight: 760)
         }
     }
 }
@@ -27,6 +27,7 @@ struct StationView: View {
     @Bindable var station: Station
 
     var body: some View {
+        ScrollView {
         VStack(alignment: .leading, spacing: 16) {
             session
             HStack {
@@ -37,6 +38,12 @@ struct StationView: View {
                     Text(String(format: "clock ±%.1f ms", clock.errorMs)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                 }
             }
+            KeyboardView(station: station)
+            HStack(alignment: .top) {
+                ForEach(station.rows) { row in CameraPictureView(row: row) }
+            }
+            .frame(maxHeight: 240)
+            Toggle("Live camera pictures (shown only, never saved)", isOn: $station.showPictures)
             Divider()
             Text("Cameras").font(.headline)
             if station.rows.isEmpty {
@@ -60,6 +67,7 @@ struct StationView: View {
             if !station.notice.isEmpty { Text(station.notice).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled) }
         }
         .padding()
+        }
         .toolbar {
             Button("Look for devices", systemImage: "arrow.clockwise") { Task { await station.refreshCandidates() } }
         }

@@ -14,6 +14,10 @@ final class DeviceRow: @MainActor Identifiable {
     var state: DeviceStateRecord?
     var camera: CameraStatus?
     var stats: StatsRecord?
+    /// The latest live picture (JPEG), shown and then replaced; never stored.
+    var picture: Data?
+    /// The tracked hand's 21 points from the latest frame, nil when it found none.
+    var hand: [[Double]]?
     var clock: ClockEstimator.Estimate?
     /// From devicectl while the link is down: true locked, false unlocked, nil unknown.
     private(set) var locked: Bool?
@@ -78,6 +82,21 @@ final class Station {
     private(set) var keymapDifferences: [KeyDifference]?
     private(set) var keymapNote = ""
     private(set) var keymapBusy = false
+    /// The keymap stored on the keyboard, every layer, from the last VIA read.
+    private(set) var liveKeymap: [[[UInt16]]]?
+    private(set) var keyNames: KeycodeTable?
+    /// Both halves to draw, from the outline files; nil if they could not be read.
+    private(set) var drawing: KeyboardDrawing?
+    /// The highest active layer, from the keyboard's LAYER lines.
+    private(set) var currentLayer = 0
+    /// Keys held right now, as "row,col".
+    private(set) var pressedKeys: Set<String> = []
+    /// The key an instruction points at, as "row,col".
+    private(set) var target: String?
+    /// Live pictures from the cameras in the window. They are never stored.
+    var showPictures = true {
+        didSet { for row in rows where row.connected { row.link.send(.pictures(showPictures)) } }
+    }
     var sessionsRoot: URL
     /// The keyfit-coach checkout, for reading firmware settings into reports (`-firmware <folder>`).
     let firmwareRepository: URL?
@@ -114,6 +133,37 @@ final class Station {
         Task { await refreshCandidates() }
         Task { await watch() }
         watchKeyboard()
+        loadDrawing()
+        Task { await compareKeymap() }
+    }
+
+    private func loadDrawing() {
+        guard let repository = firmwareRepository else { return }
+        do {
+            let wiring = try JSONDecoder().decode(
+                KeyboardWiring.self, from: Data(contentsOf: repository.appendingPathComponent("firmware/matrix.json"))
+            )
+            let halves = try ["left", "right"].map {
+                try JSONDecoder().decode(KeyOutlines.self, from: Data(contentsOf: repository.appendingPathComponent("layout/keys-\($0).json")))
+            }
+            drawing = try KeyboardDrawing(halves: halves, wiring: wiring)
+        } catch {
+            notice = "Could not draw the keyboard: \(error)"
+        }
+    }
+
+    /// What a key does on the current layer, falling through to lower layers like the keyboard does.
+    func label(row: Int, col: Int) -> String {
+        guard let live = liveKeymap, let names = keyNames else { return "" }
+        for layer in stride(from: min(currentLayer, live.count - 1), through: 0, by: -1) {
+            let code = live[layer][row][col]
+            if code != 1 { return names.label(code) }
+        }
+        return ""
+    }
+
+    func setTarget(row: Int?, col: Int?) {
+        target = row.flatMap { row in col.map { "\(row),\($0)" } }
     }
 
     // MARK: Keyboard
@@ -128,7 +178,19 @@ final class Station {
         keyboard.onLine = { [weak self] text, macMs in
             guard let self, let line = KeyboardLine(text) else { return }
             if let boardMs = line.boardMs { boardClock.add(boardMs: boardMs, macMs: macMs) }
-            if case let .key(row, col, true, _) = line { lastKey = (row, col) }
+            switch line {
+            case let .key(row, col, pressed, _):
+                if pressed {
+                    lastKey = (row, col)
+                    pressedKeys.insert("\(row),\(col)")
+                } else {
+                    pressedKeys.remove("\(row),\(col)")
+                }
+            case let .layer(highest, _, _):
+                currentLayer = highest
+            default:
+                break
+            }
             recorder?.record(line, receivedMacMs: macMs, offsetMs: boardClock.estimate?.offsetMs)
         }
         keyboard.start()
@@ -172,13 +234,22 @@ final class Station {
         let name = key.name
         row.link.onMessage = { [weak row] message, received, clock in
             recording.current?.record(message, from: name, receivedMacMs: received, offsetMs: clock?.offsetMs)
-            if case .frame = message { return }
-            Task { @MainActor [weak row] in row?.take(message) }
+            switch message {
+            case let .frame(frame):
+                Task { @MainActor [weak row] in row?.hand = frame.landmarks }
+            case let .picture(picture):
+                Task { @MainActor [weak row] in row?.picture = picture.jpeg }
+            default:
+                Task { @MainActor [weak row] in row?.take(message) }
+            }
         }
         row.link.onConnection = { [weak row] connected, note in
             recording.current?.note("link", ["device": name, "connected": connected, "note": note])
-            Task { @MainActor [weak row] in
+            Task { @MainActor [weak row, weak self] in
                 row?.linked(connected, note: note)
+                // Pictures flow only while this window is showing them.
+                if connected, let row, self?.showPictures == true { row.link.send(.pictures(true)) }
+                if !connected { row?.picture = nil }
             }
         }
         row.link.onClock = { [weak row] estimate in
@@ -277,6 +348,8 @@ final class Station {
             let live = try await Task.detached { try ViaKeyboard.readKeymap(rows: shape.rows, cols: shape.cols) }.value
             let differences = KeyDifference.between(live: live, files: layout.keymap, names: layout.names, wiring: layout.wiring)
             keymapDifferences = differences
+            liveKeymap = live
+            keyNames = layout.names
             keymapNote = differences.isEmpty
                 ? "The keyboard matches the firmware files on every layer."
                 : "The keyboard differs from the firmware files in \(differences.count) place\(differences.count == 1 ? "" : "s")."
@@ -374,6 +447,9 @@ final class Station {
         case "session/posture":
             // Whether both hands rest on the keyboard as if typing; recorded into the running session.
             recorder?.note("posture", ["typing": query["typing"] == "true", "note": query["note"] ?? ""])
+        case "keyboard/target":
+            // Lights one key on screen for an instruction; no row and column clears it.
+            setTarget(row: query["row"].flatMap(Int.init), col: query["col"].flatMap(Int.init))
         case "keymap/compare":
             // Reading and comparing only: writing the keyboard is the Apply button, a person's click.
             Task { await compareKeymap() }
@@ -424,6 +500,11 @@ final class Station {
             "macMs": Date().timeIntervalSince1970 * 1000, "devices": devices,
             "session": recorder?.folder.path ?? NSNull(), "notice": notice,
             "keyboard": ["status": keyboardStatus, "clockErrorMs": boardClock.estimate?.errorMs ?? NSNull()] as [String: Any],
+            "keyboard view": [
+                "drawn": drawing?.keys.count ?? 0, "layer": currentLayer, "target": target ?? NSNull(),
+                "pressed": Array(pressedKeys), "labelled": liveKeymap != nil,
+            ] as [String: Any],
+            "pictures": Dictionary(uniqueKeysWithValues: rows.map { ($0.key.name, $0.picture?.count ?? 0) }),
             "keymap": [
                 "note": keymapNote,
                 "differences": keymapDifferences.map { $0.map { ["layer": $0.layerName, "position": $0.position, "keyboard": $0.liveName, "files": $0.wantedName] } } ?? NSNull(),

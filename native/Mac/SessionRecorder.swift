@@ -16,7 +16,11 @@ final class SessionRecorder: @unchecked Sendable {
 
     /// `offsetMs` is the device clock minus the Mac clock; device times become Mac times by subtracting it.
     func record(_ message: DeviceMessage, from device: String, receivedMacMs: Double, offsetMs: Double?) {
-        if case .clock = message { return }
+        // Clock pings are logged as offsets; live pictures are shown and dropped, never stored.
+        switch message {
+        case .clock, .picture: return
+        default: break
+        }
         queue.async { [self] in
             guard var line = Self.fields(of: message) else { return }
             line["kind"] = message.kind
@@ -103,6 +107,7 @@ final class SessionRecorder: @unchecked Sendable {
         case let .frame(value): try? encoder.encode(value)
         case let .mark(value): try? encoder.encode(value)
         case let .sound(value): try? encoder.encode(value)
+        case .picture: nil
         case let .clock(value): try? encoder.encode(value)
         }
         return data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }

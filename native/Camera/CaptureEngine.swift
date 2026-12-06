@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import CoreImage
 import KeyFitKit
 import UIKit
 
@@ -23,6 +24,13 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
     private var onsets = OnsetDetector()
     private var onsetTimes = FrameStats()
     private var lastAudioS: Double?
+    /// Live pictures for the Mac window: small JPEGs a few times a second, made off the capture queue.
+    private var picturesOn = false
+    private var lastPictureS = 0.0
+    private let pictureQueue = DispatchQueue(label: "keyfit.pictures", qos: .utility)
+    private let pictureContext = CIContext(options: [.useSoftwareRenderer: false])
+    private static let pictureEverySeconds = 0.2
+    private static let pictureWidth = 320.0
 
     var onStats: (@Sendable (StatsRecord) -> Void)?
     /// The tracked hand's 21 points in picture coordinates after every tracked frame, nil when no hand was found.
@@ -119,6 +127,35 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
         frames = FrameStats()
         tracked = FrameStats()
         withHand = FrameStats()
+    }
+
+    func sendPictures(_ on: Bool) {
+        queue.async { [self] in picturesOn = on }
+    }
+
+    /// At most one picture in flight: a frame is skipped while the last one is still being made.
+    private var pictureInFlight = false
+
+    private func sendPictureIfDue(_ sampleBuffer: CMSampleBuffer, captureS: Double) {
+        guard picturesOn, !pictureInFlight, captureS - lastPictureS >= Self.pictureEverySeconds,
+              let pixels = CMSampleBufferGetImageBuffer(sampleBuffer)
+        else { return }
+        lastPictureS = captureS
+        pictureInFlight = true
+        let hostNow = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+        let wallMs = (Date().timeIntervalSince1970 - (hostNow - captureS)) * 1000
+        nonisolated(unsafe) let pixelBuffer = pixels
+        pictureQueue.async { [self] in
+            let image = CIImage(cvPixelBuffer: pixelBuffer)
+            let scale = Self.pictureWidth / image.extent.width
+            let small = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            let jpeg = pictureContext.jpegRepresentation(
+                of: small, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
+                options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.5]
+            )
+            if let jpeg { outbox.send(.picture(CameraPicture(jpeg: jpeg, captureS: captureS, wallMs: wallMs))) }
+            queue.async { [self] in pictureInFlight = false }
+        }
     }
 
     /// The microphone joins the same capture session as the camera, so its samples share the video's clock. It is
@@ -272,6 +309,7 @@ extension CaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate {
             brightness = Brightness.mean(of: pixels)
         }
         tracker?.submitIfIdle(sampleBuffer, captureS: captureS)
+        sendPictureIfDue(sampleBuffer, captureS: captureS)
         writeStatsIfDue(now: captureS)
     }
 

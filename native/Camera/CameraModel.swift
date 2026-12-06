@@ -60,6 +60,8 @@ final class CameraModel {
             start()
         case .stop:
             stop()
+        case let .pictures(on):
+            engine.sendPictures(on)
         case .clock:
             break
         }

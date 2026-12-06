@@ -66,3 +66,32 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
         #expect(wired.allSatisfy { layer.indices.contains($0.0) && layer[$0.0].indices.contains($0.1) })
     }
 }
+
+/// Breaks when a drawn key is tied to the wrong matrix position, or a wired key is not drawn, which would light the
+/// wrong key on screen.
+@Test func everyWiredKeyIsDrawnOnceFromTheRepositoryOutlines() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../..").standardizedFileURL
+    let wiring = try JSONDecoder().decode(KeyboardWiring.self, from: Data(contentsOf: root.appendingPathComponent("firmware/matrix.json")))
+    let halves = try ["left", "right"].map {
+        try JSONDecoder().decode(KeyOutlines.self, from: Data(contentsOf: root.appendingPathComponent("layout/keys-\($0).json")))
+    }
+    let drawing = try KeyboardDrawing(halves: halves, wiring: wiring)
+    let wired = [wiring.left, wiring.right].flatMap { half in
+        half.fingerRows.flatMap { row in half.fingerCols.map { "\(row),\($0)" } } + half.thumbs.map { "\($0.row),\($0.col)" }
+    }
+    #expect(Set(drawing.keys.map(\.id)) == Set(wired))
+    #expect(drawing.keys.count == wired.count)
+    // The 10 degree thumb keys are drawn nearest the ball's 10 degree direction.
+    for thumb in [wiring.left.thumbs, wiring.right.thumbs].compactMap({ $0.first { $0.angle == 10 } }) {
+        #expect(drawing.keys.first { $0.row == thumb.row && $0.col == thumb.col }?.angle == 10)
+    }
+}
+
+/// Breaks when a layer-tap or plain key gets an unreadable label on screen.
+@Test func labelsAreShortAndReadable() {
+    let names = KeycodeTable(keycodes: ["KC_SPC": 0x2C, "KC_LGUI": 0xE3, "KC_TRNS": 1], keymapC: "enum layers { _BASE, _NAV };")
+    #expect(names.label(0xE3) == "Cmd")
+    #expect(names.label(0x412C) == "Space / Nav")
+    #expect(names.label(0x5221) == "Nav")
+    #expect(names.label(1) == "")
+}
