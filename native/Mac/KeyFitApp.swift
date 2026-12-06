@@ -55,6 +55,7 @@ struct StationView: View {
                 }
             }
             Spacer()
+            KeymapView(station: station)
             if let report = station.report { ReportView(report: report) }
             if !station.notice.isEmpty { Text(station.notice).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled) }
         }
@@ -206,5 +207,32 @@ struct ReportView: View {
             parts.append(String(format: "clack %.1f ms after the click (spread %.1f)", clack.median, clack.spread))
         }
         return parts.joined(separator: "; ")
+    }
+}
+
+/// The keyboard's stored keymap against the firmware files: every difference by position, and Apply, which is the
+/// only way the Mac writes the keyboard.
+struct KeymapView: View {
+    let station: Station
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Keymap").font(.headline)
+                Text(station.keymapNote).foregroundStyle(.secondary)
+                Spacer()
+                Button("Compare with the firmware files") { Task { await station.compareKeymap() } }
+                    .disabled(station.keymapBusy)
+                if let differences = station.keymapDifferences, !differences.isEmpty {
+                    Button("Apply \(differences.count) change\(differences.count == 1 ? "" : "s")") { Task { await station.applyKeymap() } }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(station.keymapBusy)
+                }
+            }
+            ForEach(Array((station.keymapDifferences ?? []).enumerated()), id: \.offset) { _, difference in
+                Text("\(difference.layerName) layer, \(difference.position): \(difference.liveName) becomes \(difference.wantedName)")
+                    .font(.footnote.monospaced())
+            }
+        }
     }
 }

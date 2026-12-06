@@ -1,0 +1,105 @@
+import Foundation
+import IOKit.hid
+
+/// Talks VIA to the Thumb Fit over its raw HID interface (usage page 0xFF60): 32-byte requests, each answered by a
+/// 32-byte report that echoes the command. Each call opens the keyboard, runs its requests on the calling thread's run
+/// loop, and closes it again, so nothing here stays open between reads. Call it off the main thread.
+enum ViaKeyboard {
+    static let vendorID = 0xCB00
+    static let productID = 0x0001
+    static let usagePage = 0xFF60
+    static let reportSize = 32
+
+    enum Command: UInt8 {
+        case protocolVersion = 0x01
+        case setKeycode = 0x05
+        case layerCount = 0x11
+        case keymapBuffer = 0x12
+    }
+
+    struct Failure: Error, CustomStringConvertible {
+        var description: String
+    }
+
+    /// Every layer of the keymap stored on the keyboard, `[layer][row][col]`.
+    static func readKeymap(rows: Int, cols: Int) throws -> [[[UInt16]]] {
+        try session { send in
+            let layers = Int(try send([Command.layerCount.rawValue])[1])
+            let total = layers * rows * cols * 2
+            var bytes: [UInt8] = []
+            let chunk = 28
+            while bytes.count < total {
+                let offset = bytes.count, size = min(chunk, total - offset)
+                let reply = try send([Command.keymapBuffer.rawValue, UInt8(offset >> 8), UInt8(offset & 0xFF), UInt8(size)])
+                bytes += reply[4 ..< 4 + size]
+            }
+            return (0 ..< layers).map { layer in
+                (0 ..< rows).map { row in
+                    (0 ..< cols).map { col in
+                        let at = ((layer * rows + row) * cols + col) * 2
+                        return UInt16(bytes[at]) << 8 | UInt16(bytes[at + 1])
+                    }
+                }
+            }
+        }
+    }
+
+    /// Writes each key, then nothing else; the caller reads the keymap back to check.
+    static func write(_ keys: [(layer: Int, row: Int, col: Int, code: UInt16)]) throws {
+        try session { send in
+            for key in keys {
+                _ = try send([
+                    Command.setKeycode.rawValue, UInt8(key.layer), UInt8(key.row), UInt8(key.col),
+                    UInt8(key.code >> 8), UInt8(key.code & 0xFF),
+                ])
+            }
+        }
+    }
+
+    private final class Inbox {
+        var reply: [UInt8]?
+        /// IOKit writes each report here, so it must outlive the session.
+        let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: ViaKeyboard.reportSize)
+        deinit { buffer.deallocate() }
+    }
+
+    private static func session<T>(_ body: (_ send: ([UInt8]) throws -> [UInt8]) throws -> T) throws -> T {
+        let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
+        let matching: [String: Any] = [
+            kIOHIDVendorIDKey: vendorID, kIOHIDProductIDKey: productID, kIOHIDPrimaryUsagePageKey: usagePage,
+        ]
+        IOHIDManagerSetDeviceMatching(manager, matching as CFDictionary)
+        guard let devices = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice>, let device = devices.first else {
+            throw Failure(description: "the keyboard's VIA interface was not found; is the left half plugged in?")
+        }
+        guard IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess else {
+            throw Failure(description: "could not open the keyboard's VIA interface")
+        }
+        defer { IOHIDDeviceClose(device, IOOptionBits(kIOHIDOptionsTypeNone)) }
+        let inbox = Inbox()
+        let mode = CFRunLoopMode("keyfit.via" as CFString)
+        let context = Unmanaged.passUnretained(inbox).toOpaque()
+        IOHIDDeviceRegisterInputReportCallback(device, inbox.buffer, reportSize, { context, _, _, _, _, report, length in
+            guard let context else { return }
+            let inbox = Unmanaged<Inbox>.fromOpaque(context).takeUnretainedValue()
+            inbox.reply = Array(UnsafeBufferPointer(start: report, count: length))
+        }, context)
+        defer { withExtendedLifetime(inbox) {} }
+        IOHIDDeviceScheduleWithRunLoop(device, CFRunLoopGetCurrent(), mode.rawValue)
+        defer { IOHIDDeviceUnscheduleFromRunLoop(device, CFRunLoopGetCurrent(), mode.rawValue) }
+
+        func send(_ request: [UInt8]) throws -> [UInt8] {
+            var report = request + [UInt8](repeating: 0, count: reportSize - request.count)
+            inbox.reply = nil
+            let sent = IOHIDDeviceSetReport(device, kIOHIDReportTypeOutput, 0, &report, report.count)
+            guard sent == kIOReturnSuccess else { throw Failure(description: "the keyboard refused a VIA request (\(sent))") }
+            let deadline = Date().addingTimeInterval(1)
+            while Date() < deadline {
+                CFRunLoopRunInMode(mode, 0.01, true)
+                if let reply = inbox.reply, reply.first == request.first { return reply }
+            }
+            throw Failure(description: "the keyboard did not answer a VIA request within a second")
+        }
+        return try body(send)
+    }
+}

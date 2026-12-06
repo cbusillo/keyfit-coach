@@ -74,6 +74,10 @@ final class Station {
     private(set) var recorder: SessionRecorder?
     /// The report of the last session stopped or asked for.
     private(set) var report: SessionReport?
+    /// Where the keyboard differs from the firmware files, from the last comparison; nil until one has run.
+    private(set) var keymapDifferences: [KeyDifference]?
+    private(set) var keymapNote = ""
+    private(set) var keymapBusy = false
     var sessionsRoot: URL
     /// The keyfit-coach checkout, for reading firmware settings into reports (`-firmware <folder>`).
     let firmwareRepository: URL?
@@ -241,6 +245,84 @@ final class Station {
         recorder = nil
     }
 
+    // MARK: Keymap
+
+    private struct FirmwareLayout: Sendable {
+        var keymap: Keymap
+        var names: KeycodeTable
+        var wiring: KeyboardWiring
+    }
+
+    private func firmwareLayout() throws -> FirmwareLayout {
+        guard let repository = firmwareRepository else {
+            throw ViaKeyboard.Failure(description: "the Mac app was started without -firmware, so it has no layout to compare with")
+        }
+        let firmware = repository.appendingPathComponent("firmware")
+        let keycodes = try JSONDecoder().decode([String: UInt16].self, from: Data(contentsOf: firmware.appendingPathComponent("keycodes.json")))
+        let source = try String(contentsOf: firmware.appendingPathComponent("thumbfit/keymaps/thumbfit/keymap.c"), encoding: .utf8)
+        return FirmwareLayout(
+            keymap: try Keymap(keymapC: source, keycodes: keycodes),
+            names: KeycodeTable(keycodes: keycodes, keymapC: source),
+            wiring: try JSONDecoder().decode(KeyboardWiring.self, from: Data(contentsOf: firmware.appendingPathComponent("matrix.json")))
+        )
+    }
+
+    /// Reads every layer from the keyboard and lists where it differs from the firmware files. Changes nothing.
+    func compareKeymap() async {
+        keymapBusy = true
+        defer { keymapBusy = false }
+        do {
+            let layout = try firmwareLayout()
+            let shape = (rows: layout.keymap.layers[0].count, cols: layout.keymap.layers[0][0].count)
+            let live = try await Task.detached { try ViaKeyboard.readKeymap(rows: shape.rows, cols: shape.cols) }.value
+            let differences = KeyDifference.between(live: live, files: layout.keymap, names: layout.names, wiring: layout.wiring)
+            keymapDifferences = differences
+            keymapNote = differences.isEmpty
+                ? "The keyboard matches the firmware files on every layer."
+                : "The keyboard differs from the firmware files in \(differences.count) place\(differences.count == 1 ? "" : "s")."
+            logLayout("read", ["differences": differences.count])
+        } catch {
+            keymapNote = "Could not compare the keymap: \(error)"
+        }
+    }
+
+    /// Writes exactly the differences on screen, then reads the whole keymap back. Only the Apply button calls this.
+    func applyKeymap() async {
+        guard let differences = keymapDifferences, !differences.isEmpty else { return }
+        keymapBusy = true
+        defer { keymapBusy = false }
+        do {
+            let keys = differences.map { (layer: $0.layer, row: $0.row, col: $0.col, code: $0.wanted) }
+            try await Task.detached { try ViaKeyboard.write(keys) }.value
+            logLayout("apply", ["keys": differences.map { ["layer": $0.layerName, "position": $0.position, "from": $0.liveName, "to": $0.wantedName] }])
+            await compareKeymap()
+            keymapNote = (keymapDifferences?.isEmpty ?? false)
+                ? "Applied \(differences.count) change\(differences.count == 1 ? "" : "s"); the read-back matches the firmware files on every layer."
+                : "Applied, but the read-back still differs in \(keymapDifferences?.count ?? 0) place(s)."
+            logLayout("verify", ["differences": keymapDifferences?.count ?? -1])
+        } catch {
+            keymapNote = "Could not apply the keymap: \(error)"
+        }
+    }
+
+    /// `layout-history.jsonl` beside the sessions: every read, write and check, with its time.
+    private func logLayout(_ kind: String, _ fields: [String: Any]) {
+        var line = fields
+        line["kind"] = kind
+        line["macMs"] = Date().timeIntervalSince1970 * 1000
+        guard var data = try? JSONSerialization.data(withJSONObject: line, options: [.sortedKeys]) else { return }
+        data.append(0x0A)
+        let url = sessionsRoot.appendingPathComponent("layout-history.jsonl")
+        try? FileManager.default.createDirectory(at: sessionsRoot, withIntermediateDirectories: true)
+        if let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            handle.write(data)
+            try? handle.close()
+        } else {
+            try? data.write(to: url)
+        }
+    }
+
     // MARK: Roles and reports
 
     func setRole(_ role: CameraRole?, for row: DeviceRow) {
@@ -292,6 +374,9 @@ final class Station {
         case "session/posture":
             // Whether both hands rest on the keyboard as if typing; recorded into the running session.
             recorder?.note("posture", ["typing": query["typing"] == "true", "note": query["note"] ?? ""])
+        case "keymap/compare":
+            // Reading and comparing only: writing the keyboard is the Apply button, a person's click.
+            Task { await compareKeymap() }
         case "role":
             for row in targets { setRole(query["role"].flatMap(CameraRole.init(rawValue:)), for: row) }
         case "report":
@@ -339,6 +424,10 @@ final class Station {
             "macMs": Date().timeIntervalSince1970 * 1000, "devices": devices,
             "session": recorder?.folder.path ?? NSNull(), "notice": notice,
             "keyboard": ["status": keyboardStatus, "clockErrorMs": boardClock.estimate?.errorMs ?? NSNull()] as [String: Any],
+            "keymap": [
+                "note": keymapNote,
+                "differences": keymapDifferences.map { $0.map { ["layer": $0.layerName, "position": $0.position, "keyboard": $0.liveName, "files": $0.wantedName] } } ?? NSNull(),
+            ] as [String: Any],
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: status, options: [.prettyPrinted, .sortedKeys]) else { return }
         try? FileManager.default.createDirectory(at: sessionsRoot, withIntermediateDirectories: true)
