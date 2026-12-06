@@ -6,3 +6,6 @@
 #define RIGHT_BALL_ANGLE 90.0f
 // After the turn, up and down were reversed (Dec 4).
 #define RIGHT_BALL_FLIP_Y
+
+// The Mac sets key colors over raw HID; the USB half passes the other half's LEDs across the split link.
+#define SPLIT_TRANSACTION_IDS_USER USER_SYNC_LEDS

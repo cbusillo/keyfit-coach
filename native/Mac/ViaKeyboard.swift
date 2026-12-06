@@ -15,6 +15,30 @@ enum ViaKeyboard {
         case setKeycode = 0x05
         case layerCount = 0x11
         case keymapBuffer = 0x12
+        /// Ours, in the firmware's keymap.c: set up to 7 LEDs, [0x60, count, (index, r, g, b) x count].
+        case setLEDs = 0x60
+        case ledsOff = 0x61
+        /// VIA's answer to a command the firmware does not know.
+        case unhandled = 0xFF
+    }
+
+    static let ledsPerRequest = 7
+
+    /// Sets LED colors; throws `noLEDCommand` on firmware without the LED command.
+    static func setLEDs(_ leds: [(index: Int, red: UInt8, green: UInt8, blue: UInt8)], allOffFirst: Bool = false) throws {
+        try session { send in
+            if allOffFirst { try check(send([Command.ledsOff.rawValue])) }
+            for start in stride(from: 0, to: leds.count, by: ledsPerRequest) {
+                let batch = leds[start ..< min(start + ledsPerRequest, leds.count)]
+                try check(send([Command.setLEDs.rawValue, UInt8(batch.count)] + batch.flatMap { [UInt8($0.index), $0.red, $0.green, $0.blue] }))
+            }
+        }
+    }
+
+    static let noLEDCommand = Failure(description: "the keyboard's firmware has no LED command yet; it needs the LED firmware flashed")
+
+    private static func check(_ reply: [UInt8]) throws {
+        if reply.first == Command.unhandled.rawValue { throw noLEDCommand }
     }
 
     struct Failure: Error, CustomStringConvertible {
@@ -96,7 +120,7 @@ enum ViaKeyboard {
             let deadline = Date().addingTimeInterval(1)
             while Date() < deadline {
                 CFRunLoopRunInMode(mode, 0.01, true)
-                if let reply = inbox.reply, reply.first == request.first { return reply }
+                if let reply = inbox.reply, reply.first == request.first || reply.first == Command.unhandled.rawValue { return reply }
             }
             throw Failure(description: "the keyboard did not answer a VIA request within a second")
         }

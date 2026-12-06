@@ -16,6 +16,21 @@ docker run --rm -v "$qmk_tree:/qmk_firmware" -v "$keyboard_dir:/qmk_firmware/key
 echo "built $uf2"
 [[ "${2:-}" == "--build-only" ]] && exit 0
 
+# A flash can reset the keymap stored on the keyboard to the one built in here. On December 6 a branch cut before
+# a layout change reverted six keys that way, so a real flash refuses a keymap.c that differs from main's.
+# FLASH_ANY_KEYMAP=1 flashes anyway, for a change that is meant to alter the layout.
+keymap="firmware/thumbfit/keymaps/thumbfit/keymap.c"
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+if [[ "${FLASH_ANY_KEYMAP:-}" != "1" ]]; then
+  git -C "$repo" fetch -q origin main
+  layers() { sed -n '/Raw matrix/,/^};/p'; }
+  if ! diff <(git -C "$repo" show origin/main:"$keymap" | layers) <(layers < "$repo/$keymap") >/dev/null; then
+    echo "refusing to flash: this keymap.c's layers differ from main's, and a flash can reset the keyboard to them." >&2
+    echo "bring main into this branch first, or set FLASH_ANY_KEYMAP=1 if the layout change is intended." >&2
+    exit 4
+  fi
+fi
+
 echo "put the ${side} half in flashing mode now (waiting for /Volumes/RPI-RP2)"
 until [[ -d /Volumes/RPI-RP2 ]]; do sleep 0.5; done
 for attempt in 1 2 3 4 5; do

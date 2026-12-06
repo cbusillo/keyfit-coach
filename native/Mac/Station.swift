@@ -91,8 +91,20 @@ final class Station {
     private(set) var currentLayer = 0
     /// Keys held right now, as "row,col".
     private(set) var pressedKeys: Set<String> = []
-    /// The key an instruction points at, as "row,col".
-    private(set) var target: String?
+    /// The keys an instruction points at, as "row,col"; usually one, two for a hold-and-press.
+    private(set) var targets: Set<String> = [] {
+        didSet { updateLEDs() }
+    }
+    /// Which LED index sits under which key ("row,col"), from the mapping run.
+    var ledMap: [String: Int] = [:]
+    /// Light the keyboard's LEDs to match the screen.
+    var ledsOn = true {
+        didSet { updateLEDs() }
+    }
+    var ledNote = ""
+    /// The mapping run, while it is on screen.
+    var mapping: LEDMapping?
+    let ledSender = LEDSender()
     /// Live pictures from the cameras in the window. They are never stored.
     var showPictures = true {
         didSet { for row in rows where row.connected { row.link.send(.pictures(showPictures)) } }
@@ -134,6 +146,7 @@ final class Station {
         Task { await watch() }
         watchKeyboard()
         loadDrawing()
+        loadLEDMap()
         Task { await compareKeymap() }
     }
 
@@ -162,8 +175,8 @@ final class Station {
         return ""
     }
 
-    func setTarget(row: Int?, col: Int?) {
-        target = row.flatMap { row in col.map { "\(row),\($0)" } }
+    func setTargets(_ keys: [String]) {
+        targets = Set(keys)
     }
 
     // MARK: Keyboard
@@ -183,11 +196,14 @@ final class Station {
                 if pressed {
                     lastKey = (row, col)
                     pressedKeys.insert("\(row),\(col)")
+                    mapping?.pressed("\(row),\(col)")
                 } else {
                     pressedKeys.remove("\(row),\(col)")
                 }
+                updateLEDs()
             case let .layer(highest, _, _):
                 currentLayer = highest
+                updateLEDs()
             default:
                 break
             }
@@ -449,7 +465,18 @@ final class Station {
             recorder?.note("posture", ["typing": query["typing"] == "true", "note": query["note"] ?? ""])
         case "keyboard/target":
             // Lights one key on screen for an instruction; no row and column clears it.
-            setTarget(row: query["row"].flatMap(Int.init), col: query["col"].flatMap(Int.init))
+            // keys=13,0;6,2 or row=13&col=0; nothing clears.
+            if let keys = query["keys"] {
+                setTargets(keys.split(separator: ";").map(String.init))
+            } else {
+                setTargets(query["row"].flatMap { row in query["col"].map { ["\(row),\($0)"] } } ?? [])
+            }
+        case "leds/map":
+            // Opens the mapping screen; a person presses each glowing key.
+            startMapping()
+        case "leds/test":
+            // Lights one LED index dimly, or all of them with index=all, to check the power and the chain.
+            testLEDs(query["index"] ?? "all")
         case "keymap/compare":
             // Reading and comparing only: writing the keyboard is the Apply button, a person's click.
             Task { await compareKeymap() }
@@ -501,7 +528,8 @@ final class Station {
             "session": recorder?.folder.path ?? NSNull(), "notice": notice,
             "keyboard": ["status": keyboardStatus, "clockErrorMs": boardClock.estimate?.errorMs ?? NSNull()] as [String: Any],
             "keyboard view": [
-                "drawn": drawing?.keys.count ?? 0, "layer": currentLayer, "target": target ?? NSNull(),
+                "drawn": drawing?.keys.count ?? 0, "layer": currentLayer, "targets": Array(targets),
+                "leds": ledNote, "ledsMapped": ledMap.count,
                 "pressed": Array(pressedKeys), "labelled": liveKeymap != nil,
             ] as [String: Any],
             "pictures": Dictionary(uniqueKeysWithValues: rows.map { ($0.key.name, $0.picture?.count ?? 0) }),

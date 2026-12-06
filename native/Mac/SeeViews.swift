@@ -29,9 +29,9 @@ struct KeyboardView: View {
                     var outline = Path()
                     outline.addLines(key.points.map(at))
                     outline.closeSubpath()
-                    let fill: Color = station.target == key.id ? .orange : station.pressedKeys.contains(key.id) ? .green : Color(nsColor: .controlBackgroundColor)
+                    let fill: Color = station.targets.contains(key.id) ? .orange : station.pressedKeys.contains(key.id) ? .green : Color(nsColor: .controlBackgroundColor)
                     context.fill(outline, with: .color(fill))
-                    context.stroke(outline, with: .color(station.target == key.id ? .orange : .secondary), lineWidth: station.target == key.id ? 3 : 1)
+                    context.stroke(outline, with: .color(station.targets.contains(key.id) ? .orange : .secondary), lineWidth: station.targets.contains(key.id) ? 3 : 1)
                     let label = station.label(row: key.row, col: key.col)
                     if !label.isEmpty {
                         context.draw(Text(label).font(.system(size: max(8, 4 * scale))).foregroundStyle(.primary), at: at(key.center))
@@ -96,5 +96,24 @@ struct CameraPictureView: View {
                 }
             }
         }
+    }
+}
+
+/// The mapping run's screen: it holds the keyboard focus so presses type nothing anywhere else.
+struct LEDMappingView: View {
+    let mapping: LEDMapping
+    let station: Station
+
+    var body: some View {
+        VStack(spacing: 24) {
+            Text("Press the glowing key").font(.largeTitle.bold())
+            Text("If no key glows, wait: the next light comes in a few seconds.").foregroundStyle(.secondary)
+            Text("Light \(mapping.index + 1) of \(LEDSender.count), \(mapping.found.count) keys found")
+                .font(.title3.monospacedDigit())
+            if !mapping.lastPress.isEmpty { Text("Last key: row and column \(mapping.lastPress)").foregroundStyle(.secondary) }
+            Button("Stop") { mapping.stop(station) }
+        }
+        .padding(40)
+        .frame(minWidth: 600, minHeight: 360)
     }
 }
