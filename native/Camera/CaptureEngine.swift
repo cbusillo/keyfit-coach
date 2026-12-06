@@ -29,7 +29,7 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
     private var lastPictureS = 0.0
     private let pictureQueue = DispatchQueue(label: "keyfit.pictures", qos: .utility)
     private let pictureContext = CIContext(options: [.useSoftwareRenderer: false])
-    private static let pictureEverySeconds = 0.2
+    private static let pictureEverySeconds = 1.0 / 15
     private static let pictureWidth = 320.0
 
     var onStats: (@Sendable (StatsRecord) -> Void)?
