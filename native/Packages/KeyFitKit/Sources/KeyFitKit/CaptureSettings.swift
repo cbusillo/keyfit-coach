@@ -18,6 +18,13 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
     /// own thresholds, which this does not change.
     public var pickUp = 0.7
     public var autostart = false
+    /// The live preview's width in pixels and JPEG quality (0 to 1). Made off the tracking path.
+    public var previewWidth = 320.0
+    public var previewQuality = 0.5
+    /// The part of the frame the hand tracker looks at, [x, y, width, height] in picture coordinates; nil for the
+    /// whole frame. The tracker shrinks what it is given, so a crop around the keyboard makes the hands larger in
+    /// its input. Hands are always reported in whole-frame coordinates.
+    public var trackCrop: [Double]?
     /// Record sound onsets (switch clicks) alongside the video. Off unless asked for.
     public var sound = false
 
@@ -49,6 +56,9 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
         iso = value("-iso").flatMap(Double.init)
         if let zoom = value("-zoom").flatMap(Double.init) { self.zoom = zoom }
         focus = value("-focus").flatMap(Double.init)
+        if let width = value("-previewWidth").flatMap(Double.init) { previewWidth = width }
+        if let quality = value("-previewQuality").flatMap(Double.init) { previewQuality = quality }
+        trackCrop = value("-trackCrop").map { $0.split(separator: ",").compactMap { Double($0) } }.flatMap { $0.count == 4 ? $0 : nil }
         if let pickUp = value("-pickup").flatMap(Double.init) { self.pickUp = pickUp }
         if let sound = value("-sound") { self.sound = sound == "true" }
         autostart = arguments.contains("-autostart")

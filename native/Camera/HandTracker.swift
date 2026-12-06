@@ -1,3 +1,4 @@
+import CoreImage
 import CoreMedia
 import Foundation
 import KeyFitKit
@@ -27,6 +28,8 @@ final class HandTracker: @unchecked Sendable {
         var wallMs: Double
         var submittedAt: Double
         var aspect: Double
+        /// The crop the tracker saw, to map its landmarks back to the whole frame.
+        var crop: [Double]?
     }
 
     private let landmarker: HandLandmarker?
@@ -39,6 +42,12 @@ final class HandTracker: @unchecked Sendable {
     private static let trackingConfidence: Float = 0.6
 
     let pickUp: Double
+    /// The part of the frame to track, [x, y, width, height] in picture coordinates; nil for the whole frame. Set
+    /// from the capture queue, read there in `submitIfIdle`.
+    var crop: [Double]?
+    private let cropContext = CIContext(options: [.useSoftwareRenderer: false])
+    private var cropPool: CVPixelBufferPool?
+    private var cropPoolSize = (0, 0)
 
     init(pickUp: Double, finished: @escaping @Sendable (Result) -> Void) {
         self.pickUp = pickUp
@@ -82,7 +91,8 @@ final class HandTracker: @unchecked Sendable {
             captureS: captureS,
             wallMs: (Date().timeIntervalSince1970 - (hostNow - captureS)) * 1000,
             submittedAt: hostNow,
-            aspect: Double(CVPixelBufferGetWidth(pixels)) / Double(CVPixelBufferGetHeight(pixels))
+            aspect: Double(CVPixelBufferGetWidth(pixels)) / Double(CVPixelBufferGetHeight(pixels)),
+            crop: crop
         )
         let accepted = pending.withLock { current -> Bool in
             guard current == nil else { return false }
@@ -91,12 +101,38 @@ final class HandTracker: @unchecked Sendable {
         }
         guard accepted else { return }
         do {
-            let image = try MPImage(sampleBuffer: sampleBuffer)
+            let image = try next.crop.flatMap { cropped(pixels, to: $0) }.map { try MPImage(pixelBuffer: $0) }
+                ?? MPImage(sampleBuffer: sampleBuffer)
             try landmarker.detectAsync(image: image, timestampInMilliseconds: Int(captureS * 1000))
         } catch {
             pending.withLock { $0 = nil }
             Self.log.error("detect failed: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    /// The crop as its own BGRA buffer, rendered on the GPU into a reused pool.
+    private func cropped(_ pixels: CVPixelBuffer, to crop: [Double]) -> CVPixelBuffer? {
+        let width = CVPixelBufferGetWidth(pixels), height = CVPixelBufferGetHeight(pixels)
+        let rect = CGRect(x: crop[0] * Double(width), y: crop[1] * Double(height), width: crop[2] * Double(width), height: crop[3] * Double(height))
+            .integral.intersection(CGRect(x: 0, y: 0, width: width, height: height))
+        guard rect.width >= 16, rect.height >= 16 else { return nil }
+        let size = (Int(rect.width), Int(rect.height))
+        if cropPool == nil || cropPoolSize != size {
+            let attributes: [String: Any] = [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: size.0, kCVPixelBufferHeightKey as String: size.1,
+                kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any],
+            ]
+            CVPixelBufferPoolCreate(nil, nil, attributes as CFDictionary, &cropPool)
+            cropPoolSize = size
+        }
+        var output: CVPixelBuffer?
+        guard let pool = cropPool, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &output) == kCVReturnSuccess, let output else { return nil }
+        // Core Image's origin is the bottom left; picture coordinates start at the top.
+        let flipped = CGRect(x: rect.minX, y: Double(height) - rect.maxY, width: rect.width, height: rect.height)
+        let image = CIImage(cvPixelBuffer: pixels).cropped(to: flipped).transformed(by: CGAffineTransform(translationX: -flipped.minX, y: -flipped.minY))
+        cropContext.render(image, to: output)
+        return output
     }
 
     private func didFinish(_ result: HandLandmarkerResult?, report: @Sendable (Result) -> Void) {
@@ -108,7 +144,9 @@ final class HandTracker: @unchecked Sendable {
         var reading = Result(pixels: done.pixels, captureS: done.captureS, wallMs: done.wallMs, trackMs: trackMs, delegate: delegateName)
         if let result {
             for (index, image) in result.landmarks.enumerated() where result.worldLandmarks.indices.contains(index) {
-                let picture = image.map { Point3(x: Double($0.x), y: Double($0.y), z: Double($0.z)) }
+                // Back to whole-frame coordinates when the tracker saw a crop.
+                let c = done.crop ?? [0, 0, 1, 1]
+                let picture = image.map { Point3(x: c[0] + Double($0.x) * c[2], y: c[1] + Double($0.y) * c[3], z: Double($0.z)) }
                 let metres = result.worldLandmarks[index].map { Point3(x: Double($0.x), y: Double($0.y), z: Double($0.z)) }
                 let label = result.handedness.indices.contains(index) ? result.handedness[index].first : nil
                 reading.hands.append(TrackedHand(

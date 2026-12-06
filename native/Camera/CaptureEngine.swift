@@ -30,7 +30,6 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
     private let pictureQueue = DispatchQueue(label: "keyfit.pictures", qos: .utility)
     private let pictureContext = CIContext(options: [.useSoftwareRenderer: false])
     private static let pictureEverySeconds = 1.0 / 15
-    private static let pictureWidth = 320.0
 
     var onStats: (@Sendable (StatsRecord) -> Void)?
     /// The tracked hand's 21 points in picture coordinates after every tracked frame, nil when no hand was found.
@@ -75,6 +74,7 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
             if tracker?.pickUp != wanted.pickUp {
                 tracker = HandTracker(pickUp: wanted.pickUp) { [weak self] result in self?.trackerFinished(result) }
             }
+            tracker?.crop = wanted.trackCrop
             configure(wanted)
             if !session.isRunning { session.startRunning() }
         }
@@ -173,13 +173,14 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
         pictureInFlight = true
         nonisolated(unsafe) let pixelBuffer = pixels
         let hands = result.hands
+        let width = settings.previewWidth, quality = settings.previewQuality
         pictureQueue.async { [self] in
             let image = CIImage(cvPixelBuffer: pixelBuffer)
-            let scale = Self.pictureWidth / image.extent.width
+            let scale = width / image.extent.width
             let small = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
             let jpeg = pictureContext.jpegRepresentation(
                 of: small, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
-                options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.5]
+                options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: quality]
             )
             if let jpeg {
                 outbox.send(.picture(CameraPicture(jpeg: jpeg, captureS: result.captureS, wallMs: result.wallMs, hands: hands)))
@@ -364,9 +365,9 @@ extension CaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate {
             // Off the capture queue: a full-resolution pass takes longer than a frame.
             sharpInFlight = true
             nonisolated(unsafe) let pixelBuffer = pixels
-            let hand = lastHandBox
+            let hand = lastHandBox, previewWidth = Int(settings.previewWidth)
             sharpQueue.async { [self] in
-                let measured = Brightness.sharpness(of: pixelBuffer, previewWidth: Int(Self.pictureWidth), hand: hand)
+                let measured = Brightness.sharpness(of: pixelBuffer, previewWidth: previewWidth, hand: hand)
                 queue.async { [self] in
                     sharp = measured
                     sharpInFlight = false
