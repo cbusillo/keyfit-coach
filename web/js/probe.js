@@ -21,8 +21,22 @@ function lumaOf(source) {
     return Math.round((total / (pixels.length / 4)) * 10) / 10;
 }
 
+function firstPixel(source) {
+    const canvas = document.createElement("canvas");
+    canvas.width = SAMPLE_WIDTH;
+    canvas.height = SAMPLE_HEIGHT;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    context.drawImage(source, 0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT);
+    return [...context.getImageData(SAMPLE_WIDTH / 2, SAMPLE_HEIGHT / 2, 1, 1).data];
+}
+
 async function lumaThreeWays(video) {
-    const ways = { drawImage: lumaOf(video), bitmap: null, videoFrame: null };
+    const ways = {
+        drawImage: lumaOf(video),
+        middlePixelRgba: firstPixel(video),
+        bitmap: null,
+        videoFrame: null,
+    };
     try {
         ways.bitmap = lumaOf(await createImageBitmap(video));
     } catch (error) {
@@ -103,6 +117,50 @@ async function backCameraId() {
     );
     return cameras.find((camera) => /^back camera$/i.test(camera.label))?.deviceId ?? null;
 }
+
+function redCanvas() {
+    const canvas = document.createElement("canvas");
+    canvas.width = 320;
+    canvas.height = 180;
+    const context = canvas.getContext("2d");
+    context.fillStyle = "rgb(255, 0, 0)";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas;
+}
+
+const CONTROLS = [
+    {
+        name: "control: a red canvas read back (expect about 54)",
+        run: async () => {
+            const canvas = redCanvas();
+            return { luma: lumaOf(canvas), middlePixelRgba: firstPixel(canvas) };
+        },
+    },
+    {
+        name: "control: a red canvas played as video, then read back (expect about 54)",
+        run: async () => {
+            const canvas = redCanvas();
+            const context = canvas.getContext("2d");
+            let painting = true;
+            const paint = () => {
+                context.fillRect(0, 0, canvas.width, canvas.height);
+                if (painting) {
+                    requestAnimationFrame(paint);
+                }
+            };
+            paint();
+            const stream = canvas.captureStream(30);
+            const video = newVideo(false);
+            try {
+                return await watch(video, stream);
+            } finally {
+                painting = false;
+                stop(stream);
+                video.remove();
+            }
+        },
+    },
+];
 
 const EXPERIMENTS = [
     {
@@ -218,8 +276,11 @@ function show(record) {
         record.result?.lumas?.[0] ??
         record.result?.before?.lumas?.[0] ??
         record.result?.alone?.lumas?.[0];
+    const luma = record.result?.luma;
     const line =
-        record.result?.error ?? record.result?.skipped ?? `brightness ${JSON.stringify(first)}`;
+        record.result?.error ??
+        record.result?.skipped ??
+        (luma === undefined ? `brightness ${JSON.stringify(first)}` : `brightness ${luma}`);
     byId("probe-log").append(
         Object.assign(document.createElement("li"), {
             textContent: `${record.trigger}: ${record.experiment}: ${line}`,
@@ -228,6 +289,10 @@ function show(record) {
 }
 
 async function runWithoutTap() {
+    byId("probe-status").textContent = "Checking that this page can read pictures back…";
+    for (const control of CONTROLS) {
+        await runExperiment(control, "control");
+    }
     byId("probe-status").textContent = "Testing without a tap…";
     await runExperiment(EXPERIMENTS[0], "no tap");
     byId("probe-status").textContent = "Now tap “Run the tests” once.";
