@@ -116,6 +116,10 @@ final class Station {
     var ledNote = ""
     /// The mapping run, while it is on screen.
     var mapping: LEDMapping?
+    /// The LED flicker test while it runs; the screen's LED mirroring waits for it.
+    var ledWatch: LEDWatchRun?
+    /// Where each LED index sits in the flicker-test camera's picture, [x, y, halfWidth], from the last locate.
+    var watchRegions: [Int: [Double]] = [:]
     let ledSender = LEDSender()
     /// Live pictures from the cameras in the window. They are never stored.
     var showPictures = true {
@@ -271,6 +275,10 @@ final class Station {
                 Task { @MainActor [weak row] in
                     row?.hand = frame.landmarks ?? frame.hands?.first?.landmarks
                     row?.hands = frame.hands ?? []
+                }
+            case let .grid(grid):
+                Task { @MainActor [weak self] in
+                    if self?.ledWatch?.device == name { self?.ledWatch?.take(grid) }
                 }
             case let .picture(picture):
                 let delay = clock.map { received - (picture.wallMs - $0.offsetMs) }
@@ -441,6 +449,16 @@ final class Station {
 
     // MARK: Roles and reports
 
+    /// "41:0.278,0.512;42:0.416,0.423" as LED index to [x, y, halfWidth].
+    static func parseSpots(_ text: String) -> [Int: [Double]] {
+        Dictionary(text.split(separator: ";").compactMap { item -> (Int, [Double])? in
+            let parts = item.split(separator: ":")
+            guard parts.count == 2, let index = Int(parts[0]) else { return nil }
+            let xy = parts[1].split(separator: ",").compactMap { Double($0) }
+            return xy.count == 2 ? (index, xy + [watchHalfWidth]) : nil
+        }, uniquingKeysWith: { $1 })
+    }
+
     func setHandSides(_ sides: HandSides?, for row: DeviceRow) {
         row.handSides = sides
         let all = Dictionary(rows.compactMap { row in row.handSides.map { (row.id, $0) } }, uniquingKeysWith: { $1 })
@@ -528,6 +546,18 @@ final class Station {
         case "leds/test":
             // Lights one LED index dimly, or all of them with index=all, to check the power and the chain.
             testLEDs(query["index"] ?? "all")
+        case "leds/flicker":
+            // Measures the LEDs with one camera, no hands on the keyboard; see LEDWatch.swift.
+            let device = query["device"] ?? "iPhone"
+            let locate = LEDMapping.parse(query["locate"] ?? "36-47")
+            let seconds = query["seconds"].flatMap(Double.init) ?? 10
+            let hold = query["hold"].flatMap(Double.init)
+            Task {
+                await runFlickerTest(device: device, locate: locate, patternSeconds: seconds, holdSeconds: hold,
+                                     channels: query["channels"] == "1", repeats: query["repeat"].flatMap(Int.init) ?? 1,
+                                     patterns: query["patterns"] != "0", patternSet: query["set"].flatMap(Int.init) ?? 1,
+                                     spots: query["spots"].map(Self.parseSpots))
+            }
         case "keymap/compare":
             // Reading and comparing only: writing the keyboard is the Apply button, a person's click.
             Task { await compareKeymap() }

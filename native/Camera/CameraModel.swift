@@ -62,6 +62,8 @@ final class CameraModel {
             stop()
         case let .pictures(on):
             engine.sendPictures(on)
+        case let .watch(request):
+            engine.watch(request)
         case .clock:
             break
         }

@@ -166,7 +166,7 @@ extension Station {
     /// Without a map there is nothing to mirror, so the LEDs are left as they are: clearing them here once wiped a
     /// lighting test the moment the screen changed.
     func updateLEDs() {
-        guard mapping == nil, !ledMap.isEmpty else { return }
+        guard mapping == nil, ledWatch == nil, !ledMap.isEmpty else { return }
         guard ledsOn else {
             ledSender.want([:])
             return

@@ -129,6 +129,27 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
         withHand = FrameStats()
     }
 
+    /// The LED flicker test: mean colours in small regions every frame, and coarse grids while finding them.
+    private var watching: WatchRequest?
+    private var lastGridS = 0.0
+
+    func watch(_ request: WatchRequest?) {
+        queue.async { [self] in watching = request }
+    }
+
+    private func measure(_ pixels: CVPixelBuffer, captureS: Double) {
+        guard let watching else { return }
+        let hostNow = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+        let wallMs = (Date().timeIntervalSince1970 - (hostNow - captureS)) * 1000
+        if !watching.regions.isEmpty, let values = Brightness.regions(watching.regions, in: pixels) {
+            outbox.send(.regions(RegionSample(captureS: captureS, wallMs: wallMs, values: values)))
+        }
+        if let every = watching.gridEvery, captureS - lastGridS >= every, let rgb = Brightness.grid(of: pixels) {
+            lastGridS = captureS
+            outbox.send(.grid(ColorGrid(captureS: captureS, rgb: rgb)))
+        }
+    }
+
     func sendPictures(_ on: Bool) {
         queue.async { [self] in picturesOn = on }
     }
@@ -312,6 +333,9 @@ extension CaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate {
         frameCount += 1
         if frameCount % Self.brightnessEvery == 0, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) {
             brightness = Brightness.mean(of: pixels)
+        }
+        if watching != nil, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) {
+            measure(pixels, captureS: captureS)
         }
         tracker?.submitIfIdle(sampleBuffer, captureS: captureS)
         writeStatsIfDue(now: captureS)
