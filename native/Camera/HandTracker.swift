@@ -1,0 +1,110 @@
+import CoreMedia
+import Foundation
+import KeyFitKit
+import MediaPipeTasksCommon
+import MediaPipeTasksVision
+import os
+
+/// Runs MediaPipe's hand landmarker on the latest frame only: a new frame goes in when the last result has come back,
+/// so tracking never falls behind the camera. `submitIfIdle` is called only from the capture queue.
+final class HandTracker: @unchecked Sendable {
+    struct Result: Sendable {
+        var captureS: Double
+        var wallMs: Double
+        var trackMs: Double
+        var delegate: String
+        var thumb: ThumbPosture?
+        var handScore: Double?
+        var tipInPicture: [Double]?
+    }
+
+    private struct Pending: Sendable {
+        var captureS: Double
+        var wallMs: Double
+        var submittedAt: Double
+        var aspect: Double
+    }
+
+    private let landmarker: HandLandmarker?
+    private let delegateName: String
+    private let pending = OSAllocatedUnfairLock<Pending?>(initialState: nil)
+    private static let log = Logger(subsystem: "com.shinycomputers.keyfit.camera", category: "tracker")
+
+    private static let detectionConfidence: Float = 0.7
+    private static let trackingConfidence: Float = 0.6
+
+    init(finished: @escaping @Sendable (Result) -> Void) {
+        let slot = OSAllocatedUnfairLock<HandTracker?>(initialState: nil)
+        let handler: HandLandmarkerOptions.LiveStreamResultHandler = { outcome, _ in
+            slot.withLock { $0 }?.didFinish(try? outcome.get(), report: finished)
+        }
+        let modelPath = Bundle.main.path(forResource: "hand_landmarker", ofType: "task") ?? ""
+        func make(_ delegate: Delegate) -> HandLandmarker? {
+            let options = HandLandmarkerOptions(
+                baseOptions: BaseOptions(modelAssetPath: modelPath, delegate: delegate),
+                runningMode: .liveStream,
+                numHands: 1,
+                minHandDetectionConfidence: Self.detectionConfidence,
+                minHandPresenceConfidence: Self.detectionConfidence,
+                minTrackingConfidence: Self.trackingConfidence,
+                liveStreamResultHandler: handler
+            )
+            do {
+                return try HandLandmarker(options: options)
+            } catch {
+                Self.log.error("hand landmarker on \(String(describing: delegate), privacy: .public): \(error.localizedDescription, privacy: .public)")
+                return nil
+            }
+        }
+        if let gpu = make(.gpu) {
+            landmarker = gpu
+            delegateName = "gpu"
+        } else {
+            landmarker = make(.cpu)
+            delegateName = "cpu"
+        }
+        slot.withLock { $0 = self }
+    }
+
+    func submitIfIdle(_ sampleBuffer: CMSampleBuffer, captureS: Double) {
+        guard let landmarker, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        let hostNow = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+        let next = Pending(
+            captureS: captureS,
+            wallMs: (Date().timeIntervalSince1970 - (hostNow - captureS)) * 1000,
+            submittedAt: hostNow,
+            aspect: Double(CVPixelBufferGetWidth(pixels)) / Double(CVPixelBufferGetHeight(pixels))
+        )
+        let accepted = pending.withLock { current -> Bool in
+            guard current == nil else { return false }
+            current = next
+            return true
+        }
+        guard accepted else { return }
+        do {
+            let image = try MPImage(sampleBuffer: sampleBuffer)
+            try landmarker.detectAsync(image: image, timestampInMilliseconds: Int(captureS * 1000))
+        } catch {
+            pending.withLock { $0 = nil }
+            Self.log.error("detect failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    private func didFinish(_ result: HandLandmarkerResult?, report: @Sendable (Result) -> Void) {
+        guard let done = pending.withLock({ current -> Pending? in
+            defer { current = nil }
+            return current
+        }) else { return }
+        let trackMs = (CMClockGetTime(CMClockGetHostTimeClock()).seconds - done.submittedAt) * 1000
+        var reading = Result(captureS: done.captureS, wallMs: done.wallMs, trackMs: trackMs, delegate: delegateName)
+        if let result, let image = result.landmarks.first, let world = result.worldLandmarks.first {
+            let picture = image.map { Point3(x: Double($0.x), y: Double($0.y), z: Double($0.z)) }
+            let metres = world.map { Point3(x: Double($0.x), y: Double($0.y), z: Double($0.z)) }
+            reading.thumb = thumbPosture(image: picture, world: metres, aspect: done.aspect)
+            reading.handScore = result.handedness.first?.first.map { Double($0.score) }
+            let tip = picture[HandJoint.thumbTip.rawValue]
+            reading.tipInPicture = [tip.x, tip.y]
+        }
+        report(reading)
+    }
+}
