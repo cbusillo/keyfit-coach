@@ -29,14 +29,19 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
     private var lastPictureS = 0.0
     private let pictureQueue = DispatchQueue(label: "keyfit.pictures", qos: .utility)
     private let pictureContext = CIContext(options: [.useSoftwareRenderer: false])
-    private static let pictureEverySeconds = 0.2
-    private static let pictureWidth = 320.0
+    private static let pictureEverySeconds = 1.0 / 15
 
     var onStats: (@Sendable (StatsRecord) -> Void)?
     /// The tracked hand's 21 points in picture coordinates after every tracked frame, nil when no hand was found.
     var onHand: (@Sendable ([[Double]]?) -> Void)?
 
     private static let brightnessEvery = 15
+    private static let sharpnessEvery = 30
+    private var sharp: (full: Double, preview: Double, hand: Double?)?
+    private var sharpInFlight = false
+    private let sharpQueue = DispatchQueue(label: "keyfit.sharpness", qos: .utility)
+    /// The last tracked hand's bounding box in picture coordinates, for its sharpness.
+    private var lastHandBox: CGRect?
     private static let statsEverySeconds = 1.0
     private static let wantedWidth: Int32 = 1920
 
@@ -69,6 +74,7 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
             if tracker?.pickUp != wanted.pickUp {
                 tracker = HandTracker(pickUp: wanted.pickUp) { [weak self] result in self?.trackerFinished(result) }
             }
+            tracker?.crop = wanted.trackCrop
             configure(wanted)
             if !session.isRunning { session.startRunning() }
         }
@@ -129,6 +135,27 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
         withHand = FrameStats()
     }
 
+    /// The LED flicker test: mean colours in small regions every frame, and coarse grids while finding them.
+    private var watching: WatchRequest?
+    private var lastGridS = 0.0
+
+    func watch(_ request: WatchRequest?) {
+        queue.async { [self] in watching = request }
+    }
+
+    private func measure(_ pixels: CVPixelBuffer, captureS: Double) {
+        guard let watching else { return }
+        let hostNow = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+        let wallMs = (Date().timeIntervalSince1970 - (hostNow - captureS)) * 1000
+        if !watching.regions.isEmpty, let values = Brightness.regions(watching.regions, in: pixels) {
+            outbox.send(.regions(RegionSample(captureS: captureS, wallMs: wallMs, values: values)))
+        }
+        if let every = watching.gridEvery, captureS - lastGridS >= every, let rgb = Brightness.grid(of: pixels) {
+            lastGridS = captureS
+            outbox.send(.grid(ColorGrid(captureS: captureS, rgb: rgb)))
+        }
+    }
+
     func sendPictures(_ on: Bool) {
         queue.async { [self] in picturesOn = on }
     }
@@ -136,24 +163,28 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
     /// At most one picture in flight: a frame is skipped while the last one is still being made.
     private var pictureInFlight = false
 
-    private func sendPictureIfDue(_ sampleBuffer: CMSampleBuffer, captureS: Double) {
-        guard picturesOn, !pictureInFlight, captureS - lastPictureS >= Self.pictureEverySeconds,
-              let pixels = CMSampleBufferGetImageBuffer(sampleBuffer)
+    /// Makes a preview picture from the frame the tracker just finished, with that frame's hands: the drawing on the
+    /// Mac then shows exactly what the tracker saw in that picture.
+    private func sendPictureIfDue(_ result: HandTracker.Result) {
+        guard picturesOn, !pictureInFlight, result.captureS - lastPictureS >= Self.pictureEverySeconds,
+              let pixels = result.pixels
         else { return }
-        lastPictureS = captureS
+        lastPictureS = result.captureS
         pictureInFlight = true
-        let hostNow = CMClockGetTime(CMClockGetHostTimeClock()).seconds
-        let wallMs = (Date().timeIntervalSince1970 - (hostNow - captureS)) * 1000
         nonisolated(unsafe) let pixelBuffer = pixels
+        let hands = result.hands
+        let width = settings.previewWidth, quality = settings.previewQuality
         pictureQueue.async { [self] in
             let image = CIImage(cvPixelBuffer: pixelBuffer)
-            let scale = Self.pictureWidth / image.extent.width
+            let scale = width / image.extent.width
             let small = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
             let jpeg = pictureContext.jpegRepresentation(
                 of: small, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
-                options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.5]
+                options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: quality]
             )
-            if let jpeg { outbox.send(.picture(CameraPicture(jpeg: jpeg, captureS: captureS, wallMs: wallMs))) }
+            if let jpeg {
+                outbox.send(.picture(CameraPicture(jpeg: jpeg, captureS: result.captureS, wallMs: result.wallMs, hands: hands)))
+            }
             queue.async { [self] in pictureInFlight = false }
         }
     }
@@ -226,7 +257,11 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
         }
         let zoom = min(max(wanted.zoom, Double(device.minAvailableVideoZoomFactor)), Double(device.maxAvailableVideoZoomFactor))
         device.videoZoomFactor = CGFloat(zoom)
-        if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
+        if let focus = wanted.focus, device.isLockingFocusWithCustomLensPositionSupported {
+            device.setFocusModeLocked(lensPosition: Float(min(max(focus, 0), 1)))
+        } else if device.isFocusModeSupported(.continuousAutoFocus) {
+            device.focusMode = .continuousAutoFocus
+        }
         if let shutter = wanted.shutter, device.isExposureModeSupported(.custom) {
             let format = device.activeFormat
             let seconds = min(max(shutter, format.minExposureDuration.seconds), format.maxExposureDuration.seconds)
@@ -251,19 +286,25 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
     private func trackerFinished(_ result: HandTracker.Result) {
         queue.async { [self] in
             tracked.add(frameAt: result.captureS)
-            if result.thumb != nil { withHand.add(frameAt: result.captureS) }
+            if !result.hands.isEmpty { withHand.add(frameAt: result.captureS) }
+            lastHandBox = result.hands.first.map { hand in
+                let xs = hand.landmarks.map { $0[0] }, ys = hand.landmarks.map { $0[1] }
+                return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+            }
             lastTrackMs = result.trackMs
             let record = FrameRecord(
                 captureS: result.captureS,
                 wallMs: result.wallMs,
                 trackMs: result.trackMs,
                 exposureMs: (device?.exposureDuration.seconds ?? 0) * 1000,
-                thumb: result.thumb,
+                thumb: nil,
                 handScore: result.handScore,
-                landmarks: result.landmarks
+                landmarks: nil,
+                hands: result.hands
             )
             outbox.send(.frame(record))
-            onHand?(result.landmarks)
+            onHand?(result.hands.first?.landmarks)
+            sendPictureIfDue(result)
         }
     }
 
@@ -287,6 +328,18 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
             pickUp: tracker?.pickUp,
             trackMs: lastTrackMs.map { ($0 * 10).rounded() / 10 }
         )
+        record.focusMode = switch device.focusMode {
+        case .locked: "locked"
+        case .continuousAutoFocus: "continuous"
+        default: "auto"
+        }
+        record.lensPosition = (Double(device.lensPosition) * 1000).rounded() / 1000
+        record.minimumFocusMm = Double(device.minimumFocusDistance)
+        if let sharp {
+            record.sharpness = (sharp.full * 10).rounded() / 10
+            record.sharpnessAtPreviewWidth = (sharp.preview * 10).rounded() / 10
+            record.handSharpness = sharp.hand.map { ($0 * 10).rounded() / 10 }
+        }
         if settings.sound {
             record.microphone = lastAudioS.map { captureS - $0 < 1 } ?? false
             record.onsetsPerSecond = onsetTimes.framesPerSecond
@@ -308,8 +361,23 @@ extension CaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate {
         if frameCount % Self.brightnessEvery == 0, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) {
             brightness = Brightness.mean(of: pixels)
         }
+        if frameCount % Self.sharpnessEvery == 0, !sharpInFlight, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) {
+            // Off the capture queue: a full-resolution pass takes longer than a frame.
+            sharpInFlight = true
+            nonisolated(unsafe) let pixelBuffer = pixels
+            let hand = lastHandBox, previewWidth = Int(settings.previewWidth)
+            sharpQueue.async { [self] in
+                let measured = Brightness.sharpness(of: pixelBuffer, previewWidth: previewWidth, hand: hand)
+                queue.async { [self] in
+                    sharp = measured
+                    sharpInFlight = false
+                }
+            }
+        }
+        if watching != nil, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) {
+            measure(pixels, captureS: captureS)
+        }
         tracker?.submitIfIdle(sampleBuffer, captureS: captureS)
-        sendPictureIfDue(sampleBuffer, captureS: captureS)
         writeStatsIfDue(now: captureS)
     }
 

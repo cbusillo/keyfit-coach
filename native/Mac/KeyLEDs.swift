@@ -67,62 +67,20 @@ final class LEDSender: @unchecked Sendable {
     }
 }
 
-/// The mapping run: one LED at a time glows, and the key pressed under it names its position. The Mac app holds the
-/// keyboard focus and swallows key events meanwhile, so the presses type nothing anywhere.
-@MainActor @Observable
-final class LEDMapping {
-    private(set) var index = 0
-    private(set) var found: [String: Int] = [:]
-    private(set) var lastPress = ""
-    private(set) var finished = false
-    private var deadline = Date.distantFuture
-    private var monitor: Any?
-
-    static let waitSeconds = 3.0
-    static let glow: LEDSender.Color = (40, 40, 40)
-
-    func start(_ station: Station) {
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { _ in nil }
-        NSApp.activate(ignoringOtherApps: true)
-        light(station)
-        Task { @MainActor [weak self, weak station] in
-            while let self, let station, !self.finished {
-                try? await Task.sleep(for: .milliseconds(100))
-                if Date() > self.deadline { self.advance(station) }
-            }
-        }
-    }
-
-    func pressed(_ key: String) {
-        guard !finished, index < LEDSender.count else { return }
-        found[key] = index
-        lastPress = key
-        deadline = .distantPast // advance on the next tick
-    }
-
-    func stop(_ station: Station) {
-        finished = true
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
-        station.finishMapping(found)
-    }
-
-    private func light(_ station: Station) {
-        station.ledSender.want([index: Self.glow])
-        deadline = Date().addingTimeInterval(Self.waitSeconds)
-    }
-
-    private func advance(_ station: Station) {
-        index += 1
-        if index >= LEDSender.count {
-            stop(station)
-        } else {
-            light(station)
-        }
-    }
-}
-
 extension Station {
+    /// Bright white for one LED being tested: 40 of 255 was too dim to see under the caps (December 6). One LED at
+    /// 600 of the 1,500 budget stays well within what the USB half can power.
+    static let glow: LEDSender.Color = (200, 200, 200)
+
+    /// "36-48,91-97" as LED indexes.
+    static func parseIndices(_ list: String) -> [Int] {
+        list.split(separator: ",").flatMap { part -> [Int] in
+            let ends = part.split(separator: "-").compactMap { Int($0) }
+            if ends.count == 2, ends[0] <= ends[1] { return Array(ends[0] ... ends[1]) }
+            return ends.count == 1 ? [ends[0]] : []
+        }
+    }
+
     static let ledColors: [String: LEDSender.Color] = ["target": (60, 25, 0), "pressed": (0, 60, 0)]
     /// A soft whole-board tint per layer; none on the base layer.
     static let layerTints: [Int: LEDSender.Color] = [1: (0, 0, 10), 2: (0, 10, 0), 3: (8, 0, 8)]
@@ -131,14 +89,15 @@ extension Station {
     /// Without a map there is nothing to mirror, so the LEDs are left as they are: clearing them here once wiped a
     /// lighting test the moment the screen changed.
     func updateLEDs() {
-        guard mapping == nil, !ledMap.isEmpty else { return }
+        guard ledWatch == nil, !ledMap.isEmpty else { return }
         guard ledsOn else {
             ledSender.want([:])
             return
         }
         var colors: [Int: LEDSender.Color] = [:]
         let tint = Self.layerTints[currentLayer]
-        for (key, index) in ledMap {
+        let faulty = ledFaults?.indices ?? []
+        for (key, index) in ledMap where !faulty.contains(index) {
             if targets.contains(key) {
                 colors[index] = Self.ledColors["target"]
             } else if pressedKeys.contains(key) {
@@ -151,11 +110,15 @@ extension Station {
     }
 
     private var ledMapURLs: [URL] {
-        [firmwareRepository?.appendingPathComponent("firmware/leds.json"), sessionsRoot.appendingPathComponent("leds.json")].compactMap { $0 }
+        // The latest bring-up first, then the record in the repository.
+        [sessionsRoot.appendingPathComponent("leds.json"), firmwareRepository?.appendingPathComponent("firmware/leds.json")].compactMap { $0 }
     }
 
     func loadLEDMap() {
         ledSender.onResult = { [weak self] note in Task { @MainActor in self?.ledNote = note } }
+        // The build's faulty LEDs, from the bring-up pass or the record in the repository.
+        let faultURLs = [sessionsRoot.appendingPathComponent("led-faults.json"), firmwareRepository?.appendingPathComponent("firmware/led-faults.json")]
+        ledFaults = faultURLs.compactMap { $0 }.lazy.compactMap { try? JSONDecoder().decode(LEDFaults.self, from: Data(contentsOf: $0)) }.first
         for url in ledMapURLs {
             if let data = try? Data(contentsOf: url), let map = try? JSONDecoder().decode([String: Int].self, from: data) {
                 ledMap = map
@@ -167,34 +130,12 @@ extension Station {
         ledNote = "No LED map yet: run the mapping."
     }
 
-    func startMapping() {
-        ledSender.reset()
-        let run = LEDMapping()
-        mapping = run
-        run.start(self)
-    }
-
-    func finishMapping(_ found: [String: Int]) {
-        mapping = nil
-        guard !found.isEmpty else {
-            ledNote = "The mapping run found no keys."
-            return
-        }
-        ledMap = found
-        let url = sessionsRoot.appendingPathComponent("leds.json")
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try? encoder.encode(found).write(to: url, options: [.atomic])
-        ledNote = "Mapped \(found.count) keys; saved \(url.path)."
-        updateLEDs()
-    }
-
     func testLEDs(_ which: String) {
         ledSender.reset()
         if let index = Int(which) {
-            ledSender.want([index: LEDMapping.glow])
+            ledSender.want([index: Station.glow])
         } else {
-            ledSender.want(Dictionary(uniqueKeysWithValues: (0 ..< LEDSender.count).map { ($0, LEDMapping.glow) }))
+            ledSender.want(Dictionary(uniqueKeysWithValues: (0 ..< LEDSender.count).map { ($0, Station.glow) }))
         }
     }
 }

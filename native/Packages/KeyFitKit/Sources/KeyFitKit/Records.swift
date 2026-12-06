@@ -52,6 +52,16 @@ public struct StatsRecord: Codable, Equatable, Sendable {
     public var microphone: Bool?
     /// Sound onsets found in the last second.
     public var onsetsPerSecond: Double?
+    /// "locked", "continuous" or "auto", and where the lens sits (0 near to 1 far).
+    public var focusMode: String?
+    public var lensPosition: Double?
+    /// The nearest the lens can focus, in millimetres.
+    public var minimumFocusMm: Double?
+    /// Sharpness: variance of the Laplacian of brightness over the whole frame at full resolution, the same at the
+    /// preview's width, and inside the last tracked hand at full resolution. Higher is sharper; compare like with like.
+    public var sharpness: Double?
+    public var sharpnessAtPreviewWidth: Double?
+    public var handSharpness: Double?
 
     public init(
         wallMs: Double, lens: String, format: String, requestedFps: Int, framesPerSecond: Double, gapJitterMs: Double,
@@ -84,13 +94,17 @@ public struct FrameRecord: Codable, Equatable, Sendable {
     public var exposureMs: Double
     public var thumb: ThumbPosture?
     public var handScore: Double?
-    /// All 21 hand points in picture coordinates (0 to 1), nil when the frame had no hand.
+    /// All 21 hand points in picture coordinates (0 to 1), nil when the frame had no hand. Sessions before two-hand
+    /// tracking have only this and `thumb`.
     public var landmarks: [[Double]]?
+    /// Every hand found, in the tracker's order; which is which is decided on the Mac by `HandSides`.
+    public var hands: [TrackedHand]?
 
     public init(
         captureS: Double, wallMs: Double, trackMs: Double, exposureMs: Double, thumb: ThumbPosture?, handScore: Double?,
-        landmarks: [[Double]]?
+        landmarks: [[Double]]?, hands: [TrackedHand]? = nil
     ) {
+        self.hands = hands
         self.captureS = captureS
         self.wallMs = wallMs
         self.trackMs = trackMs

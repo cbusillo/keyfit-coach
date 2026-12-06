@@ -45,11 +45,54 @@ public struct CameraPicture: Codable, Equatable, Sendable {
     public var jpeg: Data
     public var captureS: Double
     public var wallMs: Double
+    /// The hands found in this very frame, in the picture's own coordinates, so the drawing matches the picture.
+    public var hands: [TrackedHand]?
 
-    public init(jpeg: Data, captureS: Double, wallMs: Double) {
+    public init(jpeg: Data, captureS: Double, wallMs: Double, hands: [TrackedHand]? = nil) {
         self.jpeg = jpeg
         self.captureS = captureS
         self.wallMs = wallMs
+        self.hands = hands
+    }
+}
+
+/// What the Mac asks a camera to measure for the LED flicker test: the mean colour inside small regions every frame,
+/// and, while finding those regions, a coarse colour grid a few times a second. Only numbers are sent.
+public struct WatchRequest: Codable, Equatable, Sendable {
+    /// Region centres and half-widths in picture coordinates (0 to 1): [x, y, halfWidth].
+    public var regions: [[Double]]
+    /// Seconds between coarse grids, or nil for none.
+    public var gridEvery: Double?
+
+    public init(regions: [[Double]], gridEvery: Double?) {
+        self.regions = regions
+        self.gridEvery = gridEvery
+    }
+}
+
+/// One frame's mean colour in each watched region, red, green and blue from 0 to 255.
+public struct RegionSample: Codable, Equatable, Sendable {
+    public var captureS: Double
+    public var wallMs: Double
+    public var values: [[Double]]
+
+    public init(captureS: Double, wallMs: Double, values: [[Double]]) {
+        self.captureS = captureS
+        self.wallMs = wallMs
+        self.values = values
+    }
+}
+
+/// A coarse colour grid of the whole picture, for finding where an LED is. Used in memory on the Mac and never stored.
+public struct ColorGrid: Codable, Equatable, Sendable {
+    public static let columns = 64, rows = 36
+    public var captureS: Double
+    /// Red, green, blue per cell, row by row.
+    public var rgb: [UInt8]
+
+    public init(captureS: Double, rgb: [UInt8]) {
+        self.captureS = captureS
+        self.rgb = rgb
     }
 }
 
@@ -64,6 +107,8 @@ public enum DeviceMessage: Codable, Equatable, Sendable {
     case mark(MarkRecord)
     case sound(SoundOnset)
     case picture(CameraPicture)
+    case regions(RegionSample)
+    case grid(ColorGrid)
     case clock(ClockReply)
 
     /// The name written in session files.
@@ -78,6 +123,8 @@ public enum DeviceMessage: Codable, Equatable, Sendable {
         case .mark: "mark"
         case .sound: "sound"
         case .picture: "picture"
+        case .regions: "regions"
+        case .grid: "grid"
         case .clock: "clock"
         }
     }
@@ -98,4 +145,6 @@ public enum MacMessage: Codable, Equatable, Sendable {
     case clock(macSentMs: Double)
     /// Send live pictures (true) or stop (false). The device also stops when the Mac disconnects.
     case pictures(Bool)
+    /// Measure regions and grids for the LED flicker test, or stop with nil.
+    case watch(WatchRequest?)
 }

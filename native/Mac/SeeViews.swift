@@ -29,10 +29,11 @@ struct KeyboardView: View {
                     var outline = Path()
                     outline.addLines(key.points.map(at))
                     outline.closeSubpath()
-                    let fill: Color = station.targets.contains(key.id) ? .orange : station.pressedKeys.contains(key.id) ? .green : Color(nsColor: .controlBackgroundColor)
+                    let fill: Color = station.targets.contains(key.id) ? .orange : station.otherTargets.contains(key.id) ? .blue
+                        : station.pressedKeys.contains(key.id) ? .green : Color(nsColor: .controlBackgroundColor)
                     context.fill(outline, with: .color(fill))
                     context.stroke(outline, with: .color(station.targets.contains(key.id) ? .orange : .secondary), lineWidth: station.targets.contains(key.id) ? 3 : 1)
-                    let label = station.label(row: key.row, col: key.col)
+                    let label = station.targetLabels[key.id] ?? station.label(row: key.row, col: key.col)
                     if !label.isEmpty {
                         context.draw(Text(label).font(.system(size: max(8, 4 * scale))).foregroundStyle(.primary), at: at(key.center))
                     }
@@ -56,42 +57,52 @@ struct KeyboardView: View {
 /// One camera's live picture with the tracked hand drawn over it in the finger colors. The picture is only in memory.
 struct CameraPictureView: View {
     let row: DeviceRow
+    let station: Station
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(row.key.name + (row.role.map { " (\($0.rawValue))" } ?? "")).font(.subheadline.bold())
+            HStack {
+                Text(row.key.name + (row.role.map { " (\($0.rawValue))" } ?? "")).font(.subheadline.bold())
+                Spacer()
+                Picker("Right hand on the", selection: Binding(
+                    get: { row.handSides?.rightHandOn },
+                    set: { side in station.setHandSides(side.map { HandSides(rightHandOn: $0) }, for: row) }
+                )) {
+                    Text("Right hand: not set").tag(HandSides.Side?.none)
+                    Text("Right hand on the left of the picture").tag(HandSides.Side?.some(.left))
+                    Text("Right hand on the right of the picture").tag(HandSides.Side?.some(.right))
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
             ZStack {
                 if let jpeg = row.picture, let image = NSImage(data: jpeg) {
-                    Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+                    // The hands drawn are the ones found in this very picture, placed on the fitted image.
+                    GeometryReader { view in
+                        let fit = PictureGeometry.fitted(imageWidth: image.size.width, imageHeight: image.size.height,
+                                                         inWidth: view.size.width, height: view.size.height)
+                        ZStack(alignment: .topLeading) {
+                            Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+                                .frame(width: view.size.width, height: view.size.height)
+                            Canvas { context, _ in
+                                for tracked in row.pictureHands { draw(tracked, in: fit, context: &context) }
+                            }
+                        }
+                    }
+                    .aspectRatio(image.size.width / max(image.size.height, 1), contentMode: .fit)
                 } else {
                     Rectangle().fill(.black).aspectRatio(16 / 9, contentMode: .fit)
                         .overlay(Text(row.connected ? "Waiting for a picture" : "Not connected").foregroundStyle(.white))
                 }
-                Canvas { context, size in
-                    guard let hand = row.hand, hand.count == 21 else { return }
-                    func at(_ p: [Double]) -> CGPoint { CGPoint(x: p[0] * size.width, y: p[1] * size.height) }
-                    func color(_ finger: Finger?) -> Color {
-                        guard let finger else { return .white }
-                        return Color(red: Double(finger.rgb >> 16 & 0xFF) / 255, green: Double(finger.rgb >> 8 & 0xFF) / 255, blue: Double(finger.rgb & 0xFF) / 255)
-                    }
-                    var palm = Path()
-                    for (a, b) in Finger.palmBones { palm.move(to: at(hand[a])); palm.addLine(to: at(hand[b])) }
-                    context.stroke(palm, with: .color(.white.opacity(0.8)), lineWidth: 2)
-                    for finger in Finger.allCases {
-                        var bones = Path()
-                        for (a, b) in finger.bones { bones.move(to: at(hand[a])); bones.addLine(to: at(hand[b])) }
-                        context.stroke(bones, with: .color(color(finger)), lineWidth: 3)
-                    }
-                    for (index, point) in hand.enumerated() {
-                        let radius = index == HandJoint.thumbTip.rawValue ? 6.0 : 3.0
-                        let p = at(point)
-                        context.fill(Path(ellipseIn: CGRect(x: p.x - radius, y: p.y - radius, width: radius * 2, height: radius * 2)),
-                                     with: .color(color(Finger.of(joint: index))))
-                    }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if let delay = row.pictureDelayMs {
+                    Text(String(format: "%.0f ms behind", delay)).font(.caption.monospacedDigit())
+                        .padding(4).background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 4)).foregroundStyle(.white).padding(4)
                 }
             }
             .overlay(alignment: .top) {
-                if row.connected, row.camera?.running == true, row.hand == nil {
+                if row.connected, row.camera?.running == true, row.picture != nil, row.pictureHands.isEmpty {
                     Text(" No hand ").font(.headline).foregroundStyle(.white).background(.red, in: RoundedRectangle(cornerRadius: 6)).padding(6)
                 }
             }
@@ -99,21 +110,30 @@ struct CameraPictureView: View {
     }
 }
 
-/// The mapping run's screen: it holds the keyboard focus so presses type nothing anywhere else.
-struct LEDMappingView: View {
-    let mapping: LEDMapping
-    let station: Station
-
-    var body: some View {
-        VStack(spacing: 24) {
-            Text("Press the glowing key").font(.largeTitle.bold())
-            Text("If no key glows, wait: the next light comes in a few seconds.").foregroundStyle(.secondary)
-            Text("Light \(mapping.index + 1) of \(LEDSender.count), \(mapping.found.count) keys found")
-                .font(.title3.monospacedDigit())
-            if !mapping.lastPress.isEmpty { Text("Last key: row and column \(mapping.lastPress)").foregroundStyle(.secondary) }
-            Button("Stop") { mapping.stop(station) }
+extension CameraPictureView {
+    /// One hand: palm, bones and points in the finger colors, tagged R, L or ? by the camera's setup.
+    func draw(_ tracked: TrackedHand, in fit: PictureGeometry.Rect, context: inout GraphicsContext) {
+        let hand = tracked.landmarks
+        guard hand.count == 21 else { return }
+        func at(_ p: [Double]) -> CGPoint { let placed = PictureGeometry.place(p, in: fit); return CGPoint(x: placed.x, y: placed.y) }
+        func color(_ finger: Finger?) -> Color {
+            guard let finger else { return .white }
+            return Color(red: Double(finger.rgb >> 16 & 0xFF) / 255, green: Double(finger.rgb >> 8 & 0xFF) / 255, blue: Double(finger.rgb & 0xFF) / 255)
         }
-        .padding(40)
-        .frame(minWidth: 600, minHeight: 360)
+        var palm = Path()
+        for (a, b) in Finger.palmBones { palm.move(to: at(hand[a])); palm.addLine(to: at(hand[b])) }
+        context.stroke(palm, with: .color(.white.opacity(0.8)), lineWidth: 2)
+        for finger in Finger.allCases {
+            var bones = Path()
+            for (a, b) in finger.bones { bones.move(to: at(hand[a])); bones.addLine(to: at(hand[b])) }
+            context.stroke(bones, with: .color(color(finger)), lineWidth: 2)
+        }
+        for (index, point) in hand.enumerated() {
+            let radius = index == HandJoint.thumbTip.rawValue ? 5.0 : 2.5
+            let p = at(point)
+            context.fill(Path(ellipseIn: CGRect(x: p.x - radius, y: p.y - radius, width: radius * 2, height: radius * 2)), with: .color(color(Finger.of(joint: index))))
+        }
+        let tag = row.handSides?.hand(tracked).map { $0 == .right ? "R" : "L" } ?? "?"
+        context.draw(Text(tag).font(.headline.bold()).foregroundStyle(.white), at: at(hand[0]).applying(.init(translationX: 0, y: 14)))
     }
 }

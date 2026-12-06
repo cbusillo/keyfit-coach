@@ -216,6 +216,7 @@ public final class DeviceLink: @unchecked Sendable {
                 stream = nil
                 // Nobody is watching any more.
                 onCommand(.pictures(false))
+                onCommand(.watch(nil))
             }
             onEvent?("Mac disconnected: \(reason)")
         }

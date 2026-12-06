@@ -18,6 +18,16 @@ final class DeviceRow: @MainActor Identifiable {
     var picture: Data?
     /// The tracked hand's 21 points from the latest frame, nil when it found none.
     var hand: [[Double]]?
+    /// Every hand in the latest frame.
+    var hands: [TrackedHand] = []
+    /// The hands found in the frame the current picture shows; drawn over that picture and nothing else.
+    var pictureHands: [TrackedHand] = []
+    /// How long after its capture the current picture reached the Mac, by the link's clock.
+    var pictureDelayMs: Double?
+    /// Variance of the Laplacian of the preview picture, to compare with the camera's own measure at that width.
+    var pictureSharpness: Double?
+    /// Which side of this camera's picture holds the right hand; set on the Mac once per fixture.
+    var handSides: HandSides?
     var clock: ClockEstimator.Estimate?
     /// From devicectl while the link is down: true locked, false unlocked, nil unknown.
     private(set) var locked: Bool?
@@ -91,19 +101,27 @@ final class Station {
     private(set) var currentLayer = 0
     /// Keys held right now, as "row,col".
     private(set) var pressedKeys: Set<String> = []
-    /// The keys an instruction points at, as "row,col"; usually one, two for a hold-and-press.
+    /// The keys an instruction points at, as "row,col"; usually one, two for a hold-and-press. Lit orange.
     private(set) var targets: Set<String> = [] {
         didSet { updateLEDs() }
     }
-    /// Which LED index sits under which key ("row,col"), from the mapping run.
+    /// A second set of keys an instruction mentions, lit blue, for "this one, or that one".
+    private(set) var otherTargets: Set<String> = []
+    /// Words shown on lit keys in place of their keymap label, such as "slower".
+    private(set) var targetLabels: [String: String] = [:]
+    /// Which LED index sits under which key ("row,col"), from the camera bring-up pass.
     var ledMap: [String: Int] = [:]
     /// Light the keyboard's LEDs to match the screen.
     var ledsOn = true {
         didSet { updateLEDs() }
     }
     var ledNote = ""
-    /// The mapping run, while it is on screen.
-    var mapping: LEDMapping?
+    /// The camera LED check while it runs; the screen's LED mirroring waits for it.
+    var ledWatch: LEDWatchRun?
+    /// This build's faulty LEDs from the last bring-up pass; mirroring leaves them dark.
+    var ledFaults: LEDFaults?
+    /// The automatic LED check runs at most once per launch, so a failing check never repeats itself.
+    var bringUpTried = false
     let ledSender = LEDSender()
     /// Live pictures from the cameras in the window. They are never stored.
     var showPictures = true {
@@ -142,6 +160,8 @@ final class Station {
         for key in Self.loadKeys() { add(key, wanted: defaults) }
         let roles = Self.loadRoles()
         for row in rows { row.role = roles[row.id] }
+        let sides = Self.loadSides()
+        for row in rows { row.handSides = sides[row.id] }
         Task { await refreshCandidates() }
         Task { await watch() }
         watchKeyboard()
@@ -175,8 +195,10 @@ final class Station {
         return ""
     }
 
-    func setTargets(_ keys: [String]) {
+    func setTargets(_ keys: [String], others: [String] = [], labels: [String: String] = [:]) {
         targets = Set(keys)
+        otherTargets = Set(others)
+        targetLabels = labels
     }
 
     // MARK: Keyboard
@@ -196,7 +218,6 @@ final class Station {
                 if pressed {
                     lastKey = (row, col)
                     pressedKeys.insert("\(row),\(col)")
-                    mapping?.pressed("\(row),\(col)")
                 } else {
                     pressedKeys.remove("\(row),\(col)")
                 }
@@ -252,9 +273,27 @@ final class Station {
             recording.current?.record(message, from: name, receivedMacMs: received, offsetMs: clock?.offsetMs)
             switch message {
             case let .frame(frame):
-                Task { @MainActor [weak row] in row?.hand = frame.landmarks }
+                Task { @MainActor [weak row] in
+                    row?.hand = frame.landmarks ?? frame.hands?.first?.landmarks
+                    row?.hands = frame.hands ?? []
+                }
+            case let .grid(grid):
+                Task { @MainActor [weak self] in
+                    if self?.ledWatch?.device == name { self?.ledWatch?.take(grid) }
+                }
+            case let .regions(sample):
+                Task { @MainActor [weak self] in
+                    if self?.ledWatch?.device == name { self?.ledWatch?.take(sample) }
+                }
             case let .picture(picture):
-                Task { @MainActor [weak row] in row?.picture = picture.jpeg }
+                let delay = clock.map { received - (picture.wallMs - $0.offsetMs) }
+                let sharpness = PictureSharpness.of(jpeg: picture.jpeg)
+                Task { @MainActor [weak row] in
+                    row?.picture = picture.jpeg
+                    row?.pictureHands = picture.hands ?? []
+                    row?.pictureDelayMs = delay
+                    row?.pictureSharpness = sharpness
+                }
             default:
                 Task { @MainActor [weak row] in row?.take(message) }
             }
@@ -308,6 +347,9 @@ final class Station {
             recording.current = next
             next.note("session", [
                 "devices": rows.map(\.key.name),
+                "handSides": Dictionary(rows.compactMap { row in
+                    row.handSides.map { (row.key.name, ["rightHandOn": $0.rightHandOn.rawValue, "divide": $0.divide] as [String: Any]) }
+                }, uniquingKeysWith: { $1 }),
                 "roles": Dictionary(rows.compactMap { row in row.role.map { (row.key.name, $0.rawValue) } }, uniquingKeysWith: { $1 }),
             ])
             for row in rows {
@@ -414,6 +456,19 @@ final class Station {
 
     // MARK: Roles and reports
 
+    func setHandSides(_ sides: HandSides?, for row: DeviceRow) {
+        row.handSides = sides
+        let all = Dictionary(rows.compactMap { row in row.handSides.map { (row.id, $0) } }, uniquingKeysWith: { $1 })
+        try? FileManager.default.createDirectory(at: Self.sidesURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? JSONEncoder().encode(all).write(to: Self.sidesURL, options: [.atomic])
+    }
+
+    private static let sidesURL = storeURL.deletingLastPathComponent().appendingPathComponent("hand-sides.json")
+
+    private static func loadSides() -> [String: HandSides] {
+        (try? Data(contentsOf: sidesURL)).flatMap { try? JSONDecoder().decode([String: HandSides].self, from: $0) } ?? [:]
+    }
+
     func setRole(_ role: CameraRole?, for row: DeviceRow) {
         row.role = role
         do {
@@ -427,7 +482,7 @@ final class Station {
     /// for sessions recorded before roles were saved.
     func makeReport(for folder: URL, roles: [String: CameraRole] = [:]) {
         do {
-            var report = try SessionReport.read(folder: folder, roles: roles)
+            var report = try SessionReport.read(folder: folder, roles: roles, wiring: try? firmwareLayout().wiring)
             report.debounce = firmwareRepository.map { Firmware.debounce(repository: $0) }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -466,20 +521,46 @@ final class Station {
         case "keyboard/target":
             // Lights one key on screen for an instruction; no row and column clears it.
             // keys=13,0;6,2 or row=13&col=0; nothing clears.
+            // also=11,3 lights more keys blue; labels=11,2:slower;11,3:faster names them on screen.
+            let others = query["also"].map { $0.split(separator: ";").map(String.init) } ?? []
+            let labels = Dictionary((query["labels"] ?? "").split(separator: ";").compactMap { pair -> (String, String)? in
+                let parts = pair.split(separator: ":", maxSplits: 1).map(String.init)
+                return parts.count == 2 ? (parts[0], parts[1]) : nil
+            }, uniquingKeysWith: { $1 })
             if let keys = query["keys"] {
-                setTargets(keys.split(separator: ";").map(String.init))
+                setTargets(keys.split(separator: ";").map(String.init), others: others, labels: labels)
             } else {
                 setTargets(query["row"].flatMap { row in query["col"].map { ["\(row),\($0)"] } } ?? [])
             }
-        case "leds/map":
-            // Opens the mapping screen; a person presses each glowing key.
-            startMapping()
         case "leds/test":
             // Lights one LED index dimly, or all of them with index=all, to check the power and the chain.
             testLEDs(query["index"] ?? "all")
+        case "leds/bringup":
+            // Maps and checks every LED with one camera; nobody touches the keyboard. See LEDBringUp.swift.
+            let indices = Station.parseIndices(query["indices"] ?? "0-\(LEDSender.count - 1)")
+            if let replay = query["replay"] {
+                replayBringUp(URL(fileURLWithPath: replay))
+            } else {
+                Task { await runBringUp(device: query["device"] ?? "iPhone", build: query["build"] ?? "unnamed", indices: indices) }
+            }
         case "keymap/compare":
             // Reading and comparing only: writing the keyboard is the Apply button, a person's click.
             Task { await compareKeymap() }
+        case "hands":
+            // keyfit://hands?device=iPad&right=left: which side of that camera's picture holds the right hand.
+            for row in targets {
+                setHandSides(query["right"].flatMap(HandSides.Side.init(rawValue:)).map {
+                    HandSides(rightHandOn: $0, divide: query["divide"].flatMap(Double.init) ?? 0.5)
+                }, for: row)
+            }
+        case "debug/picture":
+            // One picture and the hands found in it, written to the given folder for an alignment check; the caller
+            // deletes them right after. Never part of a session.
+            if let folder = query["folder"], let row = targets.first, let jpeg = row.picture {
+                let base = URL(fileURLWithPath: folder).appendingPathComponent(row.key.name)
+                try? jpeg.write(to: base.appendingPathExtension("jpg"))
+                try? JSONEncoder().encode(row.pictureHands).write(to: base.appendingPathExtension("json"))
+            }
         case "role":
             for row in targets { setRole(query["role"].flatMap(CameraRole.init(rawValue:)), for: row) }
         case "report":
@@ -500,6 +581,7 @@ final class Station {
     private func watch() async {
         while !Task.isCancelled {
             writeStatus()
+            checkLEDBuild()
             if let clock = boardClock.estimate {
                 recorder?.note("clock", ["device": "keyboard", "offsetMs": clock.offsetMs, "errorMs": clock.errorMs])
             }
@@ -520,7 +602,22 @@ final class Station {
             var fields: [String: Any] = ["name": row.key.name, "status": row.status, "connected": row.connected]
             if let clock = row.clock { fields["clockErrorMs"] = clock.errorMs }
             if let camera = row.camera { fields["running"] = camera.running }
+            fields["hands"] = row.hands.map { hand -> String in
+                let side = row.handSides?.hand(hand)?.rawValue ?? "unlabelled"
+                return String(format: "%@ (wrist x %.2f, tracker says %@)", side, hand.wristX ?? -1, hand.trackerLabel ?? "?")
+            }
+            if let sides = row.handSides { fields["rightHandOn"] = sides.rightHandOn.rawValue }
+            if let delay = row.pictureDelayMs { fields["pictureDelayMs"] = (delay * 10).rounded() / 10 }
+            fields["pictureHands"] = row.pictureHands.count
             if let microphone = row.stats?.microphone { fields["microphone"] = microphone }
+            if let stats = row.stats, let lens = stats.lensPosition {
+                fields["focus"] = [
+                    "mode": stats.focusMode ?? "?", "lensPosition": lens, "minimumFocusMm": stats.minimumFocusMm ?? -1,
+                    "sharpness": stats.sharpness ?? -1, "sharpnessAtPreviewWidth": stats.sharpnessAtPreviewWidth ?? -1,
+                    "handSharpness": stats.handSharpness ?? -1, "previewSharpness": row.pictureSharpness ?? -1,
+                    "previewBytes": row.picture?.count ?? 0,
+                ] as [String: Any]
+            }
             return fields
         }
         let status: [String: Any] = [

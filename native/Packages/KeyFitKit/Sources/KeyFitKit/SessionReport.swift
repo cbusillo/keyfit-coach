@@ -129,11 +129,23 @@ public struct SessionReport: Codable, Equatable, Sendable {
 /// The parts of the session files the report reads.
 public struct SessionFrame: Sendable {
     public var macMs: Double
+    /// From sessions before two-hand tracking: the one hand found, whichever it was.
     public var thumb: ThumbPosture?
+    /// Every hand found; which is which comes from the camera's `HandSides`.
+    public var hands: [TrackedHand]
 
-    public init(macMs: Double, thumb: ThumbPosture?) {
+    public init(macMs: Double, thumb: ThumbPosture?, hands: [TrackedHand] = []) {
         self.macMs = macMs
         self.thumb = thumb
+        self.hands = hands
+    }
+
+    /// The thumb of the hand on `side`: from `hands` when the frame has them (nil unless exactly one hand is on that
+    /// side), else the single-hand `thumb` of older sessions.
+    func thumb(on side: HandSides.Side?, sides: HandSides?) -> ThumbPosture? {
+        guard !hands.isEmpty else { return thumb }
+        guard let side, let sides else { return nil }
+        return sides.pick(side, from: hands)?.thumb
     }
 }
 
@@ -160,12 +172,14 @@ public struct SessionPress: Sendable {
 extension SessionReport {
     /// Reads `keyboard.jsonl`, one file per camera, and the roles recorded in `session.jsonl`; `roles` overrides
     /// them, for sessions recorded before roles existed.
-    public static func read(folder: URL, roles: [String: CameraRole] = [:]) throws -> SessionReport {
+    /// `wiring` says which half each key is on, so each press's posture comes from that hand only.
+    public static func read(folder: URL, roles: [String: CameraRole] = [:], wiring: KeyboardWiring? = nil) throws -> SessionReport {
         let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
         var presses: [SessionPress] = []
         var cameras: [String: [SessionFrame]] = [:]
         var sounds: [SessionSound] = []
         var recordedRoles: [String: CameraRole] = [:]
+        var recordedSides: [String: HandSides] = [:]
         var typingPosture: Bool?
         for file in files where file.pathExtension == "jsonl" {
             let name = file.deletingPathExtension().lastPathComponent
@@ -181,6 +195,11 @@ extension SessionReport {
                     for (camera, role) in object["roles"] as? [String: String] ?? [:] {
                         recordedRoles[camera] = CameraRole(rawValue: role)
                     }
+                    for (camera, setup) in object["handSides"] as? [String: [String: Any]] ?? [:] {
+                        if let side = (setup["rightHandOn"] as? String).flatMap(HandSides.Side.init(rawValue:)) {
+                            recordedSides[camera] = HandSides(rightHandOn: side, divide: setup["divide"] as? Double ?? 0.5)
+                        }
+                    }
                 case ("session", "posture"?):
                     typingPosture = object["typing"] as? Bool
                 case (_, "sound"?):
@@ -191,7 +210,9 @@ extension SessionReport {
                     guard let macMs = object["macMs"] as? Double else { continue }
                     let thumb = (object["thumb"] as? [String: Any]).flatMap { try? JSONSerialization.data(withJSONObject: $0) }
                         .flatMap { try? JSONDecoder().decode(ThumbPosture.self, from: $0) }
-                    cameras[name, default: []].append(SessionFrame(macMs: macMs, thumb: thumb))
+                    let hands = (object["hands"] as? [Any]).flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+                        .flatMap { try? JSONDecoder().decode([TrackedHand].self, from: $0) } ?? []
+                    cameras[name, default: []].append(SessionFrame(macMs: macMs, thumb: thumb, hands: hands))
                 default:
                     break
                 }
@@ -199,7 +220,8 @@ extension SessionReport {
         }
         var report = SessionReport(
             session: folder.lastPathComponent, presses: presses, cameras: cameras,
-            roles: recordedRoles.merging(roles) { $1 }, sounds: sounds
+            roles: recordedRoles.merging(roles) { $1 }, sounds: sounds, sides: recordedSides,
+            keySide: { key in wiring?.side(row: key.row, col: key.col) }
         )
         report.typingPosture = typingPosture
         return report
@@ -208,17 +230,22 @@ extension SessionReport {
     /// `sounds` are switch-sound onsets in Mac time, from whichever camera listened.
     public init(
         session: String, presses: [SessionPress], cameras: [String: [SessionFrame]], roles: [String: CameraRole],
-        sounds: [SessionSound] = []
+        sounds: [SessionSound] = [], sides: [String: HandSides] = [:], keySide: (Key) -> HandSides.Side? = { _ in nil }
     ) {
         self.session = session
-        let sortedCameras = cameras.mapValues { $0.filter { $0.thumb != nil }.sorted { $0.macMs < $1.macMs } }
+        let sortedCameras = cameras.mapValues { $0.sorted { $0.macMs < $1.macMs } }
         let sortedSounds = sounds.sorted { $0.macMs < $1.macMs }
         let byKey = Dictionary(grouping: presses, by: \.key)
         keys = byKey.keys.sorted().map { key in
             let times = byKey[key]!.map(\.macMs)
             let heard = Self.clicks(after: times, in: sortedSounds)
+            let side = keySide(key)
             let views = sortedCameras.keys.sorted().map { camera in
-                Self.view(of: times, clicks: heard.map { $0?.click }, in: sortedCameras[camera]!, camera: camera, role: roles[camera])
+                // Only this key's hand: frames where it cannot be told apart give no posture.
+                let frames = sortedCameras[camera]!.compactMap { frame in
+                    frame.thumb(on: side, sides: sides[camera]).map { SessionFrame(macMs: frame.macMs, thumb: $0) }
+                }
+                return Self.view(of: times, clicks: heard.map { $0?.click }, in: frames, camera: camera, role: roles[camera])
             }
             let clicks = sortedSounds.isEmpty ? nil : Clicks(
                 heard: heard.compactMap { $0 }.count,
