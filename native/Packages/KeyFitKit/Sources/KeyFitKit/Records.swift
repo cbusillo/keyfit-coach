@@ -101,6 +101,8 @@ public struct FrameRecord: Codable, Equatable, Sendable {
     public var landmarks: [[Double]]?
     /// Every hand found, in the tracker's order; which is which is decided on the Mac by `HandSides`.
     public var hands: [TrackedHand]?
+    /// Set on frames tracked from the press-window buffer: the press they were tracked for. Nil for steady tracking.
+    public var window: String?
 
     public init(
         captureS: Double, wallMs: Double, trackMs: Double, exposureMs: Double, thumb: ThumbPosture?, handScore: Double?,

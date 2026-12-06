@@ -38,7 +38,8 @@ final class CameraModel {
 
     private func reportPowerEvery30Seconds() async {
         while true {
-            if running { reportDeviceState("power") }
+            // Also while the camera is off, so cooling and charging can be watched between runs.
+            reportDeviceState("power")
             try? await Task.sleep(for: .seconds(30))
         }
     }
@@ -97,6 +98,8 @@ final class CameraModel {
             engine.sendPictures(on)
         case let .watch(request):
             engine.watch(request)
+        case let .trackWindow(window):
+            engine.trackWindow(window)
         case .clock:
             break
         }

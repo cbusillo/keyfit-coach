@@ -212,6 +212,15 @@ final class Station {
         targetLabels = labels
     }
 
+    /// Tells each camera tracking press windows about a key press, on that camera's own clock.
+    func relayPress(_ label: String, macMs: Double) {
+        for row in rows where row.connected {
+            guard let window = row.wanted.pressWindow, window.count == 2, let clock = row.clock else { continue }
+            // The clock offset is the device's time minus the Mac's.
+            row.link.send(.trackWindow(PressWindow(wallMs: macMs + clock.offsetMs, beforeMs: window[0], afterMs: window[1], label: label)))
+        }
+    }
+
     // MARK: Keyboard
 
     private func watchKeyboard() {
@@ -227,6 +236,7 @@ final class Station {
             switch line {
             case let .key(row, col, pressed, boardMs):
                 thumbKey("\(row),\(col)", pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
+                if pressed { relayPress("\(row),\(col)", macMs: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                 if pressed {
                     lastKey = (row, col)
                     pressedKeys.insert("\(row),\(col)")
@@ -564,6 +574,17 @@ final class Station {
             startThumbTest(rounds: query["rounds"].flatMap(Int.init) ?? 4, purpose: query["purpose"] ?? "measure", note: query["note"] ?? "")
         case "thumb/stop":
             stopThumbTest()
+        case "window/simulate":
+            // keyfit://window/simulate?perSecond=1&seconds=1200: practice presses for measuring press-window power
+            // with nobody at the keyboard; each asks for the window ending 50 ms ago.
+            let perSecond = query["perSecond"].flatMap(Double.init) ?? 1, seconds = query["seconds"].flatMap(Double.init) ?? 60
+            Task {
+                let end = Date().addingTimeInterval(seconds)
+                while Date() < end {
+                    relayPress("simulated", macMs: Date().timeIntervalSince1970 * 1000 - 200)
+                    try? await Task.sleep(for: .seconds(1 / perSecond))
+                }
+            }
         case "keymap/compare":
             // Reading and comparing only: writing the keyboard is the Apply button, a person's click.
             Task { await compareKeymap() }

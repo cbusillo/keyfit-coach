@@ -40,6 +40,14 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
     private var sharp: (full: Double, preview: Double, hand: Double?)?
     private var sharpInFlight = false
     private var picturesSent = FrameStats()
+    private var lastSubmitS = -Double.infinity
+    /// Press-window tracking, while a start asks for it.
+    private var pressWindows: PressWindowTracker?
+    private var pressWindowKey = ""
+
+    func trackWindow(_ window: PressWindow) {
+        queue.async { [self] in pressWindows?.request(window) }
+    }
     private let sharpQueue = DispatchQueue(label: "keyfit.sharpness", qos: .utility)
     /// The last tracked hand's bounding box in picture coordinates, for its sharpness.
     private var lastHandBox: CGRect?
@@ -76,6 +84,15 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
                 tracker = HandTracker(pickUp: wanted.pickUp) { [weak self] result in self?.trackerFinished(result) }
             }
             tracker?.crop = wanted.trackCrop
+            if let window = wanted.pressWindow, window.count == 2 {
+                if pressWindows == nil || pressWindowKey != "\(wanted.bufferWidth),\(wanted.pickUp)" {
+                    let outbox = outbox
+                    pressWindows = PressWindowTracker(width: wanted.bufferWidth, pickUp: wanted.pickUp) { outbox.send(.frame($0)) }
+                    pressWindowKey = "\(wanted.bufferWidth),\(wanted.pickUp)"
+                }
+            } else {
+                pressWindows = nil
+            }
             configure(wanted)
             if !session.isRunning { session.startRunning() }
         }
@@ -380,7 +397,15 @@ extension CaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate {
         if watching != nil, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) {
             measure(pixels, captureS: captureS)
         }
-        if settings.track { tracker?.submitIfIdle(sampleBuffer, captureS: captureS) }
+        if let pressWindows, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) {
+            let hostNow = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+            pressWindows.add(pixels, captureS: captureS, wallMs: (Date().timeIntervalSince1970 - (hostNow - captureS)) * 1000)
+        }
+        // Steady tracking, at most trackRate frames a second.
+        if settings.track, captureS - lastSubmitS >= 1 / (settings.trackRate ?? .infinity) - 0.001,
+           tracker?.submitIfIdle(sampleBuffer, captureS: captureS) == true {
+            lastSubmitS = captureS
+        }
         writeStatsIfDue(now: captureS)
     }
 

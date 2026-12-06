@@ -96,6 +96,24 @@ public struct ColorGrid: Codable, Equatable, Sendable {
     }
 }
 
+/// A key press the Mac saw, on the device's own clock, and how much of the device's buffered frames around it to
+/// track at full rate.
+public struct PressWindow: Codable, Equatable, Sendable {
+    /// The press on the device's wall clock, in milliseconds.
+    public var wallMs: Double
+    public var beforeMs: Double
+    public var afterMs: Double
+    /// What it was for, such as the key's "row,col"; copied onto every frame tracked for it.
+    public var label: String
+
+    public init(wallMs: Double, beforeMs: Double, afterMs: Double, label: String) {
+        self.wallMs = wallMs
+        self.beforeMs = beforeMs
+        self.afterMs = afterMs
+        self.label = label
+    }
+}
+
 /// Everything a device sends the Mac.
 public enum DeviceMessage: Codable, Equatable, Sendable {
     case hello(DeviceHello)
@@ -147,4 +165,6 @@ public enum MacMessage: Codable, Equatable, Sendable {
     case pictures(Bool)
     /// Measure regions and grids for the LED flicker test, or stop with nil.
     case watch(WatchRequest?)
+    /// Track the buffered frames around a key press at full rate.
+    case trackWindow(PressWindow)
 }

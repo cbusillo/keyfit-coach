@@ -32,6 +32,14 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
     public var dimScreen = false
     /// Run the hand tracker; off only to measure what tracking costs.
     public var track = true
+    /// Steady tracking at most this many frames a second; nil tracks every frame the tracker can take. Tracking is
+    /// the large power draw (December 6: tracking off stopped the iPhone draining on its charger).
+    public var trackRate: Double?
+    /// Keep the last frames in a buffer and, for each key press the Mac relays, track the frames from `[0]` ms
+    /// before to `[1]` ms after it at full rate. Nil for none.
+    public var pressWindow: [Double]?
+    /// The width the buffered frames are kept at; landmarks still come back in whole-frame coordinates.
+    public var bufferWidth = 960.0
     /// Record sound onsets (switch clicks) alongside the video. Off unless asked for.
     public var sound = false
 
@@ -67,6 +75,9 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
         if let quality = value("-previewQuality").flatMap(Double.init) { previewQuality = quality }
         if let dim = value("-dimScreen") { dimScreen = dim == "true" }
         if let track = value("-track") { self.track = track != "false" }
+        trackRate = value("-trackRate").flatMap(Double.init)
+        pressWindow = value("-pressWindow").map { $0.split(separator: ",").compactMap { Double($0) } }.flatMap { $0.count == 2 ? $0 : nil }
+        if let width = value("-bufferWidth").flatMap(Double.init) { bufferWidth = width }
         trackCrop = value("-trackCrop").map { $0.split(separator: ",").compactMap { Double($0) } }.flatMap { $0.count == 4 ? $0 : nil }
         if let pickUp = value("-pickup").flatMap(Double.init) { self.pickUp = pickUp }
         if let sound = value("-sound") { self.sound = sound == "true" }

@@ -83,8 +83,10 @@ final class HandTracker: @unchecked Sendable {
         slot.withLock { $0 = self }
     }
 
-    func submitIfIdle(_ sampleBuffer: CMSampleBuffer, captureS: Double) {
-        guard let landmarker, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+    /// True when the frame went to the tracker.
+    @discardableResult
+    func submitIfIdle(_ sampleBuffer: CMSampleBuffer, captureS: Double) -> Bool {
+        guard let landmarker, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return false }
         let hostNow = CMClockGetTime(CMClockGetHostTimeClock()).seconds
         let next = Pending(
             pixels: pixels,
@@ -99,7 +101,7 @@ final class HandTracker: @unchecked Sendable {
             current = next
             return true
         }
-        guard accepted else { return }
+        guard accepted else { return false }
         do {
             let image = try next.crop.flatMap { cropped(pixels, to: $0) }.map { try MPImage(pixelBuffer: $0) }
                 ?? MPImage(sampleBuffer: sampleBuffer)
@@ -107,7 +109,9 @@ final class HandTracker: @unchecked Sendable {
         } catch {
             pending.withLock { $0 = nil }
             Self.log.error("detect failed: \(error.localizedDescription, privacy: .public)")
+            return false
         }
+        return true
     }
 
     /// The crop as its own BGRA buffer, rendered on the GPU into a reused pool.
@@ -142,20 +146,25 @@ final class HandTracker: @unchecked Sendable {
         }) else { return }
         let trackMs = (CMClockGetTime(CMClockGetHostTimeClock()).seconds - done.submittedAt) * 1000
         var reading = Result(pixels: done.pixels, captureS: done.captureS, wallMs: done.wallMs, trackMs: trackMs, delegate: delegateName)
-        if let result {
-            for (index, image) in result.landmarks.enumerated() where result.worldLandmarks.indices.contains(index) {
-                // Back to whole-frame coordinates when the tracker saw a crop.
-                let c = done.crop ?? [0, 0, 1, 1]
-                let picture = image.map { Point3(x: c[0] + Double($0.x) * c[2], y: c[1] + Double($0.y) * c[3], z: Double($0.z)) }
-                let metres = result.worldLandmarks[index].map { Point3(x: Double($0.x), y: Double($0.y), z: Double($0.z)) }
-                let label = result.handedness.indices.contains(index) ? result.handedness[index].first : nil
-                reading.hands.append(TrackedHand(
-                    landmarks: picture.map { [($0.x * 10_000).rounded() / 10_000, ($0.y * 10_000).rounded() / 10_000] },
-                    thumb: thumbPosture(image: picture, world: metres, aspect: done.aspect),
-                    trackerLabel: label?.categoryName, trackerScore: label.map { Double($0.score) }
-                ))
-            }
-        }
+        if let result { reading.hands = Self.hands(in: result, crop: done.crop, aspect: done.aspect) }
         report(reading)
+    }
+
+    /// The hands in a landmarker result, in whole-frame picture coordinates.
+    static func hands(in result: HandLandmarkerResult, crop: [Double]?, aspect: Double) -> [TrackedHand] {
+        var hands: [TrackedHand] = []
+        for (index, image) in result.landmarks.enumerated() where result.worldLandmarks.indices.contains(index) {
+            // Back to whole-frame coordinates when the tracker saw a crop.
+            let c = crop ?? [0, 0, 1, 1]
+            let picture = image.map { Point3(x: c[0] + Double($0.x) * c[2], y: c[1] + Double($0.y) * c[3], z: Double($0.z)) }
+            let metres = result.worldLandmarks[index].map { Point3(x: Double($0.x), y: Double($0.y), z: Double($0.z)) }
+            let label = result.handedness.indices.contains(index) ? result.handedness[index].first : nil
+            hands.append(TrackedHand(
+                landmarks: picture.map { [($0.x * 10_000).rounded() / 10_000, ($0.y * 10_000).rounded() / 10_000] },
+                thumb: thumbPosture(image: picture, world: metres, aspect: aspect),
+                trackerLabel: label?.categoryName, trackerScore: label.map { Double($0.score) }
+            ))
+        }
+        return hands
     }
 }
