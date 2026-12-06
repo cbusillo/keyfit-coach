@@ -69,6 +69,13 @@ def camera_setup(setup: object) -> dict | None:
     return {"lens": lens[:MAX_NAME_LENGTH] if isinstance(lens, str) else None, "zoom": number(setup.get("zoom"))}
 
 
+def stage_times(timing: object, received_at: float) -> dict | None:
+    if not isinstance(timing, dict):
+        return None
+    stages = {name: number(timing.get(name)) for name in ("capturedAt", "processedAt", "sentAt", "inferenceMs", "lastUploadMs")}
+    return {**stages, "receivedAt": received_at}
+
+
 def camera_health(health: object) -> dict | None:
     if not isinstance(health, dict):
         return None
@@ -89,10 +96,16 @@ class CameraDevice:
     seen_at: float
     state: dict | None = None
     preview: dict | None = None
+    timing: dict | None = None
     wanted: dict = field(default_factory=dict)
 
     def is_fresh(self) -> bool:
         return server_time_ms() - self.seen_at < DEVICE_FRESH_MS
+
+
+def camera_lag_ms(timing: dict | None) -> float | None:
+    captured_at = number((timing or {}).get("capturedAt"))
+    return round(server_time_ms() - captured_at) if captured_at is not None else None
 
 
 class RemoteRelay:
@@ -111,6 +124,7 @@ class RemoteRelay:
             self.take_preview(device, body.get("preview"))
             self.take_device_state(device, body.get("device"))
             self.take_local_change(device, body.get("localChange"))
+            device.timing = stage_times(body.get("timing"), server_time_ms()) or device.timing
             return dict(device.wanted)
 
     def known_device(self, device_id: str, name: object, view: object) -> CameraDevice:
@@ -188,6 +202,8 @@ class RemoteRelay:
                         "name": device.name,
                         "state": device.state,
                         "preview": device.preview,
+                        "timing": device.timing,
+                        "lagMs": camera_lag_ms(device.timing),
                         "wanted": dict(device.wanted),
                     }
                     for device_id, device in self.devices.items()

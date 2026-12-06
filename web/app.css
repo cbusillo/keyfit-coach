@@ -545,3 +545,7 @@ th {
     position: fixed;
     left: -10000px;
 }
+
+.lag-warning {
+    color: #f2b84b;
+}

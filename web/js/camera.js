@@ -7,6 +7,9 @@ const HAND_MODEL =
 const POSE_MODEL =
     "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
 const POSE_EVERY_N_FRAMES = 2;
+const POSE_EVERY_N_FRAMES_WHEN_SLOW = 6;
+const SLOW_INFERENCE_MS = 33;
+const INFERENCE_SMOOTHING = 0.1;
 const HAND_CONFIDENCE = 0.7;
 const HAND_TRACKING_CONFIDENCE = 0.6;
 const ELBOW_VISIBLE = 0.5;
@@ -102,6 +105,8 @@ export class CameraTracker {
         this.pose = null;
         this.delegate = "GPU";
         this.framesSeen = 0;
+        this.inferenceMs = 0;
+        this.latestFrame = null;
         this.firstLuma = null;
         this.lastError = null;
     }
@@ -169,14 +174,24 @@ export class CameraTracker {
         }
     }
 
+    get poseEvery() {
+        return this.inferenceMs > SLOW_INFERENCE_MS
+            ? POSE_EVERY_N_FRAMES_WHEN_SLOW
+            : POSE_EVERY_N_FRAMES;
+    }
+
     measureFrame(now, metadata) {
+        const started = performance.now();
         const timestamp = Math.max(this.lastTimestamp + 1, now);
         this.lastTimestamp = timestamp;
         const hand = this.trackers.hand.detectForVideo(this.video, timestamp);
-        if (this.frameCount % POSE_EVERY_N_FRAMES === 0) {
+        if (this.frameCount % this.poseEvery === 0) {
             this.pose = this.trackers.pose.detectForVideo(this.video, timestamp);
         }
         this.frameCount += 1;
+        const finished = performance.now();
+        this.inferenceMs += (finished - started - this.inferenceMs) * INFERENCE_SMOOTHING;
+        this.latestFrame = { capturedMs: metadata.captureTime ?? now, processedMs: finished };
         const aspect = this.video.videoWidth / this.video.videoHeight;
         const posture = this.measure(hand, this.pose, aspect);
         this.draw(hand, this.pose);

@@ -123,3 +123,13 @@ def test_a_name_given_on_the_mac_reaches_the_device():
     relay.want(IPAD, {"name": "   "})
 
     assert upload(relay) == {"view": "front", "name": "iPad on the stand"}
+
+
+def test_the_mac_sees_how_far_behind_each_camera_is(monkeypatch):
+    relay = RemoteRelay()
+    now = relay_module.server_time_ms()
+    upload(relay, timing={"capturedAt": now - 120, "processedAt": now - 80, "sentAt": now - 40, "inferenceMs": 30})
+
+    monkeypatch.setattr(relay_module, "server_time_ms", lambda: now + 1000)
+
+    assert 1110 <= shown(relay)[IPAD]["lagMs"] <= 1130

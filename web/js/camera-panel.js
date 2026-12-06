@@ -41,6 +41,7 @@ export function zoomText(zoom, label) {
 }
 
 const BLACK_LUMA = 8;
+const LAG_WARNING_MS = 300;
 const PROBLEM_TEXT = {
     muted: "iOS has paused this camera: another app (such as LensLink) may be using it, or the page is in the background.",
     paused: "The video stopped; trying to restart it.",
@@ -72,6 +73,7 @@ class DeviceCard {
         this.status = element("p", { className: "hint" });
         this.preview = element("img", { alt: "What it sees" });
         this.aiming = element("p", { className: "hint" });
+        this.lag = element("p", { className: "hint" });
         this.camera = element("select", { ariaLabel: "Lens" });
         this.zoom = element("input", { type: "range", ariaLabel: "Zoom" });
         this.view = element("select", { ariaLabel: "Which view this camera is" });
@@ -100,7 +102,7 @@ class DeviceCard {
         lens.append(this.camera, this.zooming);
         const role = element("div", { className: "controls" });
         role.append(this.view, this.watching);
-        this.root.append(head, this.status, frame, this.aiming, lens, role);
+        this.root.append(head, this.status, this.lag, frame, this.aiming, lens, role);
     }
 
     show(device, framesPerSecond) {
@@ -124,10 +126,25 @@ class DeviceCard {
         this.stop.hidden = !state.cameraOpen;
         this.preview.hidden = !device.preview || !state.cameraOpen;
         if (device.preview) {
-            this.preview.src = device.preview.image;
+            const { image } = device.preview;
+            this.preview.src = image;
         }
         this.status.textContent = deviceStatus(device.name, state, framesPerSecond);
+        this.showLag(device, state);
         this.showZoom(state);
+    }
+
+    showLag(device, state) {
+        const timing = device.timing;
+        this.lag.hidden = !state.cameraOpen || device.lagMs == null;
+        if (this.lag.hidden) {
+            return;
+        }
+        const behind = device.lagMs > LAG_WARNING_MS;
+        this.lag.className = behind ? "hint lag-warning" : "hint";
+        this.lag.textContent =
+            `${behind ? "Running behind: " : ""}${(device.lagMs / 1000).toFixed(1)} s from camera to Mac ` +
+            `(tracking ${timing.inferenceMs ?? "–"} ms a frame, last upload ${timing.lastUploadMs ?? "–"} ms).`;
     }
 
     showZoom(state) {
@@ -190,7 +207,7 @@ function black(health) {
                 : "Hand tracking is switching to the CPU.";
         return `${PROBLEM_TEXT.black} It was bright at first. ${tracking}`;
     }
-    return `${PROBLEM_TEXT.black} It was black from the start: check that nothing covers the lens and no other app (such as LensLink) is using the camera.`;
+    return "Camera blocked: it sends only black, probably because of remote view (Device Hub) or iPhone Mirroring. End it; the picture comes back by itself.";
 }
 
 export class CameraPanel {

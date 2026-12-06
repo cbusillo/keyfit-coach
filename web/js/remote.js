@@ -17,11 +17,16 @@ const DEVICE_ID_KEY = "keyfit-coach-device-id";
 const NAME_KEY = "keyfit-coach-device-name";
 const ZOOM_KEY_PREFIX = "keyfit-coach-zoom-";
 const ZOOM_TOLERANCE = 0.01;
+const BLOCKED_TEXT =
+    "Camera blocked: iOS sends only black, probably because of remote view (Device Hub) or iPhone Mirroring. End it on the Mac; the picture comes back by itself.";
 const HEALTH_EVERY_MS = 1000;
 const BLACK_LUMA = 8;
 const PROBLEM_AFTER_CHECKS = 3;
 const VIEW_NAMES = { top: "looking down from above", front: "in front of the hands" };
-const PREVIEW_WIDTH = 320;
+const PREVIEW_LONG_SIDE = 320;
+const UPLOAD_TIMEOUT_MS = 2000;
+const STALE_FRAME_MS = 1500;
+const IDLE_UPLOAD_MS = 300;
 const PREVIEW_QUALITY = 0.6;
 
 const byId = (id) => document.getElementById(id);
@@ -73,7 +78,6 @@ class RemoteCamera {
         this.lastFramesSeen = 0;
         this.stillChecks = 0;
         this.blackChecks = 0;
-        this.restartedBlack = false;
         this.tracker = new CameraTracker({
             video: byId("camera-video"),
             canvas: byId("camera-overlay"),
@@ -109,7 +113,6 @@ class RemoteCamera {
     }
 
     async startFromHere() {
-        this.restartedBlack = false;
         this.localChange = { running: true };
         await this.start();
     }
@@ -301,24 +304,11 @@ class RemoteCamera {
             }
             return;
         }
-        await this.restartBlackCamera();
+        this.showBlocked();
     }
 
-    async restartBlackCamera() {
-        if (!this.restartedBlack) {
-            this.restartedBlack = true;
-            await this.start(this.videoTrack()?.getSettings().deviceId ?? null);
-            return;
-        }
-        this.tracker.stop();
-        this.needsTap = true;
-        this.showRunning(false);
-        const multitasking =
-            deviceKind() === "iPad" ? " this iPad isn't in Split View or Stage Manager and" : "";
-        this.showStatus(
-            `The camera sends only black. Tap the big button once; if it stays black, check that${multitasking} no other app (such as LensLink) uses the camera.`,
-            "warn",
-        );
+    showBlocked() {
+        this.showStatus(BLOCKED_TEXT, "warn");
     }
 
     async deviceState() {
@@ -341,14 +331,19 @@ class RemoteCamera {
             return;
         }
         const now = performance.now();
+        const fresh = this.queue
+            .splice(0)
+            .filter((frame) => this.clock.serverTimeAt(now) - frame.t < STALE_FRAME_MS);
         const body = {
             deviceId: this.deviceId,
             name: this.name,
             view: this.view,
-            frames: this.queue.splice(0),
+            frames: fresh,
             setup: this.setup(),
+            timing: this.timing(now),
         };
-        if (now - this.lastPreviewMs >= PREVIEW_EVERY_MS && this.tracker.running) {
+        const idle = (this.lastUploadMs ?? 0) < IDLE_UPLOAD_MS;
+        if (idle && now - this.lastPreviewMs >= PREVIEW_EVERY_MS && this.tracker.running) {
             body.preview = this.previewImage();
             this.lastPreviewMs = now;
         }
@@ -371,17 +366,32 @@ class RemoteCamera {
         }
     }
 
+    timing(now) {
+        const latest = this.tracker.latestFrame;
+        return {
+            capturedAt: latest ? this.clock.serverTimeAt(latest.capturedMs) : null,
+            processedAt: latest ? this.clock.serverTimeAt(latest.processedMs) : null,
+            sentAt: this.clock.serverTimeAt(now),
+            inferenceMs: Math.round(this.tracker.inferenceMs),
+            lastUploadMs: this.lastUploadMs,
+        };
+    }
+
     async send(body) {
         let response;
+        const started = performance.now();
         try {
             response = await fetch("/api/remote/frames", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(body),
+                signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
             });
         } catch {
-            byId("remote-link").textContent = "Lost the Mac for a moment; reconnecting…";
+            byId("remote-link").textContent = "The link to the Mac is slow; sending fresh data…";
             return;
+        } finally {
+            this.lastUploadMs = Math.round(performance.now() - started);
         }
         if (response.redirected) {
             location.reload();
@@ -397,7 +407,7 @@ class RemoteCamera {
             return;
         }
         byId("remote-link").textContent = "Connected to the Mac";
-        await this.follow(await response.json());
+        void this.follow(await response.json());
     }
 
     async follow(reply) {
@@ -467,8 +477,9 @@ class RemoteCamera {
             return null;
         }
         const canvas = document.createElement("canvas");
-        canvas.width = PREVIEW_WIDTH;
-        canvas.height = Math.round((PREVIEW_WIDTH * video.videoHeight) / video.videoWidth);
+        const scale = PREVIEW_LONG_SIDE / Math.max(video.videoWidth, video.videoHeight);
+        canvas.width = Math.round(video.videoWidth * scale);
+        canvas.height = Math.round(video.videoHeight * scale);
         const context = canvas.getContext("2d");
         context.drawImage(video, 0, 0, canvas.width, canvas.height);
         context.drawImage(
