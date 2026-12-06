@@ -182,6 +182,11 @@ static void print_ball_motion(char side, float *x, float *y) {
 #define LED_POWER_ON 1
 #define KEYFIT_LEDS_SET 0x60
 #define KEYFIT_LEDS_OFF 0x61
+// 0x62 reports [0x62, power pin level, lighting enabled, lit LEDs]; 0x63 [0x63, level] drives the power pin to that
+// level from now on (until restart), so the Mac can find the working level without another flash. Cosmos's code
+// says 1 for these Lemons and 0 for Lemon Wired v0.4.
+#define KEYFIT_LEDS_STATUS 0x62
+#define KEYFIT_LEDS_POWER_LEVEL 0x63
 #define LEDS_PER_BATCH 7
 
 typedef struct {
@@ -192,6 +197,7 @@ typedef struct {
 static uint8_t led_colors[RGB_MATRIX_LED_COUNT][3];
 static bool    led_changed[RGB_MATRIX_LED_COUNT];
 static bool    led_power;
+static uint8_t power_on_level = LED_POWER_ON;
 
 static void set_led(uint8_t index, uint8_t red, uint8_t green, uint8_t blue, bool share) {
     if (index >= RGB_MATRIX_LED_COUNT) return;
@@ -233,6 +239,20 @@ bool via_command_kb(uint8_t *data, uint8_t length) {
         case KEYFIT_LEDS_OFF:
             for (uint8_t index = 0; index < RGB_MATRIX_LED_COUNT; index++) set_led(index, 0, 0, 0, true);
             break;
+        case KEYFIT_LEDS_STATUS: {
+            uint8_t lit = 0;
+            for (uint8_t index = 0; index < RGB_MATRIX_LED_COUNT; index++) {
+                if (led_colors[index][0] || led_colors[index][1] || led_colors[index][2]) lit++;
+            }
+            data[1] = gpio_read_pin(LED_POWER_PIN);
+            data[2] = rgb_matrix_is_enabled();
+            data[3] = lit;
+            break;
+        }
+        case KEYFIT_LEDS_POWER_LEVEL:
+            power_on_level = data[1] ? 1 : 0;
+            led_power = !led_power; // force the next pass to write the pin
+            break;
         default:
             return false;
     }
@@ -249,9 +269,9 @@ bool rgb_matrix_indicators_advanced_user(uint8_t led_min, uint8_t led_max) {
 
 static void keep_led_power(void) {
     bool on = rgb_matrix_is_enabled();
-    if (on == led_power) return;
+    if (on == led_power && gpio_read_pin(LED_POWER_PIN) == (on ? power_on_level : !power_on_level)) return;
     led_power = on;
-    gpio_write_pin(LED_POWER_PIN, on ? LED_POWER_ON : !LED_POWER_ON);
+    gpio_write_pin(LED_POWER_PIN, on ? power_on_level : !power_on_level);
 }
 
 void housekeeping_task_user(void) {
