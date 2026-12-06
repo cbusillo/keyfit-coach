@@ -24,6 +24,7 @@ struct StatusView: View {
     @Bindable var model: HandModel
     @Environment(\.openImmersiveSpace) private var openSpace
     @Environment(\.dismissImmersiveSpace) private var dismissSpace
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -33,8 +34,10 @@ struct StatusView: View {
             Button(model.wantsTracking ? "Stop" : "Start") { model.wantsTracking.toggle() }
         }
         .padding(32)
-        // The Mac asks for tracking over the link; the space is opened or closed here, where SwiftUI allows it.
-        .task(id: model.wantsTracking) {
+        // The Mac asks for tracking over the link; the space is opened or closed here, where SwiftUI allows it. The
+        // system closes the space when the headset comes off, so each return to the front asks again.
+        .onChange(of: phase) { model.phaseChanged("\(phase)") }
+        .task(id: model.spaceRequest) {
             if model.wantsTracking, !model.spaceOpen {
                 switch await openSpace(id: HandModel.spaceID) {
                 case .opened: break

@@ -63,6 +63,10 @@ final class LinkStream<Incoming: Decodable & Sendable, Outgoing: Encodable & Sen
     var onMessage: ((Incoming) -> Void)?
     var onReady: (() -> Void)?
     var onEnd: ((String) -> Void)?
+    /// A message that arrived whole but did not decode, which means the two apps were built from different types.
+    /// Called once per distinct reason, so a stream of them does not flood.
+    var onUnreadable: ((String) -> Void)?
+    private var lastUnreadable: String?
     private var ended = false
 
     init(_ connection: NWConnection) {
@@ -100,7 +104,15 @@ final class LinkStream<Incoming: Decodable & Sendable, Outgoing: Encodable & Sen
             if let data, !data.isEmpty {
                 do {
                     for body in try reader.add(data) {
-                        if let message = try? decoder.decode(Incoming.self, from: body) { onMessage?(message) }
+                        do {
+                            onMessage?(try decoder.decode(Incoming.self, from: body))
+                        } catch {
+                            let reason = "\(error)"
+                            if reason != lastUnreadable {
+                                lastUnreadable = reason
+                                onUnreadable?(reason)
+                            }
+                        }
                     }
                 } catch {
                     end("broken stream: \(error)")
@@ -211,6 +223,7 @@ public final class DeviceLink: @unchecked Sendable {
                 onCommand(message)
             }
         }
+        next.onUnreadable = { [self] reason in onEvent?("a command from the Mac could not be read (apps built from different versions): \(reason)") }
         next.onEnd = { [self, weak next] reason in
             if stream === next {
                 stream = nil
@@ -243,6 +256,8 @@ public final class MacLink: @unchecked Sendable {
     public var onMessage: (@Sendable (DeviceMessage, _ macReceivedMs: Double, ClockEstimator.Estimate?) -> Void)?
     public var onConnection: (@Sendable (_ connected: Bool, _ note: String) -> Void)?
     public var onClock: (@Sendable (ClockEstimator.Estimate) -> Void)?
+    /// A message from the device that this Mac could not decode: the two apps were built from different versions.
+    public var onUnreadable: (@Sendable (String) -> Void)?
 
     public static let pingEvery: TimeInterval = 0.5
     public static let retryAfter: TimeInterval = 2
@@ -297,6 +312,7 @@ public final class MacLink: @unchecked Sendable {
             }
             onMessage?(message, received, latestEstimate.withLock { published })
         }
+        next.onUnreadable = { [self] reason in onUnreadable?(reason) }
         next.onEnd = { [self, weak next] reason in
             guard stream === next else { return }
             stream = nil
