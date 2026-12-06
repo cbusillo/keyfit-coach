@@ -7,7 +7,6 @@ struct KeyFitCameraApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView(model: model)
-                .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         }
     }
 }

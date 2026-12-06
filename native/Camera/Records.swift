@@ -59,6 +59,9 @@ struct DeviceStateRecord: Codable, Sendable {
     /// active, inactive or background.
     var appState: String
     var running: Bool
+    /// True while the app keeps the screen from sleeping (only possible while it is in front).
+    var screenAwake: Bool
+    var screenBrightness: Double?
 }
 
 /// A point the user tapped in the preview, in the tracker's picture coordinates, to mark where a key is.

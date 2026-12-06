@@ -21,6 +21,7 @@ final class CameraModel {
         engine.onStats = { [weak self] stats in Task { @MainActor in self?.stats = stats } }
         engine.onTip = { [weak self] tip in Task { @MainActor in self?.tip = tip } }
         watchDeviceState()
+        keepScreenAwake()
         reportDeviceState("launch")
         if settings.autostart { start() }
     }
@@ -37,9 +38,25 @@ final class CameraModel {
         ]
         for (name, reason) in changes {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.reportDeviceState(reason) }
+                MainActor.assumeIsolated { self?.deviceStateChanged(name, reason: reason) }
             }
         }
+    }
+
+    private func deviceStateChanged(_ name: Notification.Name, reason: String) {
+        if name == UIApplication.didBecomeActiveNotification {
+            keepScreenAwake()
+        }
+        reportDeviceState(reason)
+    }
+
+    /// iOS clears this whenever the app leaves the front, so it is set again each time the app becomes active.
+    private func keepScreenAwake() {
+        UIApplication.shared.isIdleTimerDisabled = true
+    }
+
+    private var screen: UIScreen? {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen }.first
     }
 
     func reportDeviceState(_ reason: String) {
@@ -64,7 +81,9 @@ final class CameraModel {
                 cameraAccess: access,
                 unlocked: application.isProtectedDataAvailable,
                 appState: appState,
-                running: running
+                running: running,
+                screenAwake: application.isIdleTimerDisabled,
+                screenBrightness: screen.map { Double($0.brightness) }
             ),
             echo: true
         )

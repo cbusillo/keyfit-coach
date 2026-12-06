@@ -2,7 +2,9 @@
 # Builds, installs and runs KeyFit Camera on a paired iPhone or iPad from the command line, and collects its readings.
 #   scripts/device.sh build <device>
 #   scripts/device.sh install <device>
+#   scripts/device.sh start <device> [app arguments]   (launches and returns; the app keeps running in front)
 #   scripts/device.sh run <device> [app arguments, e.g. -lens wide -fps 120 -shutter 0.002 -autostart]
+#     (streams the console; ending it also ends the app, so finish with start to keep the device awake)
 #   scripts/device.sh readings <device> <destination folder>
 #   scripts/device.sh status <device>   (locked or not, app installed, app running; changes nothing)
 # <device> is the device's identifier (UDID) from `xcrun devicectl list devices`. Building for a device registers it
@@ -32,6 +34,11 @@ build)
 install)
     xcrun devicectl device install app --device "$2" "$app"
     ;;
+start)
+    device="$2"
+    shift 2
+    xcrun devicectl device process launch --device "$device" --terminate-existing -- "$bundle" "$@"
+    ;;
 run)
     device="$2"
     shift 2
@@ -56,7 +63,7 @@ readings)
         --domain-identifier "$bundle" --source Documents --destination "$3"
     ;;
 *)
-    sed -n '2,10p' "$0"
+    sed -n '2,12p' "$0"
     exit 2
     ;;
 esac
