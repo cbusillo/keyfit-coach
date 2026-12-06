@@ -99,10 +99,14 @@ final class Station {
     private(set) var currentLayer = 0
     /// Keys held right now, as "row,col".
     private(set) var pressedKeys: Set<String> = []
-    /// The keys an instruction points at, as "row,col"; usually one, two for a hold-and-press.
+    /// The keys an instruction points at, as "row,col"; usually one, two for a hold-and-press. Lit orange.
     private(set) var targets: Set<String> = [] {
         didSet { updateLEDs() }
     }
+    /// A second set of keys an instruction mentions, lit blue, for "this one, or that one".
+    private(set) var otherTargets: Set<String> = []
+    /// Words shown on lit keys in place of their keymap label, such as "slower".
+    private(set) var targetLabels: [String: String] = [:]
     /// Which LED index sits under which key ("row,col"), from the mapping run.
     var ledMap: [String: Int] = [:]
     /// Light the keyboard's LEDs to match the screen.
@@ -185,8 +189,10 @@ final class Station {
         return ""
     }
 
-    func setTargets(_ keys: [String]) {
+    func setTargets(_ keys: [String], others: [String] = [], labels: [String: String] = [:]) {
         targets = Set(keys)
+        otherTargets = Set(others)
+        targetLabels = labels
     }
 
     // MARK: Keyboard
@@ -500,8 +506,14 @@ final class Station {
         case "keyboard/target":
             // Lights one key on screen for an instruction; no row and column clears it.
             // keys=13,0;6,2 or row=13&col=0; nothing clears.
+            // also=11,3 lights more keys blue; labels=11,2:slower;11,3:faster names them on screen.
+            let others = query["also"].map { $0.split(separator: ";").map(String.init) } ?? []
+            let labels = Dictionary((query["labels"] ?? "").split(separator: ";").compactMap { pair -> (String, String)? in
+                let parts = pair.split(separator: ":", maxSplits: 1).map(String.init)
+                return parts.count == 2 ? (parts[0], parts[1]) : nil
+            }, uniquingKeysWith: { $1 })
             if let keys = query["keys"] {
-                setTargets(keys.split(separator: ";").map(String.init))
+                setTargets(keys.split(separator: ";").map(String.init), others: others, labels: labels)
             } else {
                 setTargets(query["row"].flatMap { row in query["col"].map { ["\(row),\($0)"] } } ?? [])
             }

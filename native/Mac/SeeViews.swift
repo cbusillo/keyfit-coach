@@ -29,10 +29,11 @@ struct KeyboardView: View {
                     var outline = Path()
                     outline.addLines(key.points.map(at))
                     outline.closeSubpath()
-                    let fill: Color = station.targets.contains(key.id) ? .orange : station.pressedKeys.contains(key.id) ? .green : Color(nsColor: .controlBackgroundColor)
+                    let fill: Color = station.targets.contains(key.id) ? .orange : station.otherTargets.contains(key.id) ? .blue
+                        : station.pressedKeys.contains(key.id) ? .green : Color(nsColor: .controlBackgroundColor)
                     context.fill(outline, with: .color(fill))
                     context.stroke(outline, with: .color(station.targets.contains(key.id) ? .orange : .secondary), lineWidth: station.targets.contains(key.id) ? 3 : 1)
-                    let label = station.label(row: key.row, col: key.col)
+                    let label = station.targetLabels[key.id] ?? station.label(row: key.row, col: key.col)
                     if !label.isEmpty {
                         context.draw(Text(label).font(.system(size: max(8, 4 * scale))).foregroundStyle(.primary), at: at(key.center))
                     }
