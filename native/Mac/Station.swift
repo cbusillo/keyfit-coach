@@ -21,6 +21,8 @@ final class DeviceRow: @MainActor Identifiable {
     private var lockSeen = false
     /// What the Mac will ask for next.
     var wanted: CaptureSettings
+    /// Where the camera looks from, set on the Mac.
+    var role: CameraRole?
 
     init(key: LinkKey, wanted: CaptureSettings) {
         self.key = key
@@ -70,6 +72,8 @@ final class Station {
     private(set) var rows: [DeviceRow] = []
     private(set) var candidates: [DeviceTools.Candidate] = []
     private(set) var recorder: SessionRecorder?
+    /// The report of the last session stopped or asked for.
+    private(set) var report: SessionReport?
     var sessionsRoot: URL
     var notice = ""
     private let recording = RecorderBox()
@@ -97,6 +101,8 @@ final class Station {
             .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? defaultRoot
         let defaults = CaptureSettings(arguments: arguments)
         for key in Self.loadKeys() { add(key, wanted: defaults) }
+        let roles = Self.loadRoles()
+        for row in rows { row.role = roles[row.id] }
         Task { await refreshCandidates() }
         Task { await watch() }
         watchKeyboard()
@@ -202,7 +208,10 @@ final class Station {
             let next = try SessionRecorder(root: sessionsRoot)
             recorder = next
             recording.current = next
-            next.note("session", ["devices": rows.map(\.key.name)])
+            next.note("session", [
+                "devices": rows.map(\.key.name),
+                "roles": Dictionary(rows.compactMap { row in row.role.map { (row.key.name, $0.rawValue) } }, uniquingKeysWith: { $1 }),
+            ])
             for row in rows {
                 if let camera = row.camera { next.note("camera", ["device": row.key.name, "settings": Self.describe(camera.settings), "running": camera.running]) }
                 if let clock = row.clock { next.note("clock", Self.clockFields(row.key.name, clock)) }
@@ -218,8 +227,36 @@ final class Station {
         recorder?.note("end", [:])
         recording.current = nil
         recorder?.close()
-        if let recorder { notice = "Saved \(recorder.folder.path)" }
+        if let recorder {
+            notice = "Saved \(recorder.folder.path)"
+            makeReport(for: recorder.folder)
+        }
         recorder = nil
+    }
+
+    // MARK: Roles and reports
+
+    func setRole(_ role: CameraRole?, for row: DeviceRow) {
+        row.role = role
+        do {
+            try Self.saveRoles(Dictionary(rows.compactMap { row in row.role.map { (row.id, $0) } }, uniquingKeysWith: { $1 }))
+        } catch {
+            notice = "Could not save the camera role: \(error)"
+        }
+    }
+
+    /// Builds the session's report and writes `report.json` beside it. `roles` names cameras by session file name,
+    /// for sessions recorded before roles were saved.
+    func makeReport(for folder: URL, roles: [String: CameraRole] = [:]) {
+        do {
+            let report = try SessionReport.read(folder: folder, roles: roles)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try encoder.encode(report).write(to: folder.appendingPathComponent("report.json"), options: [.atomic])
+            self.report = report
+        } catch {
+            notice = "Could not report on \(folder.lastPathComponent): \(error)"
+        }
     }
 
     // MARK: Commands by URL, so an agent can run the Mac app: keyfit://session/start, keyfit://session/stop,
@@ -244,6 +281,18 @@ final class Station {
             }
         case "stop":
             targets.forEach(stop)
+        case "session/posture":
+            // Whether both hands rest on the keyboard as if typing; recorded into the running session.
+            recorder?.note("posture", ["typing": query["typing"] == "true", "note": query["note"] ?? ""])
+        case "role":
+            for row in targets { setRole(query["role"].flatMap(CameraRole.init(rawValue:)), for: row) }
+        case "report":
+            guard let folder = query["folder"] else { return }
+            let roles = (query["roles"] ?? "").split(separator: ",").reduce(into: [String: CameraRole]()) { roles, pair in
+                let parts = pair.split(separator: ":").map(String.init)
+                if parts.count == 2, let role = CameraRole(rawValue: parts[1]) { roles[parts[0]] = role }
+            }
+            makeReport(for: URL(fileURLWithPath: folder, isDirectory: true), roles: roles)
         default:
             notice = "Unknown command \(url)"
         }
@@ -302,6 +351,17 @@ final class Station {
 
     private static func loadKeys() -> [LinkKey] {
         (try? Data(contentsOf: storeURL)).flatMap { try? JSONDecoder().decode([LinkKey].self, from: $0) } ?? []
+    }
+
+    private static let rolesURL = storeURL.deletingLastPathComponent().appendingPathComponent("roles.json")
+
+    private static func loadRoles() -> [String: CameraRole] {
+        (try? Data(contentsOf: rolesURL)).flatMap { try? JSONDecoder().decode([String: CameraRole].self, from: $0) } ?? [:]
+    }
+
+    private static func saveRoles(_ roles: [String: CameraRole]) throws {
+        try FileManager.default.createDirectory(at: rolesURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(roles).write(to: rolesURL, options: [.atomic])
     }
 
     private static func save(_ keys: [LinkKey]) throws {
