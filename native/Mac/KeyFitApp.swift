@@ -40,7 +40,7 @@ struct StationView: View {
             }
             KeyboardView(station: station)
             HStack(alignment: .top) {
-                ForEach(station.rows) { row in CameraPictureView(row: row) }
+                ForEach(station.rows) { row in CameraPictureView(row: row, station: station) }
             }
             .frame(maxHeight: 240)
             HStack {

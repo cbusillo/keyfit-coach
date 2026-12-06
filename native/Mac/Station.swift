@@ -18,6 +18,10 @@ final class DeviceRow: @MainActor Identifiable {
     var picture: Data?
     /// The tracked hand's 21 points from the latest frame, nil when it found none.
     var hand: [[Double]]?
+    /// Every hand in the latest frame.
+    var hands: [TrackedHand] = []
+    /// Which side of this camera's picture holds the right hand; set on the Mac once per fixture.
+    var handSides: HandSides?
     var clock: ClockEstimator.Estimate?
     /// From devicectl while the link is down: true locked, false unlocked, nil unknown.
     private(set) var locked: Bool?
@@ -142,6 +146,8 @@ final class Station {
         for key in Self.loadKeys() { add(key, wanted: defaults) }
         let roles = Self.loadRoles()
         for row in rows { row.role = roles[row.id] }
+        let sides = Self.loadSides()
+        for row in rows { row.handSides = sides[row.id] }
         Task { await refreshCandidates() }
         Task { await watch() }
         watchKeyboard()
@@ -252,7 +258,10 @@ final class Station {
             recording.current?.record(message, from: name, receivedMacMs: received, offsetMs: clock?.offsetMs)
             switch message {
             case let .frame(frame):
-                Task { @MainActor [weak row] in row?.hand = frame.landmarks }
+                Task { @MainActor [weak row] in
+                    row?.hand = frame.landmarks ?? frame.hands?.first?.landmarks
+                    row?.hands = frame.hands ?? []
+                }
             case let .picture(picture):
                 Task { @MainActor [weak row] in row?.picture = picture.jpeg }
             default:
@@ -308,6 +317,9 @@ final class Station {
             recording.current = next
             next.note("session", [
                 "devices": rows.map(\.key.name),
+                "handSides": Dictionary(rows.compactMap { row in
+                    row.handSides.map { (row.key.name, ["rightHandOn": $0.rightHandOn.rawValue, "divide": $0.divide] as [String: Any]) }
+                }, uniquingKeysWith: { $1 }),
                 "roles": Dictionary(rows.compactMap { row in row.role.map { (row.key.name, $0.rawValue) } }, uniquingKeysWith: { $1 }),
             ])
             for row in rows {
@@ -414,6 +426,19 @@ final class Station {
 
     // MARK: Roles and reports
 
+    func setHandSides(_ sides: HandSides?, for row: DeviceRow) {
+        row.handSides = sides
+        let all = Dictionary(rows.compactMap { row in row.handSides.map { (row.id, $0) } }, uniquingKeysWith: { $1 })
+        try? FileManager.default.createDirectory(at: Self.sidesURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? JSONEncoder().encode(all).write(to: Self.sidesURL, options: [.atomic])
+    }
+
+    private static let sidesURL = storeURL.deletingLastPathComponent().appendingPathComponent("hand-sides.json")
+
+    private static func loadSides() -> [String: HandSides] {
+        (try? Data(contentsOf: sidesURL)).flatMap { try? JSONDecoder().decode([String: HandSides].self, from: $0) } ?? [:]
+    }
+
     func setRole(_ role: CameraRole?, for row: DeviceRow) {
         row.role = role
         do {
@@ -480,6 +505,13 @@ final class Station {
         case "keymap/compare":
             // Reading and comparing only: writing the keyboard is the Apply button, a person's click.
             Task { await compareKeymap() }
+        case "hands":
+            // keyfit://hands?device=iPad&right=left: which side of that camera's picture holds the right hand.
+            for row in targets {
+                setHandSides(query["right"].flatMap(HandSides.Side.init(rawValue:)).map {
+                    HandSides(rightHandOn: $0, divide: query["divide"].flatMap(Double.init) ?? 0.5)
+                }, for: row)
+            }
         case "role":
             for row in targets { setRole(query["role"].flatMap(CameraRole.init(rawValue:)), for: row) }
         case "report":
@@ -520,6 +552,11 @@ final class Station {
             var fields: [String: Any] = ["name": row.key.name, "status": row.status, "connected": row.connected]
             if let clock = row.clock { fields["clockErrorMs"] = clock.errorMs }
             if let camera = row.camera { fields["running"] = camera.running }
+            fields["hands"] = row.hands.map { hand -> String in
+                let side = row.handSides?.hand(hand)?.rawValue ?? "unlabelled"
+                return String(format: "%@ (wrist x %.2f, tracker says %@)", side, hand.wristX ?? -1, hand.trackerLabel ?? "?")
+            }
+            if let sides = row.handSides { fields["rightHandOn"] = sides.rightHandOn.rawValue }
             if let microphone = row.stats?.microphone { fields["microphone"] = microphone }
             return fields
         }

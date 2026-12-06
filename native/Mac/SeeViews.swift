@@ -56,10 +56,24 @@ struct KeyboardView: View {
 /// One camera's live picture with the tracked hand drawn over it in the finger colors. The picture is only in memory.
 struct CameraPictureView: View {
     let row: DeviceRow
+    let station: Station
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(row.key.name + (row.role.map { " (\($0.rawValue))" } ?? "")).font(.subheadline.bold())
+            HStack {
+                Text(row.key.name + (row.role.map { " (\($0.rawValue))" } ?? "")).font(.subheadline.bold())
+                Spacer()
+                Picker("Right hand on the", selection: Binding(
+                    get: { row.handSides?.rightHandOn },
+                    set: { side in station.setHandSides(side.map { HandSides(rightHandOn: $0) }, for: row) }
+                )) {
+                    Text("Right hand: not set").tag(HandSides.Side?.none)
+                    Text("Right hand on the left of the picture").tag(HandSides.Side?.some(.left))
+                    Text("Right hand on the right of the picture").tag(HandSides.Side?.some(.right))
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
             ZStack {
                 if let jpeg = row.picture, let image = NSImage(data: jpeg) {
                     Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
@@ -68,7 +82,9 @@ struct CameraPictureView: View {
                         .overlay(Text(row.connected ? "Waiting for a picture" : "Not connected").foregroundStyle(.white))
                 }
                 Canvas { context, size in
-                    guard let hand = row.hand, hand.count == 21 else { return }
+                  for tracked in (row.hands.isEmpty ? (row.hand.map { [TrackedHand(landmarks: $0, thumb: nil, trackerLabel: nil, trackerScore: nil)] } ?? []) : row.hands) {
+                    let hand = tracked.landmarks
+                    guard hand.count == 21 else { continue }
                     func at(_ p: [Double]) -> CGPoint { CGPoint(x: p[0] * size.width, y: p[1] * size.height) }
                     func color(_ finger: Finger?) -> Color {
                         guard let finger else { return .white }
@@ -88,6 +104,10 @@ struct CameraPictureView: View {
                         context.fill(Path(ellipseIn: CGRect(x: p.x - radius, y: p.y - radius, width: radius * 2, height: radius * 2)),
                                      with: .color(color(Finger.of(joint: index))))
                     }
+                    // Which hand this is, by the camera's setup: R, L, or ? when the setup is missing.
+                    let tag = row.handSides?.hand(tracked).map { $0 == .right ? "R" : "L" } ?? "?"
+                    context.draw(Text(tag).font(.headline.bold()).foregroundStyle(.white), at: at(hand[0]).applying(.init(translationX: 0, y: 14)))
+                  }
                 }
             }
             .overlay(alignment: .top) {

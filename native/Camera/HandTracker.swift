@@ -16,6 +16,7 @@ final class HandTracker: @unchecked Sendable {
         var thumb: ThumbPosture?
         var handScore: Double?
         var landmarks: [[Double]]?
+        var hands: [TrackedHand] = []
     }
 
     private struct Pending: Sendable {
@@ -47,7 +48,7 @@ final class HandTracker: @unchecked Sendable {
             let options = HandLandmarkerOptions(
                 baseOptions: BaseOptions(modelAssetPath: modelPath, delegate: delegate),
                 runningMode: .liveStream,
-                numHands: 1,
+                numHands: 2,
                 minHandDetectionConfidence: Float(pickUp),
                 minHandPresenceConfidence: Self.presenceConfidence,
                 minTrackingConfidence: Self.trackingConfidence,
@@ -101,12 +102,17 @@ final class HandTracker: @unchecked Sendable {
         }) else { return }
         let trackMs = (CMClockGetTime(CMClockGetHostTimeClock()).seconds - done.submittedAt) * 1000
         var reading = Result(captureS: done.captureS, wallMs: done.wallMs, trackMs: trackMs, delegate: delegateName)
-        if let result, let image = result.landmarks.first, let world = result.worldLandmarks.first {
-            let picture = image.map { Point3(x: Double($0.x), y: Double($0.y), z: Double($0.z)) }
-            let metres = world.map { Point3(x: Double($0.x), y: Double($0.y), z: Double($0.z)) }
-            reading.thumb = thumbPosture(image: picture, world: metres, aspect: done.aspect)
-            reading.handScore = result.handedness.first?.first.map { Double($0.score) }
-            reading.landmarks = picture.map { [($0.x * 10_000).rounded() / 10_000, ($0.y * 10_000).rounded() / 10_000] }
+        if let result {
+            for (index, image) in result.landmarks.enumerated() where result.worldLandmarks.indices.contains(index) {
+                let picture = image.map { Point3(x: Double($0.x), y: Double($0.y), z: Double($0.z)) }
+                let metres = result.worldLandmarks[index].map { Point3(x: Double($0.x), y: Double($0.y), z: Double($0.z)) }
+                let label = result.handedness.indices.contains(index) ? result.handedness[index].first : nil
+                reading.hands.append(TrackedHand(
+                    landmarks: picture.map { [($0.x * 10_000).rounded() / 10_000, ($0.y * 10_000).rounded() / 10_000] },
+                    thumb: thumbPosture(image: picture, world: metres, aspect: done.aspect),
+                    trackerLabel: label?.categoryName, trackerScore: label.map { Double($0.score) }
+                ))
+            }
         }
         report(reading)
     }

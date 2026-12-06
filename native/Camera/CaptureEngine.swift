@@ -251,19 +251,20 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
     private func trackerFinished(_ result: HandTracker.Result) {
         queue.async { [self] in
             tracked.add(frameAt: result.captureS)
-            if result.thumb != nil { withHand.add(frameAt: result.captureS) }
+            if !result.hands.isEmpty { withHand.add(frameAt: result.captureS) }
             lastTrackMs = result.trackMs
             let record = FrameRecord(
                 captureS: result.captureS,
                 wallMs: result.wallMs,
                 trackMs: result.trackMs,
                 exposureMs: (device?.exposureDuration.seconds ?? 0) * 1000,
-                thumb: result.thumb,
+                thumb: nil,
                 handScore: result.handScore,
-                landmarks: result.landmarks
+                landmarks: nil,
+                hands: result.hands
             )
             outbox.send(.frame(record))
-            onHand?(result.landmarks)
+            onHand?(result.hands.first?.landmarks)
         }
     }
 
