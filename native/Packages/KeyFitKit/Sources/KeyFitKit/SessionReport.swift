@@ -79,6 +79,9 @@ public struct SessionReport: Codable, Equatable, Sendable {
     }
 
     public var session: String
+    /// Whether both hands rested on the keyboard as if typing, as recorded for the session; nil when nobody said.
+    /// Posture and tip positions are placement evidence only when this is true.
+    public var typingPosture: Bool?
     public var keys: [KeyResult]
     public var comparisons: [Comparison]
 
@@ -119,6 +122,7 @@ extension SessionReport {
         var presses: [SessionPress] = []
         var cameras: [String: [SessionFrame]] = [:]
         var recordedRoles: [String: CameraRole] = [:]
+        var typingPosture: Bool?
         for file in files where file.pathExtension == "jsonl" {
             let name = file.deletingPathExtension().lastPathComponent
             for line in try String(contentsOf: file, encoding: .utf8).split(separator: "\n") {
@@ -133,6 +137,8 @@ extension SessionReport {
                     for (camera, role) in object["roles"] as? [String: String] ?? [:] {
                         recordedRoles[camera] = CameraRole(rawValue: role)
                     }
+                case ("session", "posture"?):
+                    typingPosture = object["typing"] as? Bool
                 case (_, "frame"?) where name != "keyboard" && name != "session":
                     guard let macMs = object["macMs"] as? Double else { continue }
                     let thumb = (object["thumb"] as? [String: Any]).flatMap { try? JSONSerialization.data(withJSONObject: $0) }
@@ -143,10 +149,12 @@ extension SessionReport {
                 }
             }
         }
-        return SessionReport(
+        var report = SessionReport(
             session: folder.lastPathComponent, presses: presses, cameras: cameras,
             roles: recordedRoles.merging(roles) { $1 }
         )
+        report.typingPosture = typingPosture
+        return report
     }
 
     public init(session: String, presses: [SessionPress], cameras: [String: [SessionFrame]], roles: [String: CameraRole]) {

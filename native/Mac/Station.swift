@@ -281,6 +281,9 @@ final class Station {
             }
         case "stop":
             targets.forEach(stop)
+        case "session/posture":
+            // Whether both hands rest on the keyboard as if typing; recorded into the running session.
+            recorder?.note("posture", ["typing": query["typing"] == "true", "note": query["note"] ?? ""])
         case "role":
             for row in targets { setRole(query["role"].flatMap(CameraRole.init(rawValue:)), for: row) }
         case "report":

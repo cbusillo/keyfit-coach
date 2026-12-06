@@ -143,6 +143,12 @@ struct ReportView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Report: \(report.session)").font(.headline)
+            if report.typingPosture != true {
+                Text(report.typingPosture == false
+                    ? "Not typing posture: the hands were not resting as if typing, so posture and positions here are not placement evidence."
+                    : "Hand position not recorded: posture and positions here are not placement evidence until it is.")
+                    .foregroundStyle(.orange)
+            }
             ForEach(report.keys, id: \.key) { key in
                 Text("Key row \(key.key.row), column \(key.key.col): \(key.presses) presses").bold()
                 ForEach(key.views, id: \.camera) { view in
