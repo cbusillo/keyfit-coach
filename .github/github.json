@@ -14,6 +14,7 @@
     "test": {
       "local": "node --test firmware/tools/via/*.test.mjs",
       "ci": "node --test firmware/tools/via/*.test.mjs",
+      "native": "cd native/Packages/KeyFitKit && swift test",
       "firmwareBuild": "firmware/flash.sh left --build-only"
     },
     "lint": {

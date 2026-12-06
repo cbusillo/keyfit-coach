@@ -5,7 +5,7 @@ import UIKit
 /// Owns the capture session. Everything here runs on `queue`; the screen gets copies through `onStats` and `onHand`.
 final class CaptureEngine: NSObject, @unchecked Sendable {
     let session = AVCaptureSession()
-    let readings = ReadingsFile()
+    let outbox = Outbox()
     private let queue = DispatchQueue(label: "keyfit.capture")
     private let output = AVCaptureVideoDataOutput()
     private var device: AVCaptureDevice?
@@ -66,7 +66,7 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
     }
 
     func mark(label: String, point: CGPoint) {
-        readings.write(MarkRecord(wallMs: Date().timeIntervalSince1970 * 1000, label: label, point: [point.x, point.y]), echo: true)
+        outbox.send(.mark(MarkRecord(wallMs: Date().timeIntervalSince1970 * 1000, label: label, point: [point.x, point.y])))
     }
 
     private func writeInventory(device: String, system: String, cameraAccess: String) {
@@ -80,7 +80,7 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
                 formats: formats
             )
         }
-        readings.write(InventoryRecord(device: device, system: system, cameraAccess: cameraAccess, lenses: lenses), echo: true)
+        outbox.send(.inventory(InventoryRecord(device: device, system: system, cameraAccess: cameraAccess, lenses: lenses)))
     }
 
     static func describe(_ format: AVCaptureDevice.Format) -> String {
@@ -164,7 +164,7 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
                 handScore: result.handScore,
                 landmarks: result.landmarks
             )
-            readings.write(record)
+            outbox.send(.frame(record))
             onHand?(result.landmarks)
         }
     }
@@ -189,7 +189,7 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
             pickUp: tracker?.pickUp,
             trackMs: lastTrackMs.map { ($0 * 10).rounded() / 10 }
         )
-        readings.write(record, echo: true)
+        outbox.send(.stats(record))
         onStats?(record)
     }
 }

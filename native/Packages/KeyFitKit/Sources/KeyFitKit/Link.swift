@@ -1,0 +1,316 @@
+import CryptoKit
+import Foundation
+@preconcurrency import Network
+
+/// The secret a device and the Mac share. The Mac makes it when it approves a device and puts it on the device
+/// through the device's existing pairing with the Mac, so the network never carries it.
+public struct LinkKey: Codable, Equatable, Sendable {
+    public var deviceID: String
+    public var name: String
+    /// 32 random bytes.
+    public var secret: Data
+
+    public init(deviceID: String, name: String, secret: Data) {
+        self.deviceID = deviceID
+        self.name = name
+        self.secret = secret
+    }
+
+    public static func make(deviceID: String, name: String) -> LinkKey {
+        LinkKey(deviceID: deviceID, name: name, secret: SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) })
+    }
+
+    /// The file the camera app reads its key from, in its Documents folder.
+    public static let fileName = "link-key.json"
+}
+
+public enum Link {
+    /// The Bonjour service type every device advertises; each device's service name is its device ID.
+    public static let serviceType = "_keyfit._tcp"
+
+    /// TCP with TLS on a pre-shared key: only a peer holding this device's key can connect, and the stream is
+    /// encrypted. Each device has its own key, named by its device ID.
+    public static func parameters(for key: LinkKey) -> NWParameters {
+        let tls = NWProtocolTLS.Options()
+        let psk = HMAC<SHA256>.authenticationCode(for: Data(key.deviceID.utf8), using: SymmetricKey(data: key.secret))
+        let pskData = Data(psk).withUnsafeBytes { DispatchData(bytes: $0) }
+        let identity = Data(key.deviceID.utf8).withUnsafeBytes { DispatchData(bytes: $0) }
+        sec_protocol_options_add_pre_shared_key(tls.securityProtocolOptions, pskData as __DispatchData, identity as __DispatchData)
+        sec_protocol_options_append_tls_ciphersuite(
+            tls.securityProtocolOptions, tls_ciphersuite_t(rawValue: UInt16(TLS_PSK_WITH_AES_128_GCM_SHA256))!
+        )
+        let tcp = NWProtocolTCP.Options()
+        tcp.noDelay = true
+        tcp.enableKeepalive = true
+        tcp.keepaliveIdle = 2
+        tcp.keepaliveInterval = 1
+        tcp.keepaliveCount = 3
+        tcp.connectionDropTime = 5
+        let parameters = NWParameters(tls: tls, tcp: tcp)
+        parameters.includePeerToPeer = true
+        return parameters
+    }
+
+    static func nowMs() -> Double { Date().timeIntervalSince1970 * 1000 }
+}
+
+/// One framed JSON stream over a connection. Everything runs on the queue it is started on.
+final class LinkStream<Incoming: Decodable & Sendable, Outgoing: Encodable & Sendable>: @unchecked Sendable {
+    let connection: NWConnection
+    private var reader = LinkFraming.Reader()
+    private let encoder = JSONEncoder()
+    private let decoder = JSONDecoder()
+    var onMessage: ((Incoming) -> Void)?
+    var onReady: (() -> Void)?
+    var onEnd: ((String) -> Void)?
+    private var ended = false
+
+    init(_ connection: NWConnection) {
+        self.connection = connection
+    }
+
+    func start(on queue: DispatchQueue) {
+        connection.stateUpdateHandler = { [self] state in
+            switch state {
+            case .ready:
+                onReady?()
+                receive()
+            case let .failed(error), let .waiting(error):
+                end("\(error)")
+            case .cancelled:
+                end("cancelled")
+            default:
+                break
+            }
+        }
+        connection.start(queue: queue)
+    }
+
+    func send(_ message: Outgoing) {
+        guard !ended, let body = try? encoder.encode(message) else { return }
+        connection.send(content: LinkFraming.frame(body), completion: .contentProcessed { _ in })
+    }
+
+    func cancel() {
+        end("closed here")
+    }
+
+    private func receive() {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { [self] data, _, complete, error in
+            if let data, !data.isEmpty {
+                do {
+                    for body in try reader.add(data) {
+                        if let message = try? decoder.decode(Incoming.self, from: body) { onMessage?(message) }
+                    }
+                } catch {
+                    end("broken stream: \(error)")
+                    return
+                }
+            }
+            if let error {
+                end("\(error)")
+            } else if complete {
+                end("closed by the other side")
+            } else {
+                receive()
+            }
+        }
+    }
+
+    private func end(_ reason: String) {
+        guard !ended else { return }
+        ended = true
+        connection.cancel()
+        onEnd?(reason)
+    }
+}
+
+/// The device's side: advertises itself, accepts the Mac, streams messages to it and passes its commands on.
+/// The newest connection wins. Messages sent while no Mac is connected are dropped, except the latest of each
+/// standing kind (who the device is, its cameras, its state, its camera settings), which go to every new connection.
+public final class DeviceLink: @unchecked Sendable {
+    private let key: LinkKey
+    private let advertise: Bool
+    private let queue = DispatchQueue(label: "keyfit.link.device")
+    private var listener: NWListener?
+    private var stream: LinkStream<MacMessage, DeviceMessage>?
+    private var standing: [String: DeviceMessage] = [:]
+    private let onCommand: @Sendable (MacMessage) -> Void
+    /// Called on the link's queue with the listening port once it is ready, and with a note on each change.
+    public var onEvent: (@Sendable (String) -> Void)?
+    public var onPort: (@Sendable (UInt16) -> Void)?
+
+    /// `advertise` is false only in tests, which connect by address instead of by name.
+    public init(key: LinkKey, advertise: Bool = true, onCommand: @escaping @Sendable (MacMessage) -> Void) {
+        self.key = key
+        self.advertise = advertise
+        self.onCommand = onCommand
+    }
+
+    public func start() {
+        queue.async { [self] in listen() }
+    }
+
+    public func stop() {
+        queue.async { [self] in
+            listener?.cancel()
+            listener = nil
+            stream?.cancel()
+            stream = nil
+        }
+    }
+
+    public func send(_ message: DeviceMessage) {
+        queue.async { [self] in
+            if message.isStanding { standing[message.kind] = message }
+            stream?.send(message)
+        }
+    }
+
+    private func listen() {
+        guard listener == nil else { return }
+        do {
+            let listener = try NWListener(using: Link.parameters(for: key))
+            if advertise { listener.service = NWListener.Service(name: key.deviceID, type: Link.serviceType) }
+            listener.stateUpdateHandler = { [self] state in
+                switch state {
+                case .ready:
+                    if let port = listener.port?.rawValue { onPort?(port) }
+                    onEvent?("listening")
+                case let .failed(error):
+                    onEvent?("listener failed: \(error); listening again")
+                    self.listener = nil
+                    listener.cancel()
+                    queue.asyncAfter(deadline: .now() + 2) { [self] in listen() }
+                default:
+                    break
+                }
+            }
+            listener.newConnectionHandler = { [self] connection in accept(connection) }
+            listener.start(queue: queue)
+            self.listener = listener
+        } catch {
+            onEvent?("could not listen: \(error)")
+            queue.asyncAfter(deadline: .now() + 2) { [self] in listen() }
+        }
+    }
+
+    private func accept(_ connection: NWConnection) {
+        stream?.cancel()
+        let next = LinkStream<MacMessage, DeviceMessage>(connection)
+        next.onReady = { [self, weak next] in
+            onEvent?("Mac connected")
+            let order = ["hello", "inventory", "deviceState", "camera"]
+            for kind in order { if let message = standing[kind] { next?.send(message) } }
+        }
+        next.onMessage = { [self, weak next] message in
+            if case let .clock(macSentMs) = message {
+                let received = Link.nowMs()
+                next?.send(.clock(ClockReply(macSentMs: macSentMs, deviceReceivedMs: received, deviceSentMs: Link.nowMs())))
+            } else {
+                onCommand(message)
+            }
+        }
+        next.onEnd = { [self, weak next] reason in
+            if stream === next { stream = nil }
+            onEvent?("Mac disconnected: \(reason)")
+        }
+        stream = next
+        next.start(on: queue)
+    }
+}
+
+/// The Mac's side of one device: connects to it by name (or by address in tests), reconnects by itself, keeps the
+/// clock offset current, and hands every message on with the Mac time it arrived.
+public final class MacLink: @unchecked Sendable {
+    public let key: LinkKey
+    private let endpoint: NWEndpoint
+    private let queue: DispatchQueue
+    private var stream: LinkStream<DeviceMessage, MacMessage>?
+    private var clock = ClockEstimator()
+    private let latestEstimate = NSLock()
+    private var published: ClockEstimator.Estimate?
+    private var running = false
+    private var pinging: DispatchSourceTimer?
+    public private(set) var connected = false
+
+    /// Called on the link's queue with each message, the Mac time it arrived, and the clock estimate at that moment.
+    public var onMessage: (@Sendable (DeviceMessage, _ macReceivedMs: Double, ClockEstimator.Estimate?) -> Void)?
+    public var onConnection: (@Sendable (_ connected: Bool, _ note: String) -> Void)?
+    public var onClock: (@Sendable (ClockEstimator.Estimate) -> Void)?
+
+    public static let pingEvery: TimeInterval = 0.5
+    public static let retryAfter: TimeInterval = 2
+
+    public init(key: LinkKey, endpoint: NWEndpoint? = nil) {
+        self.key = key
+        self.endpoint = endpoint ?? .service(name: key.deviceID, type: Link.serviceType, domain: "local.", interface: nil)
+        queue = DispatchQueue(label: "keyfit.link.mac.\(key.deviceID)")
+    }
+
+    public func start() {
+        queue.async { [self] in
+            running = true
+            connect()
+        }
+    }
+
+    public func stop() {
+        queue.async { [self] in
+            running = false
+            stream?.cancel()
+            stream = nil
+        }
+    }
+
+    public func send(_ message: MacMessage) {
+        queue.async { [self] in stream?.send(message) }
+    }
+
+    /// The current clock estimate, safe to read from any thread, the link's own queue included.
+    public var estimate: ClockEstimator.Estimate? {
+        latestEstimate.withLock { published }
+    }
+
+    private func connect() {
+        guard running, stream == nil else { return }
+        let next = LinkStream<DeviceMessage, MacMessage>(NWConnection(to: endpoint, using: Link.parameters(for: key)))
+        next.onReady = { [self] in
+            connected = true
+            clock = ClockEstimator()
+            latestEstimate.withLock { published = nil }
+            onConnection?(true, "connected")
+            startPinging()
+        }
+        next.onMessage = { [self] message in
+            let received = Link.nowMs()
+            if case let .clock(reply) = message {
+                clock.add(reply, macReceivedMs: received)
+                let estimate = clock.estimate
+                latestEstimate.withLock { published = estimate }
+                if let estimate { onClock?(estimate) }
+            }
+            onMessage?(message, received, latestEstimate.withLock { published })
+        }
+        next.onEnd = { [self, weak next] reason in
+            guard stream === next else { return }
+            stream = nil
+            pinging?.cancel()
+            pinging = nil
+            if connected { onConnection?(false, reason) }
+            connected = false
+            queue.asyncAfter(deadline: .now() + Self.retryAfter) { [self] in connect() }
+        }
+        stream = next
+        next.start(on: queue)
+    }
+
+    private func startPinging() {
+        pinging?.cancel()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now(), repeating: Self.pingEvery)
+        timer.setEventHandler { [self] in stream?.send(.clock(macSentMs: Link.nowMs())) }
+        timer.resume()
+        pinging = timer
+    }
+}

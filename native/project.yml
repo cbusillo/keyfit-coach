@@ -4,6 +4,7 @@ options:
   bundleIdPrefix: com.shinycomputers
   deploymentTarget:
     iOS: "26.0"
+    macOS: "26.0"
 packages:
   MediaPipeTasks:
     url: https://github.com/google-ai-edge/mediapipe
@@ -37,6 +38,9 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSCameraUsageDescription: KeyFit Camera tracks your hand on the keyboard. Video stays on this device and is not saved.
+        NSLocalNetworkUsageDescription: KeyFit Camera sends hand positions, never video, to the KeyFit app on your Mac.
+        NSBonjourServices:
+          - _keyfit._tcp
         UILaunchScreen: {}
         UIStatusBarHidden: true
         UISupportedInterfaceOrientations:
@@ -55,8 +59,42 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
+  KeyFit:
+    type: application
+    platform: macOS
+    sources:
+      - path: Mac
+    dependencies:
+      - package: KeyFitKit
+    info:
+      path: Generated/KeyFit-Info.plist
+      properties:
+        CFBundleDisplayName: KeyFit
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.healthcare-fitness
+        NSLocalNetworkUsageDescription: KeyFit finds your iPhone and iPad cameras on the local network and records the hand positions they send.
+        NSBonjourServices:
+          - _keyfit._tcp
+        CFBundleURLTypes:
+          - CFBundleURLName: com.shinycomputers.keyfit
+            CFBundleURLSchemes:
+              - keyfit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.shinycomputers.keyfit
+        PRODUCT_NAME: KeyFit
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        # It runs Xcode's devicectl to approve devices and read their lock state, which the sandbox forbids.
+        ENABLE_APP_SANDBOX: NO
+        ENABLE_HARDENED_RUNTIME: YES
 schemes:
   KeyFitCamera:
     build:
       targets:
         KeyFitCamera: all
+  KeyFit:
+    build:
+      targets:
+        KeyFit: all
