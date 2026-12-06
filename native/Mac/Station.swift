@@ -73,6 +73,19 @@ final class Station {
     var sessionsRoot: URL
     var notice = ""
     private let recording = RecorderBox()
+    private let keyboard = KeyboardReader()
+    private var boardClock = BoardClock()
+    private(set) var keyboardConnected = false
+    /// The last key press, for the window: row and column.
+    private(set) var lastKey: (row: Int, col: Int)?
+    var keyboardClock: BoardClock.Estimate? { boardClock.estimate }
+
+    /// One plain line on the keyboard.
+    var keyboardStatus: String {
+        guard keyboardConnected else { return "not plugged in" }
+        guard let lastKey else { return "connected" }
+        return "connected, last key row \(lastKey.row) column \(lastKey.col)"
+    }
 
     private static let storeURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("KeyFit", isDirectory: true).appendingPathComponent("devices.json")
@@ -86,6 +99,25 @@ final class Station {
         for key in Self.loadKeys() { add(key, wanted: defaults) }
         Task { await refreshCandidates() }
         Task { await watch() }
+        watchKeyboard()
+    }
+
+    // MARK: Keyboard
+
+    private func watchKeyboard() {
+        keyboard.onConnection = { [weak self] connected in
+            guard let self else { return }
+            keyboardConnected = connected
+            boardClock.reset()
+            recorder?.note("keyboard", ["connected": connected])
+        }
+        keyboard.onLine = { [weak self] text, macMs in
+            guard let self, let line = KeyboardLine(text) else { return }
+            if let boardMs = line.boardMs { boardClock.add(boardMs: boardMs, macMs: macMs) }
+            if case let .key(row, col, true, _) = line { lastKey = (row, col) }
+            recorder?.record(line, receivedMacMs: macMs, offsetMs: boardClock.estimate?.offsetMs)
+        }
+        keyboard.start()
     }
 
     // MARK: Approval
@@ -175,6 +207,7 @@ final class Station {
                 if let camera = row.camera { next.note("camera", ["device": row.key.name, "settings": Self.describe(camera.settings), "running": camera.running]) }
                 if let clock = row.clock { next.note("clock", Self.clockFields(row.key.name, clock)) }
             }
+            next.note("keyboard", ["connected": keyboardConnected])
             notice = "Recording to \(next.folder.path)"
         } catch {
             notice = "Could not start a session: \(error)"
@@ -222,6 +255,9 @@ final class Station {
     private func watch() async {
         while !Task.isCancelled {
             writeStatus()
+            if let clock = boardClock.estimate {
+                recorder?.note("clock", ["device": "keyboard", "offsetMs": clock.offsetMs, "errorMs": clock.errorMs])
+            }
             for row in rows {
                 if row.connected {
                     if let clock = row.clock { recorder?.note("clock", Self.clockFields(row.key.name, clock)) }
@@ -244,6 +280,7 @@ final class Station {
         let status: [String: Any] = [
             "macMs": Date().timeIntervalSince1970 * 1000, "devices": devices,
             "session": recorder?.folder.path ?? NSNull(), "notice": notice,
+            "keyboard": ["status": keyboardStatus, "clockErrorMs": boardClock.estimate?.errorMs ?? NSNull()] as [String: Any],
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: status, options: [.prettyPrinted, .sortedKeys]) else { return }
         try? FileManager.default.createDirectory(at: sessionsRoot, withIntermediateDirectories: true)

@@ -29,6 +29,14 @@ struct StationView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             session
+            HStack {
+                Text("Keyboard").font(.headline)
+                Text(station.keyboardStatus).foregroundStyle(station.keyboardConnected ? .primary : .secondary)
+                Spacer()
+                if let clock = station.keyboardClock {
+                    Text(String(format: "clock ±%.1f ms", clock.errorMs)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                }
+            }
             Divider()
             Text("Cameras").font(.headline)
             if station.rows.isEmpty {
