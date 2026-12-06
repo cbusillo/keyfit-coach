@@ -107,19 +107,19 @@ final class Station {
     private(set) var otherTargets: Set<String> = []
     /// Words shown on lit keys in place of their keymap label, such as "slower".
     private(set) var targetLabels: [String: String] = [:]
-    /// Which LED index sits under which key ("row,col"), from the mapping run.
+    /// Which LED index sits under which key ("row,col"), from the camera bring-up pass.
     var ledMap: [String: Int] = [:]
     /// Light the keyboard's LEDs to match the screen.
     var ledsOn = true {
         didSet { updateLEDs() }
     }
     var ledNote = ""
-    /// The mapping run, while it is on screen.
-    var mapping: LEDMapping?
-    /// The LED flicker test while it runs; the screen's LED mirroring waits for it.
+    /// The camera LED check while it runs; the screen's LED mirroring waits for it.
     var ledWatch: LEDWatchRun?
-    /// Where each LED index sits in the flicker-test camera's picture, [x, y, halfWidth], from the last locate.
-    var watchRegions: [Int: [Double]] = [:]
+    /// This build's faulty LEDs from the last bring-up pass; mirroring leaves them dark.
+    var ledFaults: LEDFaults?
+    /// The automatic LED check runs at most once per launch, so a failing check never repeats itself.
+    var bringUpTried = false
     let ledSender = LEDSender()
     /// Live pictures from the cameras in the window. They are never stored.
     var showPictures = true {
@@ -216,7 +216,6 @@ final class Station {
                 if pressed {
                     lastKey = (row, col)
                     pressedKeys.insert("\(row),\(col)")
-                    mapping?.pressed("\(row),\(col)")
                 } else {
                     pressedKeys.remove("\(row),\(col)")
                 }
@@ -279,6 +278,10 @@ final class Station {
             case let .grid(grid):
                 Task { @MainActor [weak self] in
                     if self?.ledWatch?.device == name { self?.ledWatch?.take(grid) }
+                }
+            case let .regions(sample):
+                Task { @MainActor [weak self] in
+                    if self?.ledWatch?.device == name { self?.ledWatch?.take(sample) }
                 }
             case let .picture(picture):
                 let delay = clock.map { received - (picture.wallMs - $0.offsetMs) }
@@ -449,16 +452,6 @@ final class Station {
 
     // MARK: Roles and reports
 
-    /// "41:0.278,0.512;42:0.416,0.423" as LED index to [x, y, halfWidth].
-    static func parseSpots(_ text: String) -> [Int: [Double]] {
-        Dictionary(text.split(separator: ";").compactMap { item -> (Int, [Double])? in
-            let parts = item.split(separator: ":")
-            guard parts.count == 2, let index = Int(parts[0]) else { return nil }
-            let xy = parts[1].split(separator: ",").compactMap { Double($0) }
-            return xy.count == 2 ? (index, xy + [watchHalfWidth]) : nil
-        }, uniquingKeysWith: { $1 })
-    }
-
     func setHandSides(_ sides: HandSides?, for row: DeviceRow) {
         row.handSides = sides
         let all = Dictionary(rows.compactMap { row in row.handSides.map { (row.id, $0) } }, uniquingKeysWith: { $1 })
@@ -535,28 +528,16 @@ final class Station {
             } else {
                 setTargets(query["row"].flatMap { row in query["col"].map { ["\(row),\($0)"] } } ?? [])
             }
-        case "leds/map":
-            // Opens the mapping screen; a person presses each glowing key. quick=1 lights only the probe LEDs.
-            // indices=36-48,91-97 re-runs just those LEDs and updates the existing map for the keys pressed.
-            if let list = query["indices"] {
-                startMapping(indices: LEDMapping.parse(list))
-            } else {
-                query["quick"] == "1" ? startQuickMapping() : startMapping()
-            }
         case "leds/test":
             // Lights one LED index dimly, or all of them with index=all, to check the power and the chain.
             testLEDs(query["index"] ?? "all")
-        case "leds/flicker":
-            // Measures the LEDs with one camera, no hands on the keyboard; see LEDWatch.swift.
-            let device = query["device"] ?? "iPhone"
-            let locate = LEDMapping.parse(query["locate"] ?? "36-47")
-            let seconds = query["seconds"].flatMap(Double.init) ?? 10
-            let hold = query["hold"].flatMap(Double.init)
-            Task {
-                await runFlickerTest(device: device, locate: locate, patternSeconds: seconds, holdSeconds: hold,
-                                     channels: query["channels"] == "1", repeats: query["repeat"].flatMap(Int.init) ?? 1,
-                                     patterns: query["patterns"] != "0", patternSet: query["set"].flatMap(Int.init) ?? 1,
-                                     spots: query["spots"].map(Self.parseSpots))
+        case "leds/bringup":
+            // Maps and checks every LED with one camera; nobody touches the keyboard. See LEDBringUp.swift.
+            let indices = Station.parseIndices(query["indices"] ?? "0-\(LEDSender.count - 1)")
+            if let replay = query["replay"] {
+                replayBringUp(URL(fileURLWithPath: replay))
+            } else {
+                Task { await runBringUp(device: query["device"] ?? "iPhone", build: query["build"] ?? "unnamed", indices: indices) }
             }
         case "keymap/compare":
             // Reading and comparing only: writing the keyboard is the Apply button, a person's click.
@@ -596,6 +577,7 @@ final class Station {
     private func watch() async {
         while !Task.isCancelled {
             writeStatus()
+            checkLEDBuild()
             if let clock = boardClock.estimate {
                 recorder?.note("clock", ["device": "keyboard", "offsetMs": clock.offsetMs, "errorMs": clock.errorMs])
             }

@@ -24,6 +24,8 @@ public struct KeyboardDrawing: Sendable {
         public var col: Int
         /// Millimetres, the two balls 96 mm apart; y toward the number row.
         public var center: [Double]
+        /// Height of the key's top above the desk in millimetres, from the layout; 0 if the export has none.
+        public var height: Double = 0
         public var points: [[Double]]
         /// The thumb key's direction around the ball, nil for finger keys.
         public var angle: Int?
@@ -66,7 +68,8 @@ public struct KeyboardDrawing: Sendable {
                 else { throw Mismatch(description: "a \(half.side) finger key has no matrix position") }
                 keys.append(DrawnKey(
                     side: half.side, row: wired.fingerRows[designRow - 1], col: wired.fingerCols[column],
-                    center: place(key.center), points: key.corners.map(place), angle: nil
+                    center: place(key.center), height: key.center.count > 2 ? key.center[2] : 0,
+                    points: key.corners.map(place), angle: nil
                 ))
             }
             for key in half.keys where key.cluster == "thumbs" && !key.ball {
@@ -78,7 +81,7 @@ public struct KeyboardDrawing: Sendable {
                 }
                 keys.append(DrawnKey(
                     side: half.side, row: thumb.row, col: thumb.col, center: place(key.center),
-                    points: key.corners.map(place), angle: thumb.angle
+                    height: key.center.count > 2 ? key.center[2] : 0, points: key.corners.map(place), angle: thumb.angle
                 ))
             }
         }

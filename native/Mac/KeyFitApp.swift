@@ -48,7 +48,9 @@ struct StationView: View {
                 Toggle("Keyboard LEDs follow the screen", isOn: $station.ledsOn)
                 Text(station.ledNote).font(.footnote).foregroundStyle(.secondary)
                 Spacer()
-                Button("Map every LED (about 5 minutes)") { station.startMapping() }
+                Button("Check every LED with the camera (about 5 minutes)") {
+                    Task { await station.runBringUp(device: "iPhone", build: station.ledFaults?.build ?? "unnamed", indices: Array(0 ..< LEDSender.count)) }
+                }
             }
             Divider()
             Text("Cameras").font(.headline)
@@ -73,9 +75,6 @@ struct StationView: View {
             if !station.notice.isEmpty { Text(station.notice).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled) }
         }
         .padding()
-        }
-        .sheet(isPresented: Binding(get: { station.mapping != nil }, set: { _ in })) {
-            if let mapping = station.mapping { LEDMappingView(mapping: mapping, station: station) }
         }
         .toolbar {
             Button("Look for devices", systemImage: "arrow.clockwise") { Task { await station.refreshCandidates() } }

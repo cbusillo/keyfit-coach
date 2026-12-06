@@ -137,22 +137,3 @@ extension CameraPictureView {
         context.draw(Text(tag).font(.headline.bold()).foregroundStyle(.white), at: at(hand[0]).applying(.init(translationX: 0, y: 14)))
     }
 }
-
-/// The mapping run's screen: it holds the keyboard focus so presses type nothing anywhere else.
-struct LEDMappingView: View {
-    let mapping: LEDMapping
-    let station: Station
-
-    var body: some View {
-        VStack(spacing: 24) {
-            Text("Press the glowing key").font(.largeTitle.bold())
-            Text("If no key glows, wait: the next light comes in a few seconds.").foregroundStyle(.secondary)
-            Text("Light \(mapping.step) of \(mapping.indices.count), \(mapping.found.count) keys found")
-                .font(.title3.monospacedDigit())
-            if !mapping.lastPress.isEmpty { Text("Last key: row and column \(mapping.lastPress)").foregroundStyle(.secondary) }
-            Button("Stop") { mapping.stop(station) }
-        }
-        .padding(40)
-        .frame(minWidth: 600, minHeight: 360)
-    }
-}
