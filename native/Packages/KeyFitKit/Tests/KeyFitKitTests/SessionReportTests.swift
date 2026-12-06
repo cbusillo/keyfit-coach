@@ -60,3 +60,42 @@ private func syntheticSession() -> SessionReport {
     )
     #expect(report.keys[0].views[0].seen == 0)
 }
+
+/// Breaks when a click is matched outside its window, a click before the electrical press is missed, or the posture
+/// is not taken at the click.
+@Test func clicksOnEitherSideOfThePressAreMatchedWithTheirSign() throws {
+    var frames: [SessionFrame] = []
+    var presses: [SessionPress] = []
+    var sounds: [Double] = []
+    for n in 0 ..< 10 {
+        let press = 1000 + Double(n) * 1000
+        presses.append(SessionPress(row: 13, col: 0, macMs: press))
+        let click = press + (n < 5 ? -6 : 4)
+        sounds += [click, click + 25]
+        for step in stride(from: -200.0, through: 200, by: 1) {
+            let t = press + step
+            // The base bend is 30 degrees exactly at the click, and different everywhere else.
+            frames.append(SessionFrame(macMs: t, thumb: ThumbPosture(
+                flexion: ThumbFlexion(base: t == click ? 30 : 60, middle: 0, last: 0), spread: 0, tip: [0, 0], handLength: 1
+            )))
+        }
+    }
+    sounds.append(500) // a stray sound far from any press
+    let report = SessionReport(session: "s", presses: presses, cameras: ["iPad": frames], roles: ["iPad": .front], sounds: sounds)
+    let clicks = try #require(report.keys[0].clicks)
+    #expect(clicks.heard == 10)
+    #expect(clicks.offsetMs?.median == -1)
+    #expect(Set([clicks.offsetMs!.lowerQuarter, clicks.offsetMs!.upperQuarter]).isSubset(of: [-6, 4]))
+    #expect(clicks.clackAfterClickMs?.median == 25)
+    #expect(report.keys[0].views[0].atClick?.base?.mean == 30)
+}
+
+/// Breaks when the debounce is reported from anything but the firmware files.
+@Test func debounceComesFromTheFirmwareFiles() throws {
+    let repository = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let keymap = repository.appendingPathComponent("firmware/thumbfit/keymaps/a")
+    try FileManager.default.createDirectory(at: keymap, withIntermediateDirectories: true)
+    #expect(Firmware.debounce(repository: repository).hasPrefix("firmware sets none"))
+    try "#define DEBOUNCE 8\n".write(to: keymap.appendingPathComponent("config.h"), atomically: true, encoding: .utf8)
+    #expect(Firmware.debounce(repository: repository) == "#define DEBOUNCE 8 (firmware/thumbfit/keymaps/a/config.h)")
+}

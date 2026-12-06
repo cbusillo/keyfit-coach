@@ -49,6 +49,7 @@ public enum DeviceMessage: Codable, Equatable, Sendable {
     case stats(StatsRecord)
     case frame(FrameRecord)
     case mark(MarkRecord)
+    case sound(SoundOnset)
     case clock(ClockReply)
 
     /// The name written in session files.
@@ -61,6 +62,7 @@ public enum DeviceMessage: Codable, Equatable, Sendable {
         case .stats: "stats"
         case .frame: "frame"
         case .mark: "mark"
+        case .sound: "sound"
         case .clock: "clock"
         }
     }

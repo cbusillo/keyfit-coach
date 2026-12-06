@@ -102,6 +102,7 @@ final class SessionRecorder: @unchecked Sendable {
         case let .stats(value): try? encoder.encode(value)
         case let .frame(value): try? encoder.encode(value)
         case let .mark(value): try? encoder.encode(value)
+        case let .sound(value): try? encoder.encode(value)
         case let .clock(value): try? encoder.encode(value)
         }
         return data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }

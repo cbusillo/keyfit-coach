@@ -56,15 +56,37 @@ public struct SessionReport: Codable, Equatable, Sendable {
         public var middle: Spread?
         public var last: Spread?
         public var spread: Spread?
+        /// Bends and spread in the frame nearest each switch click, the measured moment of actuation.
+        public var atClick: Posture?
+        /// This view's timing cue minus the click, per press: how far the visual guess lands from the real moment.
+        public var cueMinusClickMs: Spread?
         /// The tip at the press, in picture units (x scaled by the aspect ratio).
         public var tip: [Double]?
         /// How far each press's tip lies from that mean tip, on average.
         public var tipScatter: Double?
     }
 
+    public struct Posture: Codable, Equatable, Sendable {
+        public var base: Spread?
+        public var middle: Spread?
+        public var last: Spread?
+        public var spread: Spread?
+    }
+
+    /// What the switch's sound says about one key.
+    public struct Clicks: Codable, Equatable, Sendable {
+        /// Presses with a sound onset from 30 ms before to 80 ms after the electrical press.
+        public var heard: Int
+        /// The click's time minus the electrical press: negative when the click comes first.
+        public var offsetMs: Spread?
+        /// The clack (bottom-out) after the click.
+        public var clackAfterClickMs: Spread?
+    }
+
     public struct KeyResult: Codable, Equatable, Sendable {
         public var key: Key
         public var presses: Int
+        public var clicks: Clicks?
         public var views: [View]
     }
 
@@ -84,6 +106,15 @@ public struct SessionReport: Codable, Equatable, Sendable {
     public var typingPosture: Bool?
     public var keys: [KeyResult]
     public var comparisons: [Comparison]
+    /// The firmware's debounce, read from its files when the Mac knows where they are.
+    public var debounce: String?
+
+    /// Sound onsets this far either side of an electrical press count as its click.
+    public static let clickWindowMs = (before: 30.0, after: 80.0)
+    /// The clack follows the click by at least this, and at most this.
+    public static let clackWindowMs = (after: 8.0, within: 80.0)
+    /// The posture at the click comes from the nearest frame within this.
+    public static let atClickWithinMs = 10.0
 
     /// Frames within this of a press count as seeing it.
     public static let seenWithinMs = 100.0
@@ -121,6 +152,7 @@ extension SessionReport {
         let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
         var presses: [SessionPress] = []
         var cameras: [String: [SessionFrame]] = [:]
+        var sounds: [Double] = []
         var recordedRoles: [String: CameraRole] = [:]
         var typingPosture: Bool?
         for file in files where file.pathExtension == "jsonl" {
@@ -139,6 +171,8 @@ extension SessionReport {
                     }
                 case ("session", "posture"?):
                     typingPosture = object["typing"] as? Bool
+                case (_, "sound"?):
+                    if let macMs = object["macMs"] as? Double { sounds.append(macMs) }
                 case (_, "frame"?) where name != "keyboard" && name != "session":
                     guard let macMs = object["macMs"] as? Double else { continue }
                     let thumb = (object["thumb"] as? [String: Any]).flatMap { try? JSONSerialization.data(withJSONObject: $0) }
@@ -151,35 +185,69 @@ extension SessionReport {
         }
         var report = SessionReport(
             session: folder.lastPathComponent, presses: presses, cameras: cameras,
-            roles: recordedRoles.merging(roles) { $1 }
+            roles: recordedRoles.merging(roles) { $1 }, sounds: sounds
         )
         report.typingPosture = typingPosture
         return report
     }
 
-    public init(session: String, presses: [SessionPress], cameras: [String: [SessionFrame]], roles: [String: CameraRole]) {
+    /// `sounds` are switch-sound onsets in Mac time, from whichever camera listened.
+    public init(
+        session: String, presses: [SessionPress], cameras: [String: [SessionFrame]], roles: [String: CameraRole],
+        sounds: [Double] = []
+    ) {
         self.session = session
         let sortedCameras = cameras.mapValues { $0.filter { $0.thumb != nil }.sorted { $0.macMs < $1.macMs } }
+        let sortedSounds = sounds.sorted()
         let byKey = Dictionary(grouping: presses, by: \.key)
         keys = byKey.keys.sorted().map { key in
             let times = byKey[key]!.map(\.macMs)
+            let heard = times.map { Self.click(after: $0, in: sortedSounds) }
             let views = sortedCameras.keys.sorted().map { camera in
-                Self.view(of: times, in: sortedCameras[camera]!, camera: camera, role: roles[camera])
+                Self.view(of: times, clicks: heard.map { $0?.click }, in: sortedCameras[camera]!, camera: camera, role: roles[camera])
             }
-            return KeyResult(key: key, presses: times.count, views: views)
+            let clicks = sortedSounds.isEmpty ? nil : Clicks(
+                heard: heard.compactMap { $0 }.count,
+                offsetMs: Spread(zip(times, heard).compactMap { press, found in found.map { $0.click - press } }),
+                clackAfterClickMs: Spread(heard.compactMap { found in found?.clack.map { $0 - found!.click } })
+            )
+            return KeyResult(key: key, presses: times.count, clicks: clicks, views: views)
         }
         comparisons = Self.compare(keys)
     }
 
-    private static func view(of presses: [Double], in frames: [SessionFrame], camera: String, role: CameraRole?) -> View {
+    /// The first onset in the click window around a press, and the next one after it as the clack.
+    private static func click(after press: Double, in sounds: [Double]) -> (click: Double, clack: Double?)? {
+        guard let click = sounds.first(where: { $0 >= press - clickWindowMs.before && $0 <= press + clickWindowMs.after }) else {
+            return nil
+        }
+        let clack = sounds.first { $0 >= click + clackWindowMs.after && $0 <= click + clackWindowMs.within }
+        return (click, clack)
+    }
+
+    private static func posture(_ postures: [ThumbPosture]) -> Posture? {
+        postures.isEmpty ? nil : Posture(
+            base: Spread(postures.map(\.flexion.base)), middle: Spread(postures.map(\.flexion.middle)),
+            last: Spread(postures.map(\.flexion.last)), spread: Spread(postures.map(\.spread))
+        )
+    }
+
+    private static func view(of presses: [Double], clicks: [Double?], in frames: [SessionFrame], camera: String, role: CameraRole?) -> View {
         func near(_ time: Double, within: Double) -> SessionFrame? {
             frames.lazy.filter { abs($0.macMs - time) <= within }.min { abs($0.macMs - time) < abs($1.macMs - time) }
         }
         var seen = 0
         var timings: [Double] = []
+        var cueMinusClick: [Double] = []
+        var atClick: [ThumbPosture] = []
         var postures: [ThumbPosture] = []
-        for press in presses {
+        for (press, click) in zip(presses, clicks) {
             if near(press, within: seenWithinMs) != nil { seen += 1 }
+            if let click, let frame = near(click, within: atClickWithinMs), let thumb = frame.thumb { atClick.append(thumb) }
+            let before = timings.count
+            defer {
+                if let click, timings.count > before { cueMinusClick.append(press + timings.last! - click) }
+            }
             if let frame = near(press, within: postureWithinMs), let thumb = frame.thumb { postures.append(thumb) }
             let window = frames.filter { abs($0.macMs - press) <= timingWindowMs }
             guard window.count >= 5, let role else { continue }
@@ -197,6 +265,8 @@ extension SessionReport {
             }
         }
         var view = View(camera: camera, role: role, seen: seen, timingMs: Spread(timings))
+        view.atClick = posture(atClick)
+        view.cueMinusClickMs = Spread(cueMinusClick)
         if role != nil {
             view.timingWarning = role == .above
                 ? "unreliable: the slowest moment near the press is often the thumb resting before it"
