@@ -22,6 +22,14 @@ team() {
         sed -nE 's/.*OU ?= ?([A-Z0-9]{10}).*/\1/p'
 }
 
+# Exits non-zero with a plain instruction when the device is locked, since a locked device refuses every launch.
+require_unlocked() {
+    if xcrun devicectl device info lockState --device "$1" 2>&1 | grep -q "passcodeRequired: true"; then
+        echo "Device locked: unlock it once and bring KeyFit Camera to the front. The app then keeps it awake." >&2
+        exit 3
+    fi
+}
+
 case "${1:-}" in
 build)
     "$native/scripts/fetch-models.sh"
@@ -37,15 +45,21 @@ install)
 start)
     device="$2"
     shift 2
+    require_unlocked "$device"
     xcrun devicectl device process launch --device "$device" --terminate-existing -- "$bundle" "$@"
     ;;
 run)
     device="$2"
     shift 2
+    require_unlocked "$device"
     xcrun devicectl device process launch --device "$device" --terminate-existing --console -- "$bundle" "$@"
     ;;
 status)
-    xcrun devicectl device info lockState --device "$2" 2>&1 | grep -E "passcodeRequired|unlockedSinceBoot"
+    if xcrun devicectl device info lockState --device "$2" 2>&1 | grep -q "passcodeRequired: true"; then
+        echo "locked: yes. Unlock it once and bring KeyFit Camera to the front; the app then keeps it awake."
+    else
+        echo "locked: no"
+    fi
     if xcrun devicectl device info apps --device "$2" --bundle-id "$bundle" 2>&1 | grep -q "$bundle"; then
         echo "app installed: yes"
     else

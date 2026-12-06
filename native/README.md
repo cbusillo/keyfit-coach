@@ -47,8 +47,9 @@ view or iPhone Mirroring: either one blanks the camera ([docs/ios-camera.md](../
 Set each device up once:
 
 1. Settings, Display & Brightness, Auto-Lock: Never. The app keeps the screen awake while it runs, but a device
-   whose app has stopped locks on its own schedule, and a locked device refuses every launch; `status` shows it
-   as `passcodeRequired: true`.
+   whose app has stopped locks on its own schedule, and a locked device refuses every launch. `status` then says
+   `locked: yes` with what to do, and `start` and `run` stop with "Device locked: unlock it once and bring KeyFit
+   Camera to the front."
 2. Keep it on power.
 3. Developer Mode on (Settings, Privacy & Security), needed for development builds.
 4. Open KeyFit Camera once and allow the camera. The answer survives updates; deleting the app resets it.
