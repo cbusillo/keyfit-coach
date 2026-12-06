@@ -75,6 +75,8 @@ final class Station {
     /// The report of the last session stopped or asked for.
     private(set) var report: SessionReport?
     var sessionsRoot: URL
+    /// The keyfit-coach checkout, for reading firmware settings into reports (`-firmware <folder>`).
+    let firmwareRepository: URL?
     var notice = ""
     private let recording = RecorderBox()
     private let keyboard = KeyboardReader()
@@ -99,6 +101,8 @@ final class Station {
             .appendingPathComponent("KeyFit Sessions", isDirectory: true)
         sessionsRoot = arguments.firstIndex(of: "-sessions").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
             .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? defaultRoot
+        firmwareRepository = arguments.firstIndex(of: "-firmware").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
+            .map { URL(fileURLWithPath: $0, isDirectory: true) }
         let defaults = CaptureSettings(arguments: arguments)
         for key in Self.loadKeys() { add(key, wanted: defaults) }
         let roles = Self.loadRoles()
@@ -182,9 +186,12 @@ final class Station {
 
     // MARK: Cameras
 
+    /// The front camera, nearest the keys, also listens for switch clicks while it runs.
     func start(_ row: DeviceRow) {
-        row.link.send(.start(row.wanted))
-        recorder?.note("start", ["device": row.key.name, "settings": Self.describe(row.wanted)])
+        var settings = row.wanted
+        settings.sound = row.role == .front
+        row.link.send(.start(settings))
+        recorder?.note("start", ["device": row.key.name, "settings": Self.describe(settings)])
     }
 
     func stop(_ row: DeviceRow) {
@@ -249,7 +256,8 @@ final class Station {
     /// for sessions recorded before roles were saved.
     func makeReport(for folder: URL, roles: [String: CameraRole] = [:]) {
         do {
-            let report = try SessionReport.read(folder: folder, roles: roles)
+            var report = try SessionReport.read(folder: folder, roles: roles)
+            report.debounce = firmwareRepository.map { Firmware.debounce(repository: $0) }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             try encoder.encode(report).write(to: folder.appendingPathComponent("report.json"), options: [.atomic])
@@ -324,6 +332,7 @@ final class Station {
             var fields: [String: Any] = ["name": row.key.name, "status": row.status, "connected": row.connected]
             if let clock = row.clock { fields["clockErrorMs"] = clock.errorMs }
             if let camera = row.camera { fields["running"] = camera.running }
+            if let microphone = row.stats?.microphone { fields["microphone"] = microphone }
             return fields
         }
         let status: [String: Any] = [
@@ -344,6 +353,7 @@ final class Station {
         var fields: [String: Any] = ["lens": settings.lens.rawValue, "fps": settings.framesPerSecond, "zoom": settings.zoom]
         if let shutter = settings.shutter { fields["shutter"] = shutter }
         if let iso = settings.iso { fields["iso"] = iso }
+        if settings.sound { fields["sound"] = true }
         return fields
     }
 

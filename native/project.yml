@@ -27,6 +27,14 @@ targets:
         buildPhase: resources
         excludes:
           - .gitignore
+    preBuildScripts:
+      # The model is downloaded, not committed. Without it the app builds and runs but never finds a hand, which
+      # happened on December 5; naming it as an input makes Xcode stop the build instead.
+      - name: Require the hand model
+        script: echo "hand model present"
+        inputFiles:
+          - $(SRCROOT)/Resources/Models/hand_landmarker.task
+        basedOnDependencyAnalysis: false
     dependencies:
       - package: MediaPipeTasks
         product: MediaPipeTasksVision
@@ -39,6 +47,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSCameraUsageDescription: KeyFit Camera tracks your hand on the keyboard. Video stays on this device and is not saved.
         NSLocalNetworkUsageDescription: KeyFit Camera sends hand positions, never video, to the KeyFit app on your Mac.
+        NSMicrophoneUsageDescription: KeyFit Camera listens for your switches' clicks to time each key press. Sound stays on this device; only the moment of each click goes to your Mac.
         NSBonjourServices:
           - _keyfit._tcp
         UILaunchScreen: {}

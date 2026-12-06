@@ -96,6 +96,10 @@ struct DeviceView: View {
                 .labelsHidden()
                 .fixedSize()
                 Text(row.status).foregroundStyle(row.status == "tracking" ? .green : .secondary)
+                if let microphone = row.stats?.microphone {
+                    Label(microphone ? "mic on" : "mic off", systemImage: microphone ? "mic.fill" : "mic.slash")
+                        .foregroundStyle(microphone ? .primary : .secondary)
+                }
                 Spacer()
                 if let clock = row.clock {
                     Text(String(format: "clock ±%.1f ms", clock.errorMs)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
@@ -143,6 +147,7 @@ struct ReportView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Report: \(report.session)").font(.headline)
+            if let debounce = report.debounce { Text("Debounce: \(debounce)").font(.footnote) }
             if report.typingPosture != true {
                 Text(report.typingPosture == false
                     ? "Not typing posture: the hands were not resting as if typing, so posture and positions here are not placement evidence."
@@ -151,6 +156,9 @@ struct ReportView: View {
             }
             ForEach(report.keys, id: \.key) { key in
                 Text("Key row \(key.key.row), column \(key.key.col): \(key.presses) presses").bold()
+                if let clicks = key.clicks {
+                    Text(clickLine(clicks, presses: key.presses)).font(.footnote.monospacedDigit())
+                }
                 ForEach(key.views, id: \.camera) { view in
                     Text(line(view, presses: key.presses)).font(.footnote.monospacedDigit())
                 }
@@ -177,6 +185,25 @@ struct ReportView: View {
         if let base = view.base, let middle = view.middle, let last = view.last, let spread = view.spread {
             parts.append(String(format: "bends %.0f° ±%.1f, %.0f° ±%.1f, %.0f° ±%.1f, spread %.0f° ±%.1f",
                                 base.mean, base.spread, middle.mean, middle.spread, last.mean, last.spread, spread.mean, spread.spread))
+        }
+        if let cue = view.cueMinusClickMs {
+            parts.append(String(format: "cue lands %+.0f ms from the click (middle half %+.0f to %+.0f)", cue.median, cue.lowerQuarter, cue.upperQuarter))
+        }
+        if let posture = view.atClick, let base = posture.base, let middle = posture.middle, let last = posture.last, let spread = posture.spread {
+            parts.append(String(format: "at the click: bends %.0f° ±%.1f, %.0f° ±%.1f, %.0f° ±%.1f, spread %.0f° ±%.1f",
+                                base.mean, base.spread, middle.mean, middle.spread, last.mean, last.spread, spread.mean, spread.spread))
+        }
+        return parts.joined(separator: "; ")
+    }
+
+    private func clickLine(_ clicks: SessionReport.Clicks, presses: Int) -> String {
+        var parts = ["click heard at \(clicks.heard) of \(presses)"]
+        if let offset = clicks.offsetMs {
+            parts.append(String(format: "click %+.1f ms from the electrical press (spread %.1f, middle half %+.1f to %+.1f)",
+                                offset.median, offset.spread, offset.lowerQuarter, offset.upperQuarter))
+        }
+        if let clack = clicks.clackAfterClickMs {
+            parts.append(String(format: "clack %.1f ms after the click (spread %.1f)", clack.median, clack.spread))
         }
         return parts.joined(separator: "; ")
     }

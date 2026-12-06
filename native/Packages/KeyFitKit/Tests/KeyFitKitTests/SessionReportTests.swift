@@ -60,3 +60,48 @@ private func syntheticSession() -> SessionReport {
     )
     #expect(report.keys[0].views[0].seen == 0)
 }
+
+/// Breaks when room noise or a click's own ringing is taken for the click, when a click before the electrical press
+/// is missed, or when the posture is not taken at the click.
+@Test func theClickIsTheOnsetThePressesAgreeOn() throws {
+    var frames: [SessionFrame] = []
+    var presses: [SessionPress] = []
+    var sounds: [SessionSound] = []
+    for n in 0 ..< 10 {
+        let press = 1000 + Double(n) * 1000
+        presses.append(SessionPress(row: 13, col: 0, macMs: press))
+        // The click lands 5 ms before the electrical press, give or take 1 ms; it rings 8 ms later, and the clack
+        // follows 20 ms after the click. Room noise lands somewhere new each time, sometimes louder.
+        let click = press - 5 + Double(n % 3 - 1)
+        sounds += [
+            SessionSound(macMs: press - 25 + Double(n * 7 % 40), loudnessDb: 18),
+            SessionSound(macMs: click, loudnessDb: 14),
+            SessionSound(macMs: click + 8, loudnessDb: 16),
+            SessionSound(macMs: click + 20, loudnessDb: 13),
+        ]
+        for step in stride(from: -200.0, through: 200, by: 1) {
+            let t = press + step
+            // The base bend is 30 degrees exactly at the click, and different everywhere else.
+            frames.append(SessionFrame(macMs: t, thumb: ThumbPosture(
+                flexion: ThumbFlexion(base: t == click ? 30 : 60, middle: 0, last: 0), spread: 0, tip: [0, 0], handLength: 1
+            )))
+        }
+    }
+    let report = SessionReport(session: "s", presses: presses, cameras: ["iPad": frames], roles: ["iPad": .front], sounds: sounds)
+    let clicks = try #require(report.keys[0].clicks)
+    #expect(clicks.heard == 10)
+    #expect(clicks.offsetMs?.median == -5)
+    #expect(clicks.offsetMs!.spread < 1)
+    #expect(clicks.clackAfterClickMs?.median == 20)
+    #expect(report.keys[0].views[0].atClick?.base?.mean == 30)
+}
+
+/// Breaks when the debounce is reported from anything but the firmware files.
+@Test func debounceComesFromTheFirmwareFiles() throws {
+    let repository = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let keymap = repository.appendingPathComponent("firmware/thumbfit/keymaps/a")
+    try FileManager.default.createDirectory(at: keymap, withIntermediateDirectories: true)
+    #expect(Firmware.debounce(repository: repository).hasPrefix("firmware sets none"))
+    try "#define DEBOUNCE 8\n".write(to: keymap.appendingPathComponent("config.h"), atomically: true, encoding: .utf8)
+    #expect(Firmware.debounce(repository: repository) == "#define DEBOUNCE 8 (firmware/thumbfit/keymaps/a/config.h)")
+}

@@ -51,6 +51,7 @@ import Testing
         .camera(CameraStatus(settings: CaptureSettings(arguments: ["-fps", "120", "-shutter", "0.001"]), running: true)),
         .frame(frame),
         .mark(MarkRecord(wallMs: 1, label: "key", point: [0.1, 0.2])),
+        .sound(SoundOnset(captureS: 1.5, wallMs: 2, loudnessDb: 18)),
         .clock(ClockReply(macSentMs: 1, deviceReceivedMs: 2, deviceSentMs: 3)),
     ]
     for message in device {
