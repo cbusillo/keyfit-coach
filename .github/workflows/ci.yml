@@ -48,9 +48,51 @@ jobs:
           set -euo pipefail
           bash -euo pipefail -c "$(jq -er '.qualityGate.lint.js' .github/github.json)"
 
+  # The Swift apps and their shared package: the package's tests, then both apps built without signing.
+  native:
+    name: native
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Use the newest Xcode
+        run: |
+          set -euo pipefail
+          xcode="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+
+      - name: Run KeyFitKit tests
+        run: |
+          set -euo pipefail
+          bash -euo pipefail -c "$(jq -er '.qualityGate.test.native' .github/github.json)"
+
+      - name: Generate the project
+        run: |
+          set -euo pipefail
+          brew install xcodegen
+          native/scripts/fetch-models.sh
+          cd native && xcodegen generate
+
+      - name: Build the Mac app
+        run: >-
+          xcodebuild -project native/KeyFit.xcodeproj -scheme KeyFit -configuration Debug
+          -destination "generic/platform=macOS" -derivedDataPath "$RUNNER_TEMP/derived"
+          CODE_SIGNING_ALLOWED=NO build -quiet
+
+      - name: Build the camera app
+        run: >-
+          xcodebuild -project native/KeyFit.xcodeproj -scheme KeyFitCamera -configuration Debug
+          -destination "generic/platform=iOS" -derivedDataPath "$RUNNER_TEMP/derived"
+          CODE_SIGNING_ALLOWED=NO build -quiet
+
   # The one required check: every lane passed, or skipped on purpose.
   acceptance:
-    needs: [tests]
+    needs: [tests, native]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
