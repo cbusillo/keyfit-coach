@@ -71,7 +71,12 @@ final class LEDSender: @unchecked Sendable {
 /// keyboard focus and swallows key events meanwhile, so the presses type nothing anywhere.
 @MainActor @Observable
 final class LEDMapping {
-    private(set) var index = 0
+    /// The LED indexes this run lights, in order: every LED for a full run, or a few probes per half.
+    let indices: [Int]
+    private var position = 0
+    var index: Int { indices.indices.contains(position) ? indices[position] : indices.last ?? 0 }
+    /// How far through the run, for the screen.
+    var step: Int { position + 1 }
     private(set) var found: [String: Int] = [:]
     private(set) var lastPress = ""
     private(set) var finished = false
@@ -80,6 +85,10 @@ final class LEDMapping {
 
     static let waitSeconds = 3.0
     static let glow: LEDSender.Color = (40, 40, 40)
+
+    init(indices: [Int] = Array(0 ..< LEDSender.count)) {
+        self.indices = indices
+    }
 
     func start(_ station: Station) {
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { _ in nil }
@@ -94,7 +103,7 @@ final class LEDMapping {
     }
 
     func pressed(_ key: String) {
-        guard !finished, index < LEDSender.count else { return }
+        guard !finished, position < indices.count else { return }
         found[key] = index
         lastPress = key
         deadline = .distantPast // advance on the next tick
@@ -104,7 +113,7 @@ final class LEDMapping {
         finished = true
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
-        station.finishMapping(found)
+        station.finishMapping(found, quick: indices.count < LEDSender.count)
     }
 
     private func light(_ station: Station) {
@@ -113,8 +122,8 @@ final class LEDMapping {
     }
 
     private func advance(_ station: Station) {
-        index += 1
-        if index >= LEDSender.count {
+        position += 1
+        if position >= indices.count {
             stop(station)
         } else {
             light(station)
@@ -167,6 +176,14 @@ extension Station {
         ledNote = "No LED map yet: run the mapping."
     }
 
+    /// The quick run: a few probe LEDs per half, from which the whole chain is solved (`LEDChain`).
+    func startQuickMapping() {
+        ledSender.reset()
+        let run = LEDMapping(indices: LEDChain.probes + LEDChain.probes.map { $0 + LEDChain.perHalf * LEDChain.perHalf })
+        mapping = run
+        run.start(self)
+    }
+
     func startMapping() {
         ledSender.reset()
         let run = LEDMapping()
@@ -174,19 +191,51 @@ extension Station {
         run.start(self)
     }
 
-    func finishMapping(_ found: [String: Int]) {
+    func finishMapping(_ found: [String: Int], quick: Bool = false) {
         mapping = nil
         guard !found.isEmpty else {
             ledNote = "The mapping run found no keys."
             return
         }
-        ledMap = found
+        var map = found
+        if quick {
+            guard let solved = solveChain(found) else {
+                ledNote = "The quick run could not pin the chain down from \(found.count) presses; run the full mapping."
+                return
+            }
+            map = solved
+        }
+        ledMap = map
+        let found = map
         let url = sessionsRoot.appendingPathComponent("leds.json")
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try? encoder.encode(found).write(to: url, options: [.atomic])
         ledNote = "Mapped \(found.count) keys; saved \(url.path)."
         updateLEDs()
+    }
+
+    /// Both halves' chains, solved from the probe presses, as a key to LED index map; nil if either half is unsolved.
+    private func solveChain(_ found: [String: Int]) -> [String: Int]? {
+        let perHalf = LEDChain.perHalf * LEDChain.perHalf
+        let wired = Set(drawing?.keys.map(\.id) ?? [])
+        var map: [String: Int] = [:]
+        for half in 0 ..< 2 {
+            let rowOffset = half * LEDChain.perHalf
+            var presses: [Int: (row: Int, col: Int)] = [:]
+            for (key, index) in found where index / perHalf == half {
+                let parts = key.split(separator: ",").compactMap { Int($0) }
+                guard parts.count == 2 else { continue }
+                presses[index % perHalf] = (parts[0] - rowOffset, parts[1])
+            }
+            guard let layout = LEDChain.solve(presses) else { return nil }
+            for local in 0 ..< perHalf {
+                let p = layout.position(of: local)
+                let key = "\(p.row + rowOffset),\(p.col)"
+                if wired.contains(key) { map[key] = half * perHalf + local }
+            }
+        }
+        return map
     }
 
     func testLEDs(_ which: String) {

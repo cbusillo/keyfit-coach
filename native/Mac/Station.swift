@@ -518,8 +518,8 @@ final class Station {
                 setTargets(query["row"].flatMap { row in query["col"].map { ["\(row),\($0)"] } } ?? [])
             }
         case "leds/map":
-            // Opens the mapping screen; a person presses each glowing key.
-            startMapping()
+            // Opens the mapping screen; a person presses each glowing key. quick=1 lights only the probe LEDs.
+            query["quick"] == "1" ? startQuickMapping() : startMapping()
         case "leds/test":
             // Lights one LED index dimly, or all of them with index=all, to check the power and the chain.
             testLEDs(query["index"] ?? "all")

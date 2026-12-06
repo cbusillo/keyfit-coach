@@ -147,7 +147,7 @@ struct LEDMappingView: View {
         VStack(spacing: 24) {
             Text("Press the glowing key").font(.largeTitle.bold())
             Text("If no key glows, wait: the next light comes in a few seconds.").foregroundStyle(.secondary)
-            Text("Light \(mapping.index + 1) of \(LEDSender.count), \(mapping.found.count) keys found")
+            Text("Light \(mapping.step) of \(mapping.indices.count), \(mapping.found.count) keys found")
                 .font(.title3.monospacedDigit())
             if !mapping.lastPress.isEmpty { Text("Last key: row and column \(mapping.lastPress)").foregroundStyle(.secondary) }
             Button("Stop") { mapping.stop(station) }
