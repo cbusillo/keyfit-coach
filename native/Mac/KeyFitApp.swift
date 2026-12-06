@@ -43,7 +43,13 @@ struct StationView: View {
                 ForEach(station.rows) { row in CameraPictureView(row: row) }
             }
             .frame(maxHeight: 240)
-            Toggle("Live camera pictures (shown only, never saved)", isOn: $station.showPictures)
+            HStack {
+                Toggle("Live camera pictures (shown only, never saved)", isOn: $station.showPictures)
+                Toggle("Keyboard LEDs follow the screen", isOn: $station.ledsOn)
+                Text(station.ledNote).font(.footnote).foregroundStyle(.secondary)
+                Spacer()
+                Button("Map the keyboard's LEDs") { station.startMapping() }
+            }
             Divider()
             Text("Cameras").font(.headline)
             if station.rows.isEmpty {
@@ -67,6 +73,9 @@ struct StationView: View {
             if !station.notice.isEmpty { Text(station.notice).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled) }
         }
         .padding()
+        }
+        .sheet(isPresented: Binding(get: { station.mapping != nil }, set: { _ in })) {
+            if let mapping = station.mapping { LEDMappingView(mapping: mapping, station: station) }
         }
         .toolbar {
             Button("Look for devices", systemImage: "arrow.clockwise") { Task { await station.refreshCandidates() } }

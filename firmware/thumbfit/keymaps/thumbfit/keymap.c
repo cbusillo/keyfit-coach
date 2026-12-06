@@ -2,6 +2,8 @@
 // picks the best spots. See the matrix note above the keymaps.
 #include QMK_KEYBOARD_H
 #include "print.h"
+#include "transactions.h"
+#include "raw_hid.h"
 #include <math.h>
 #include <stdlib.h>
 
@@ -172,7 +174,89 @@ static void print_ball_motion(char side, float *x, float *y) {
     *x -= ix; *y -= iy;
 }
 
+// --- key LEDs ------------------------------------------------------------------------------------------------
+// The Mac decides every color and sends it over raw HID (VIA's interface): 0x60 sets up to 7 LEDs as
+// [0x60, count, (index, r, g, b) x count], 0x61 turns all off. Nothing is stored. The Lemon powers the LEDs only
+// while GPIO11 is on (Cosmos's generated keymap did this; without it the LEDs stay dark).
+#define LED_POWER_PIN GP11
+#define LED_POWER_ON 1
+#define KEYFIT_LEDS_SET 0x60
+#define KEYFIT_LEDS_OFF 0x61
+#define LEDS_PER_BATCH 7
+
+typedef struct {
+    uint8_t count;
+    uint8_t leds[LEDS_PER_BATCH][4];
+} led_batch_t;
+
+static uint8_t led_colors[RGB_MATRIX_LED_COUNT][3];
+static bool    led_changed[RGB_MATRIX_LED_COUNT];
+static bool    led_power;
+
+static void set_led(uint8_t index, uint8_t red, uint8_t green, uint8_t blue, bool share) {
+    if (index >= RGB_MATRIX_LED_COUNT) return;
+    led_colors[index][0] = red;
+    led_colors[index][1] = green;
+    led_colors[index][2] = blue;
+    led_changed[index] = share;
+}
+
+static void receive_leds(uint8_t in_length, const void *in_data, uint8_t out_length, void *out_data) {
+    const led_batch_t *batch = (const led_batch_t *)in_data;
+    for (uint8_t i = 0; i < batch->count && i < LEDS_PER_BATCH; i++) {
+        set_led(batch->leds[i][0], batch->leds[i][1], batch->leds[i][2], batch->leds[i][3], false);
+    }
+}
+
+// On the USB half: send LEDs changed since the last pass to the other half, a batch at a time.
+static void share_leds(void) {
+    if (!is_keyboard_master()) return;
+    led_batch_t batch = {0};
+    for (uint8_t index = 0; index < RGB_MATRIX_LED_COUNT && batch.count < LEDS_PER_BATCH; index++) {
+        if (!led_changed[index]) continue;
+        led_changed[index] = false;
+        batch.leds[batch.count][0] = index;
+        memcpy(&batch.leds[batch.count][1], led_colors[index], 3);
+        batch.count++;
+    }
+    if (batch.count) transaction_rpc_send(USER_SYNC_LEDS, sizeof(batch), &batch);
+}
+
+bool via_command_kb(uint8_t *data, uint8_t length) {
+    switch (data[0]) {
+        case KEYFIT_LEDS_SET:
+            for (uint8_t i = 0; i < data[1] && i < LEDS_PER_BATCH && 2 + i * 4 + 3 < length; i++) {
+                const uint8_t *led = &data[2 + i * 4];
+                set_led(led[0], led[1], led[2], led[3], true);
+            }
+            break;
+        case KEYFIT_LEDS_OFF:
+            for (uint8_t index = 0; index < RGB_MATRIX_LED_COUNT; index++) set_led(index, 0, 0, 0, true);
+            break;
+        default:
+            return false;
+    }
+    raw_hid_send(data, length);
+    return true;
+}
+
+bool rgb_matrix_indicators_advanced_user(uint8_t led_min, uint8_t led_max) {
+    for (uint8_t index = led_min; index < led_max; index++) {
+        rgb_matrix_set_color(index, led_colors[index][0], led_colors[index][1], led_colors[index][2]);
+    }
+    return false;
+}
+
+static void keep_led_power(void) {
+    bool on = rgb_matrix_is_enabled();
+    if (on == led_power) return;
+    led_power = on;
+    gpio_write_pin(LED_POWER_PIN, on ? LED_POWER_ON : !LED_POWER_ON);
+}
+
 void housekeeping_task_user(void) {
+    keep_led_power();
+    share_leds();
     static uint32_t last_motion = 0, last_tick = 0;
     if (timer_elapsed32(last_motion) >= MOTION_LINE_MS) {
         last_motion = timer_read32();
@@ -205,6 +289,10 @@ bool auto_mouse_activation(report_mouse_t report) {
 }
 
 void keyboard_post_init_user(void) {
+    gpio_set_pin_output(LED_POWER_PIN);
+    led_power = !rgb_matrix_is_enabled();
+    keep_led_power();
+    transaction_register_rpc(USER_SYNC_LEDS, receive_leds);
     set_auto_mouse_enable(true);
     uint32_t saved = eeconfig_read_user();
     if (saved >= POINTER_SPEED_MIN && saved <= POINTER_SPEED_MAX) speed_pct = saved;
