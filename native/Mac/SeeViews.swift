@@ -29,7 +29,8 @@ struct KeyboardView: View {
                     var outline = Path()
                     outline.addLines(key.points.map(at))
                     outline.closeSubpath()
-                    let fill: Color = station.targets.contains(key.id) ? .orange : station.otherTargets.contains(key.id) ? .blue
+                    let fill: Color = station.targets.contains(key.id) ? .orange : station.dimTargets.contains(key.id) ? .orange.opacity(0.3)
+                        : station.otherTargets.contains(key.id) ? .blue
                         : station.pressedKeys.contains(key.id) ? .green : Color(nsColor: .controlBackgroundColor)
                     context.fill(outline, with: .color(fill))
                     context.stroke(outline, with: .color(station.targets.contains(key.id) ? .orange : .secondary), lineWidth: station.targets.contains(key.id) ? 3 : 1)

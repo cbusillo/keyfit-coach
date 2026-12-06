@@ -60,7 +60,8 @@ public enum LEDCamera {
         let y = together.map(\.y).reduce(0, +) / Double(together.count)
         var problems: [String] = []
         if lit.count < sightings.count { problems.append("lit in \(lit.count) of \(sightings.count) colours") }
-        if together.count < lit.count { problems.append("lit in more than one place") }
+        // A colour peaking a little apart is not a fault by itself: a good LED's red peaked 0.04 from its green and
+        // blue in both looks (LED 8, December 6). Real faults also show wrong colours or fail under load.
         let names = ["red", "green", "blue"]
         for sighting in lit where sighting.seen != sighting.sent {
             problems.append("\(names[sighting.sent]) showed as \(names[sighting.seen])")

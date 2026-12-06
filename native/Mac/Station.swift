@@ -105,6 +105,15 @@ final class Station {
     private(set) var targets: Set<String> = [] {
         didSet { updateLEDs() }
     }
+    /// Keys lit dim orange: the thumb test's target before Go.
+    var dimTargets: Set<String> = [] {
+        didSet { updateLEDs() }
+    }
+    /// The thumb test while it runs, with its run details and the instruction on screen.
+    var thumbRun: ThumbTest.Run?
+    var thumbInfo: ThumbRunInfo?
+    var thumbWait = 1.0
+    var thumbStep = ""
     /// A second set of keys an instruction mentions, lit blue, for "this one, or that one".
     private(set) var otherTargets: Set<String> = []
     /// Words shown on lit keys in place of their keymap label, such as "slower".
@@ -214,7 +223,8 @@ final class Station {
             guard let self, let line = KeyboardLine(text) else { return }
             if let boardMs = line.boardMs { boardClock.add(boardMs: boardMs, macMs: macMs) }
             switch line {
-            case let .key(row, col, pressed, _):
+            case let .key(row, col, pressed, boardMs):
+                thumbKey("\(row),\(col)", pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
                 if pressed {
                     lastKey = (row, col)
                     pressedKeys.insert("\(row),\(col)")
@@ -225,6 +235,8 @@ final class Station {
             case let .layer(highest, _, _):
                 currentLayer = highest
                 updateLEDs()
+            case let .move(side, _, _, boardMs):
+                thumbBall(side: side, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
             default:
                 break
             }
@@ -541,8 +553,15 @@ final class Station {
             if let replay = query["replay"] {
                 replayBringUp(URL(fileURLWithPath: replay))
             } else {
-                Task { await runBringUp(device: query["device"] ?? "iPhone", build: query["build"] ?? "unnamed", indices: indices) }
+                Task {
+                    await runBringUp(device: query["device"] ?? "iPhone", build: query["build"] ?? "unnamed", indices: indices,
+                                     save: query["save"] != "0")
+                }
             }
+        case "thumb/start":
+            startThumbTest(rounds: query["rounds"].flatMap(Int.init) ?? 4, purpose: query["purpose"] ?? "measure", note: query["note"] ?? "")
+        case "thumb/stop":
+            stopThumbTest()
         case "keymap/compare":
             // Reading and comparing only: writing the keyboard is the Apply button, a person's click.
             Task { await compareKeymap() }

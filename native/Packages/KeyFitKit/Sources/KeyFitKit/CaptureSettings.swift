@@ -18,9 +18,11 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
     /// own thresholds, which this does not change.
     public var pickUp = 0.7
     public var autostart = false
-    /// The live preview's width in pixels and JPEG quality (0 to 1). Made off the tracking path.
-    public var previewWidth = 320.0
-    public var previewQuality = 0.5
+    /// The live preview's width in pixels and JPEG quality (0 to 1), made off the tracking path. Measured on December
+    /// 6 at 15 a second: 640 px at 0.7 (67 KB) arrived as fast as 320 px, with tracking unchanged; 1280 px (197 KB)
+    /// was more than the link carries and put every message from the device seconds behind.
+    public var previewWidth = 640.0
+    public var previewQuality = 0.7
     /// The part of the frame the hand tracker looks at, [x, y, width, height] in picture coordinates; nil for the
     /// whole frame. The tracker shrinks what it is given, so a crop around the keyboard makes the hands larger in
     /// its input. Hands are always reported in whole-frame coordinates.

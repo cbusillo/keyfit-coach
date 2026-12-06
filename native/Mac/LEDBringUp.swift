@@ -39,7 +39,9 @@ extension Station {
     }
 
     /// keyfit://leds/bringup?device=iPhone&build=v1
-    func runBringUp(device: String, build: String, indices: [Int]) async {
+    /// With `save` false it only looks: a few LEDs are lit and their spots logged, as a check that the camera has
+    /// not moved, and nothing is placed, load-tested or written.
+    func runBringUp(device: String, build: String, indices: [Int], save: Bool = true) async {
         guard ledWatch == nil else { ledNote = "An LED test is already running."; return }
         guard let recorder, let row = rows.first(where: { $0.key.name == device && $0.connected }), let drawing else {
             ledNote = "The LED bring-up needs a running session, \(device) connected and the keyboard drawing."
@@ -108,6 +110,10 @@ extension Station {
             }
         }
         await Self.sendLEDs([:], recorder: recorder, label: "bring-up sweep done")
+        guard save else {
+            ledNote = "LED check: looked at \(sightings.count) LEDs, nothing saved."
+            return
+        }
         var (result, places) = placeLEDs(sightings, drawing: drawing, recorder: recorder)
 
         // 2. Each half under load: six LEDs bright blue at a time over the rest of that half dimly lit. An LED that
@@ -267,8 +273,13 @@ extension Station {
     private func saveBringUp(_ result: BringUpResult, build: String, recorder: SessionRecorder) {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        var faulty = Dictionary(uniqueKeysWithValues: result.faults.map { (String($0.key), $0.value) })
+        // On the same build, earlier faults stay: an intermittent LED can pass one check (v1's thumb piece did).
+        if let earlier = ledFaults, earlier.design == layoutDesign {
+            faulty.merge(earlier.faulty) { now, _ in now }
+        }
         let faults = LEDFaults(build: build, design: layoutDesign, checked: ISO8601DateFormatter().string(from: Date()),
-                               faulty: Dictionary(uniqueKeysWithValues: result.faults.map { (String($0.key), $0.value) }))
+                               faulty: faulty, note: ledFaults?.design == layoutDesign ? ledFaults?.note : nil)
         try? encoder.encode(result.map).write(to: sessionsRoot.appendingPathComponent("leds.json"), options: [.atomic])
         try? encoder.encode(faults).write(to: sessionsRoot.appendingPathComponent("led-faults.json"), options: [.atomic])
         recorder.note("ledBringUp", [

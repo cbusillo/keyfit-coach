@@ -81,7 +81,7 @@ extension Station {
         }
     }
 
-    static let ledColors: [String: LEDSender.Color] = ["target": (60, 25, 0), "pressed": (0, 60, 0)]
+    static let ledColors: [String: LEDSender.Color] = ["target": (60, 25, 0), "dim": (12, 5, 0), "pressed": (0, 60, 0)]
     /// A soft whole-board tint per layer; none on the base layer.
     static let layerTints: [Int: LEDSender.Color] = [1: (0, 0, 10), 2: (0, 10, 0), 3: (8, 0, 8)]
 
@@ -100,6 +100,8 @@ extension Station {
         for (key, index) in ledMap where !faulty.contains(index) {
             if targets.contains(key) {
                 colors[index] = Self.ledColors["target"]
+            } else if dimTargets.contains(key) {
+                colors[index] = Self.ledColors["dim"]
             } else if pressedKeys.contains(key) {
                 colors[index] = Self.ledColors["pressed"]
             } else if let tint {
