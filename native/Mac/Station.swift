@@ -16,7 +16,9 @@ final class DeviceRow: @MainActor Identifiable {
     var stats: StatsRecord?
     var clock: ClockEstimator.Estimate?
     /// From devicectl while the link is down: true locked, false unlocked, nil unknown.
-    var locked: Bool?
+    private(set) var locked: Bool?
+    /// devicectl has seen the lock since the link dropped.
+    private var lockSeen = false
     /// What the Mac will ask for next.
     var wanted: CaptureSettings
 
@@ -26,9 +28,25 @@ final class DeviceRow: @MainActor Identifiable {
         link = MacLink(key: key)
     }
 
+    func lockState(_ value: Bool?) {
+        if value == true { lockSeen = true }
+        locked = value
+    }
+
+    func linked(_ connected: Bool, note: String) {
+        self.connected = connected
+        self.note = note
+        if connected {
+            locked = nil
+            lockSeen = false
+        }
+    }
+
     /// One plain line on what the device is doing or needs.
     var status: String {
         if !connected {
+            // The device says it is locking just before the link drops; devicectl takes several seconds to agree.
+            if state?.reason == "locking", !lockSeen, locked != true { return "locked: unlock it once" }
             switch locked {
             case true?: return "locked: unlock it once"
             case false?: return "unlocked, but KeyFit Camera is not in front"
@@ -114,9 +132,7 @@ final class Station {
         row.link.onConnection = { [weak row] connected, note in
             recording.current?.note("link", ["device": name, "connected": connected, "note": note])
             Task { @MainActor [weak row] in
-                row?.connected = connected
-                row?.note = note
-                if connected { row?.locked = nil }
+                row?.linked(connected, note: note)
             }
         }
         row.link.onClock = { [weak row] estimate in
@@ -210,7 +226,7 @@ final class Station {
                 if row.connected {
                     if let clock = row.clock { recorder?.note("clock", Self.clockFields(row.key.name, clock)) }
                 } else {
-                    row.locked = await DeviceTools.isLocked(row.id)
+                    row.lockState(await DeviceTools.isLocked(row.id))
                 }
             }
             try? await Task.sleep(for: .seconds(5))
