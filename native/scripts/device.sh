@@ -16,10 +16,10 @@ derived="${KEYFIT_DERIVED_DATA:-$native/build}"
 pick_app() {
     if xcrun devicectl device info details --device "$1" 2>/dev/null | grep -qi "platform: visionOS"; then
         scheme=KeyFitVision bundle=com.shinycomputers.keyfit.vision
-        app="$derived/Build/Products/Debug-xros/KeyFitVision.app"
+        app="$derived/Build/Products/Release-xros/KeyFitVision.app"
     else
         scheme=KeyFitCamera bundle=com.shinycomputers.keyfit.camera
-        app="$derived/Build/Products/Debug-iphoneos/KeyFitCamera.app"
+        app="$derived/Build/Products/Release-iphoneos/KeyFitCamera.app"
     fi
 }
 
@@ -46,7 +46,8 @@ case "${1:-}" in
 build)
     [ "$scheme" = KeyFitCamera ] && "$native/scripts/fetch-models.sh"
     (cd "$native" && xcodegen generate --quiet)
-    xcodebuild -project "$native/KeyFit.xcodeproj" -scheme "$scheme" -configuration Debug \
+    # Optimized: the Debug build spent about 40% of the camera app's CPU in unoptimized Swift (December 6).
+    xcodebuild -project "$native/KeyFit.xcodeproj" -scheme "$scheme" -configuration Release \
         -destination "id=$2" -derivedDataPath "$derived" -allowProvisioningUpdates \
         DEVELOPMENT_TEAM="$(team)" build -quiet
     echo "built $app"

@@ -40,8 +40,9 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
     public var pressWindow: [Double]?
     /// The width the buffered frames are kept at; landmarks still come back in whole-frame coordinates.
     public var bufferWidth = 960.0
-    /// Measure focus sharpness every 30 frames (a full-resolution pass on the CPU).
-    public var measureSharpness = true
+    /// Measure focus sharpness every 30 frames, only when asked: it is a full-resolution pass on the CPU, about a
+    /// tenth of the camera app's CPU (December 6).
+    public var measureSharpness = false
     /// Give the tracker the frame shrunk to this width; nil gives it the full frame. MediaPipe converts every frame
     /// it is given on the CPU, which was a fifth of the app's CPU at 1080p (profile, December 6).
     public var trackWidth: Double?
@@ -113,7 +114,7 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
         trackRate = value("-trackRate").flatMap(Double.init)
         pressWindow = value("-pressWindow").map { $0.split(separator: ",").compactMap { Double($0) } }.flatMap { $0.count == 2 ? $0 : nil }
         if let width = value("-bufferWidth").flatMap(Double.init) { bufferWidth = width }
-        if let measure = value("-measureSharpness") { measureSharpness = measure != "false" }
+        if let measure = value("-measureSharpness") { measureSharpness = measure == "true" }
         trackWidth = value("-trackWidth").flatMap(Double.init)
         trackCrop = value("-trackCrop").map { $0.split(separator: ",").compactMap { Double($0) } }.flatMap { $0.count == 4 ? $0 : nil }
         if let pickUp = value("-pickup").flatMap(Double.init) { self.pickUp = pickUp }
