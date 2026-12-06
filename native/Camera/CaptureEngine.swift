@@ -136,15 +136,16 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
     /// At most one picture in flight: a frame is skipped while the last one is still being made.
     private var pictureInFlight = false
 
-    private func sendPictureIfDue(_ sampleBuffer: CMSampleBuffer, captureS: Double) {
-        guard picturesOn, !pictureInFlight, captureS - lastPictureS >= Self.pictureEverySeconds,
-              let pixels = CMSampleBufferGetImageBuffer(sampleBuffer)
+    /// Makes a preview picture from the frame the tracker just finished, with that frame's hands: the drawing on the
+    /// Mac then shows exactly what the tracker saw in that picture.
+    private func sendPictureIfDue(_ result: HandTracker.Result) {
+        guard picturesOn, !pictureInFlight, result.captureS - lastPictureS >= Self.pictureEverySeconds,
+              let pixels = result.pixels
         else { return }
-        lastPictureS = captureS
+        lastPictureS = result.captureS
         pictureInFlight = true
-        let hostNow = CMClockGetTime(CMClockGetHostTimeClock()).seconds
-        let wallMs = (Date().timeIntervalSince1970 - (hostNow - captureS)) * 1000
         nonisolated(unsafe) let pixelBuffer = pixels
+        let hands = result.hands
         pictureQueue.async { [self] in
             let image = CIImage(cvPixelBuffer: pixelBuffer)
             let scale = Self.pictureWidth / image.extent.width
@@ -153,7 +154,9 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
                 of: small, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
                 options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.5]
             )
-            if let jpeg { outbox.send(.picture(CameraPicture(jpeg: jpeg, captureS: captureS, wallMs: wallMs))) }
+            if let jpeg {
+                outbox.send(.picture(CameraPicture(jpeg: jpeg, captureS: result.captureS, wallMs: result.wallMs, hands: hands)))
+            }
             queue.async { [self] in pictureInFlight = false }
         }
     }
@@ -265,6 +268,7 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
             )
             outbox.send(.frame(record))
             onHand?(result.hands.first?.landmarks)
+            sendPictureIfDue(result)
         }
     }
 
@@ -310,7 +314,6 @@ extension CaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate {
             brightness = Brightness.mean(of: pixels)
         }
         tracker?.submitIfIdle(sampleBuffer, captureS: captureS)
-        sendPictureIfDue(sampleBuffer, captureS: captureS)
         writeStatsIfDue(now: captureS)
     }
 

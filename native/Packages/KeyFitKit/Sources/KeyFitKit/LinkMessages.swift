@@ -45,11 +45,14 @@ public struct CameraPicture: Codable, Equatable, Sendable {
     public var jpeg: Data
     public var captureS: Double
     public var wallMs: Double
+    /// The hands found in this very frame, in the picture's own coordinates, so the drawing matches the picture.
+    public var hands: [TrackedHand]?
 
-    public init(jpeg: Data, captureS: Double, wallMs: Double) {
+    public init(jpeg: Data, captureS: Double, wallMs: Double, hands: [TrackedHand]? = nil) {
         self.jpeg = jpeg
         self.captureS = captureS
         self.wallMs = wallMs
+        self.hands = hands
     }
 }
 

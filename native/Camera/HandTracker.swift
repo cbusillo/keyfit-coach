@@ -8,7 +8,9 @@ import os
 /// Runs MediaPipe's hand landmarker on the latest frame only: a new frame goes in when the last result has come back,
 /// so tracking never falls behind the camera. `submitIfIdle` is called only from the capture queue.
 final class HandTracker: @unchecked Sendable {
-    struct Result: Sendable {
+    struct Result: @unchecked Sendable {
+        /// The frame the hands were found in, kept so a preview picture can show exactly this frame.
+        var pixels: CVPixelBuffer?
         var captureS: Double
         var wallMs: Double
         var trackMs: Double
@@ -19,7 +21,8 @@ final class HandTracker: @unchecked Sendable {
         var hands: [TrackedHand] = []
     }
 
-    private struct Pending: Sendable {
+    private struct Pending: @unchecked Sendable {
+        var pixels: CVPixelBuffer?
         var captureS: Double
         var wallMs: Double
         var submittedAt: Double
@@ -75,6 +78,7 @@ final class HandTracker: @unchecked Sendable {
         guard let landmarker, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let hostNow = CMClockGetTime(CMClockGetHostTimeClock()).seconds
         let next = Pending(
+            pixels: pixels,
             captureS: captureS,
             wallMs: (Date().timeIntervalSince1970 - (hostNow - captureS)) * 1000,
             submittedAt: hostNow,
@@ -101,7 +105,7 @@ final class HandTracker: @unchecked Sendable {
             return current
         }) else { return }
         let trackMs = (CMClockGetTime(CMClockGetHostTimeClock()).seconds - done.submittedAt) * 1000
-        var reading = Result(captureS: done.captureS, wallMs: done.wallMs, trackMs: trackMs, delegate: delegateName)
+        var reading = Result(pixels: done.pixels, captureS: done.captureS, wallMs: done.wallMs, trackMs: trackMs, delegate: delegateName)
         if let result {
             for (index, image) in result.landmarks.enumerated() where result.worldLandmarks.indices.contains(index) {
                 let picture = image.map { Point3(x: Double($0.x), y: Double($0.y), z: Double($0.z)) }

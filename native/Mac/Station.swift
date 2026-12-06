@@ -20,6 +20,10 @@ final class DeviceRow: @MainActor Identifiable {
     var hand: [[Double]]?
     /// Every hand in the latest frame.
     var hands: [TrackedHand] = []
+    /// The hands found in the frame the current picture shows; drawn over that picture and nothing else.
+    var pictureHands: [TrackedHand] = []
+    /// How long after its capture the current picture reached the Mac, by the link's clock.
+    var pictureDelayMs: Double?
     /// Which side of this camera's picture holds the right hand; set on the Mac once per fixture.
     var handSides: HandSides?
     var clock: ClockEstimator.Estimate?
@@ -263,7 +267,12 @@ final class Station {
                     row?.hands = frame.hands ?? []
                 }
             case let .picture(picture):
-                Task { @MainActor [weak row] in row?.picture = picture.jpeg }
+                let delay = clock.map { received - (picture.wallMs - $0.offsetMs) }
+                Task { @MainActor [weak row] in
+                    row?.picture = picture.jpeg
+                    row?.pictureHands = picture.hands ?? []
+                    row?.pictureDelayMs = delay
+                }
             default:
                 Task { @MainActor [weak row] in row?.take(message) }
             }
@@ -557,6 +566,8 @@ final class Station {
                 return String(format: "%@ (wrist x %.2f, tracker says %@)", side, hand.wristX ?? -1, hand.trackerLabel ?? "?")
             }
             if let sides = row.handSides { fields["rightHandOn"] = sides.rightHandOn.rawValue }
+            if let delay = row.pictureDelayMs { fields["pictureDelayMs"] = (delay * 10).rounded() / 10 }
+            fields["pictureHands"] = row.pictureHands.count
             if let microphone = row.stats?.microphone { fields["microphone"] = microphone }
             return fields
         }
