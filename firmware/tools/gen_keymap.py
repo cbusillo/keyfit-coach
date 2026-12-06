@@ -56,18 +56,18 @@ def base_layer() -> Grid:
             ["KC_H", "KC_J", "KC_K", "KC_L", "KC_SCLN", "KC_ENT"],
             ["KC_N", "KC_M", "KC_COMM", "KC_DOT", "KC_SLSH", "KC_RSFT"],
         ],
-        ["KC_BSPC", "KC_DEL", "KC_LCTL", "MO(_SYM)", "KC_RALT", "KC_ENT"],
+        ["LT(_SYM, KC_BSPC)", "KC_DEL", "KC_LCTL", "MO(_SYM)", "KC_RALT", "KC_ENT"],
     )
     place(
         grid,
         "left",
         [
-            ["KC_5", "KC_4", "KC_3", "KC_2", "KC_1", "KC_GRV"],
-            ["KC_T", "KC_R", "KC_E", "KC_W", "KC_Q", "KC_PGDN"],
-            ["KC_G", "KC_F", "KC_D", "KC_S", "KC_A", "KC_DOWN"],
+            ["KC_5", "KC_4", "KC_3", "KC_2", "KC_1", "KC_ESC"],
+            ["KC_T", "KC_R", "KC_E", "KC_W", "KC_Q", "KC_TAB"],
+            ["KC_G", "KC_F", "KC_D", "KC_S", "KC_A", "KC_LGUI"],
             ["KC_B", "KC_V", "KC_C", "KC_X", "KC_Z", "KC_LSFT"],
         ],
-        ["KC_SPC", "KC_ESC", "KC_TAB", "MO(_NAV)", "KC_LGUI", "KC_LSFT"],
+        ["LT(_NAV, KC_SPC)", "KC_ESC", "KC_TAB", "MO(_NAV)", "KC_LGUI", "KC_LSFT"],
     )
     return grid
 
@@ -105,7 +105,7 @@ def sym_layer() -> Grid:
         grid,
         "left",
         [
-            SIX_BLANKS,
+            [None, None, None, None, None, "KC_GRV"],
             ["KC_PLUS", "KC_RCBR", "KC_LCBR", "KC_AT", "KC_EXLM", None],
             ["KC_EQL", "KC_RPRN", "KC_LPRN", "KC_DLR", "KC_HASH", None],
             ["KC_PIPE", "KC_RBRC", "KC_LBRC", "KC_CIRC", "KC_PERC", None],
@@ -154,17 +154,17 @@ def keymaps_block() -> str:
         + layer_block(
             "_BASE",
             base_layer(),
-            "Shift on both outer bottom keys, Enter on the right outer home key; thumbs: Space and Backspace at 10 deg",
+            "outer columns: Shift bottom, Enter right home, Cmd Tab Esc left; 10 deg thumbs: Space (hold Nav), Backspace (hold Sym)",
         )
         + layer_block(
             "_NAV",
             nav_layer(),
-            "hold left thumb 210 deg: arrows on HJKL, page keys on YUIO; B = flashing mode (left)",
+            "hold left thumb 210 deg or Space: arrows on HJKL, page keys on YUIO; B = flashing mode (left)",
         )
         + layer_block(
             "_SYM",
             sym_layer(),
-            "hold right thumb 210 deg: symbols on the left hand, F-keys on the number row; - = flashing mode (right)",
+            "hold right thumb 210 deg or Backspace: symbols left, ` on the left outer number key, F-keys; - = flashing mode (right)",
         )
         + layer_block(
             "_MOUSE",

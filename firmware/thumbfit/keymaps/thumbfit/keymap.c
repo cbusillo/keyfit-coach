@@ -16,13 +16,13 @@ enum custom_keycodes { DRAG_SCROLL = QK_KB_0, SNIPE, SPD_DN, SPD_UP };
 
 // Raw matrix [row][col], 14 x 7, measured Dec 4 2026 (firmware/tools/gen_keymap.py writes this block).
 const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
-  [_BASE] = { // Shift on both outer bottom keys, Enter on the right outer home key; thumbs: Space and Backspace at 10 deg
+  [_BASE] = { // outer columns: Shift bottom, Enter right home, Cmd Tab Esc left; 10 deg thumbs: Space (hold Nav), Backspace (hold Sym)
     {XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    },
     {XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    },
     {KC_LSFT , KC_Z    , KC_X    , KC_C    , KC_V    , KC_B    , XXXX    },
-    {KC_DOWN , KC_A    , KC_S    , KC_D    , KC_F    , KC_G    , XXXX    },
-    {KC_PGDN , KC_Q    , KC_W    , KC_E    , KC_R    , KC_T    , XXXX    },
-    {KC_GRV  , KC_1    , KC_2    , KC_3    , KC_4    , KC_5    , KC_SPC  },
+    {KC_LGUI , KC_A    , KC_S    , KC_D    , KC_F    , KC_G    , XXXX    },
+    {KC_TAB  , KC_Q    , KC_W    , KC_E    , KC_R    , KC_T    , XXXX    },
+    {KC_ESC  , KC_1    , KC_2    , KC_3    , KC_4    , KC_5    , LT(_NAV, KC_SPC)},
     {KC_LSFT , KC_LGUI , MO(_NAV), KC_TAB  , KC_ESC  , XXXX    , XXXX    },
     {XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    },
     {XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    },
@@ -30,9 +30,9 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
     {XXXX    , KC_H    , KC_J    , KC_K    , KC_L    , KC_SCLN , KC_ENT  },
     {XXXX    , KC_Y    , KC_U    , KC_I    , KC_O    , KC_P    , KC_QUOT },
     {XXXX    , KC_6    , KC_7    , KC_8    , KC_9    , KC_0    , KC_MINS },
-    {KC_BSPC , KC_DEL  , KC_LCTL , MO(_SYM), KC_RALT , KC_ENT  , XXXX    }
+    {LT(_SYM, KC_BSPC), KC_DEL  , KC_LCTL , MO(_SYM), KC_RALT , KC_ENT  , XXXX    }
   },
-  [_NAV] = { // hold left thumb 210 deg: arrows on HJKL, page keys on YUIO; B = flashing mode (left)
+  [_NAV] = { // hold left thumb 210 deg or Space: arrows on HJKL, page keys on YUIO; B = flashing mode (left)
     {____    , ____    , ____    , ____    , ____    , ____    , ____    },
     {____    , ____    , ____    , ____    , ____    , ____    , ____    },
     {____    , ____    , ____    , ____    , ____    , QK_BOOT , ____    },
@@ -48,13 +48,13 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
     {____    , ____    , ____    , ____    , ____    , ____    , ____    },
     {____    , ____    , ____    , ____    , ____    , ____    , ____    }
   },
-  [_SYM] = { // hold right thumb 210 deg: symbols on the left hand, F-keys on the number row; - = flashing mode (right)
+  [_SYM] = { // hold right thumb 210 deg or Backspace: symbols left, ` on the left outer number key, F-keys; - = flashing mode (right)
     {____    , ____    , ____    , ____    , ____    , ____    , ____    },
     {____    , ____    , ____    , ____    , ____    , ____    , ____    },
     {____    , KC_PERC , KC_CIRC , KC_LBRC , KC_RBRC , KC_PIPE , ____    },
     {____    , KC_HASH , KC_DLR  , KC_LPRN , KC_RPRN , KC_EQL  , ____    },
     {____    , KC_EXLM , KC_AT   , KC_LCBR , KC_RCBR , KC_PLUS , ____    },
-    {____    , ____    , ____    , ____    , ____    , ____    , ____    },
+    {KC_GRV  , ____    , ____    , ____    , ____    , ____    , ____    },
     {____    , ____    , ____    , ____    , ____    , ____    , ____    },
     {____    , ____    , ____    , ____    , ____    , ____    , ____    },
     {____    , ____    , ____    , ____    , ____    , ____    , ____    },
