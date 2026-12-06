@@ -228,11 +228,14 @@ public final class MacLink: @unchecked Sendable {
     private let queue: DispatchQueue
     private var stream: LinkStream<DeviceMessage, MacMessage>?
     private var clock = ClockEstimator()
+    private let latestEstimate = NSLock()
+    private var published: ClockEstimator.Estimate?
     private var running = false
     private var pinging: DispatchSourceTimer?
     public private(set) var connected = false
 
-    public var onMessage: (@Sendable (DeviceMessage, _ macReceivedMs: Double) -> Void)?
+    /// Called on the link's queue with each message, the Mac time it arrived, and the clock estimate at that moment.
+    public var onMessage: (@Sendable (DeviceMessage, _ macReceivedMs: Double, ClockEstimator.Estimate?) -> Void)?
     public var onConnection: (@Sendable (_ connected: Bool, _ note: String) -> Void)?
     public var onClock: (@Sendable (ClockEstimator.Estimate) -> Void)?
 
@@ -264,9 +267,9 @@ public final class MacLink: @unchecked Sendable {
         queue.async { [self] in stream?.send(message) }
     }
 
-    /// The current clock estimate, read from any thread.
+    /// The current clock estimate, safe to read from any thread, the link's own queue included.
     public var estimate: ClockEstimator.Estimate? {
-        queue.sync { clock.estimate }
+        latestEstimate.withLock { published }
     }
 
     private func connect() {
@@ -275,6 +278,7 @@ public final class MacLink: @unchecked Sendable {
         next.onReady = { [self] in
             connected = true
             clock = ClockEstimator()
+            latestEstimate.withLock { published = nil }
             onConnection?(true, "connected")
             startPinging()
         }
@@ -282,9 +286,11 @@ public final class MacLink: @unchecked Sendable {
             let received = Link.nowMs()
             if case let .clock(reply) = message {
                 clock.add(reply, macReceivedMs: received)
-                if let estimate = clock.estimate { onClock?(estimate) }
+                let estimate = clock.estimate
+                latestEstimate.withLock { published = estimate }
+                if let estimate { onClock?(estimate) }
             }
-            onMessage?(message, received)
+            onMessage?(message, received, latestEstimate.withLock { published })
         }
         next.onEnd = { [self, weak next] reason in
             guard stream === next else { return }

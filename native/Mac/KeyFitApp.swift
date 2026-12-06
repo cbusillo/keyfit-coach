@@ -3,15 +3,23 @@ import SwiftUI
 
 @main
 struct KeyFitApp: App {
-    @State private var station = Station()
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 
     var body: some Scene {
         Window("KeyFit", id: "main") {
-            StationView(station: station)
-                .onOpenURL { station.open($0) }
+            StationView(station: delegate.station)
                 .frame(minWidth: 640, minHeight: 360)
         }
-        .handlesExternalEvents(matching: ["*"])
+    }
+}
+
+/// Takes `keyfit://` commands whether or not the window is open.
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let station = Station()
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        urls.forEach(station.open)
     }
 }
 

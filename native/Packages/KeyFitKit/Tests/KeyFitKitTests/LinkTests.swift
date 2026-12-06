@@ -92,7 +92,10 @@ private func waitFor(seconds: Double = 10, _ condition: () -> Bool) async -> Boo
 
     let mac = MacLink(key: key, endpoint: address)
     let received = Inbox<DeviceMessage>()
-    mac.onMessage = { message, _ in received.add(message) }
+    mac.onMessage = { message, _, estimate in
+        received.add(message)
+        _ = mac.estimate ?? estimate // reading the estimate here crashed the Mac app once
+    }
     mac.start()
     #expect(await waitFor { received.all.contains { $0.kind == "hello" } })
     mac.send(.start(CaptureSettings()))
@@ -103,7 +106,7 @@ private func waitFor(seconds: Double = 10, _ condition: () -> Bool) async -> Boo
 
     let stranger = MacLink(key: LinkKey.make(deviceID: key.deviceID, name: "Stranger"), endpoint: address)
     let strangerGot = Inbox<DeviceMessage>()
-    stranger.onMessage = { message, _ in strangerGot.add(message) }
+    stranger.onMessage = { message, _, _ in strangerGot.add(message) }
     stranger.start()
     try await Task.sleep(for: .seconds(1))
     #expect(strangerGot.all.isEmpty)

@@ -106,8 +106,8 @@ final class Station {
         let row = DeviceRow(key: key, wanted: wanted)
         let recording = recording
         let name = key.name
-        row.link.onMessage = { [weak row] message, received in
-            recording.current?.record(message, from: name, receivedMacMs: received, offsetMs: row?.link.estimate?.offsetMs)
+        row.link.onMessage = { [weak row] message, received, clock in
+            recording.current?.record(message, from: name, receivedMacMs: received, offsetMs: clock?.offsetMs)
             if case .frame = message { return }
             Task { @MainActor [weak row] in row?.take(message) }
         }
@@ -205,6 +205,7 @@ final class Station {
     /// Every few seconds: ask devicectl why a device is unreachable, and log each clock offset into the session.
     private func watch() async {
         while !Task.isCancelled {
+            writeStatus()
             for row in rows {
                 if row.connected {
                     if let clock = row.clock { recorder?.note("clock", Self.clockFields(row.key.name, clock)) }
@@ -214,6 +215,23 @@ final class Station {
             }
             try? await Task.sleep(for: .seconds(5))
         }
+    }
+
+    /// `status.json` in the sessions folder: each device's status line, so an agent can read what the window shows.
+    private func writeStatus() {
+        let devices: [[String: Any]] = rows.map { row in
+            var fields: [String: Any] = ["name": row.key.name, "status": row.status, "connected": row.connected]
+            if let clock = row.clock { fields["clockErrorMs"] = clock.errorMs }
+            if let camera = row.camera { fields["running"] = camera.running }
+            return fields
+        }
+        let status: [String: Any] = [
+            "macMs": Date().timeIntervalSince1970 * 1000, "devices": devices,
+            "session": recorder?.folder.path ?? NSNull(), "notice": notice,
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: status, options: [.prettyPrinted, .sortedKeys]) else { return }
+        try? FileManager.default.createDirectory(at: sessionsRoot, withIntermediateDirectories: true)
+        try? data.write(to: sessionsRoot.appendingPathComponent("status.json"), options: [.atomic])
     }
 
     private static func clockFields(_ device: String, _ clock: ClockEstimator.Estimate) -> [String: Any] {
