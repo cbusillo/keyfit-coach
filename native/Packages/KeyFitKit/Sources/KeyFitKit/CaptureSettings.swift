@@ -2,23 +2,23 @@ import Foundation
 
 /// What the camera should do. Launch arguments can set every field, so an agent can run a device without touching it:
 /// `-lens wide|ultraWide|telephoto|dual|dualWide|triple -fps 120 -shutter 0.002 -iso 800 -zoom 1.5 -pickup 0.5 -autostart`.
-struct CaptureSettings: Codable, Equatable, Sendable {
-    var lens: Lens = .wide
-    var framesPerSecond = 60
+public struct CaptureSettings: Codable, Equatable, Sendable {
+    public var lens: Lens = .wide
+    public var framesPerSecond = 60
     /// Locked exposure duration in seconds; nil leaves exposure automatic.
-    var shutter: Double?
+    public var shutter: Double?
     /// Locked ISO; used only with a locked shutter. Nil keeps the current ISO.
-    var iso: Double?
-    var zoom = 1.0
+    public var iso: Double?
+    public var zoom = 1.0
     /// How sure the hand detector must be to pick up a hand that is not yet tracked. Keeping a tracked hand uses its
     /// own thresholds, which this does not change.
-    var pickUp = 0.7
-    var autostart = false
+    public var pickUp = 0.7
+    public var autostart = false
 
-    enum Lens: String, Codable, CaseIterable, Sendable {
+    public enum Lens: String, Codable, CaseIterable, Sendable {
         case wide, ultraWide, telephoto, dual, dualWide, triple
 
-        var name: String {
+        public var name: String {
             switch self {
             case .wide: "Wide 1×"
             case .ultraWide: "Ultra Wide 0.5×"
@@ -30,9 +30,9 @@ struct CaptureSettings: Codable, Equatable, Sendable {
         }
     }
 
-    init() {}
+    public init() {}
 
-    init(arguments: [String]) {
+    public init(arguments: [String]) {
         func value(_ flag: String) -> String? {
             guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
             return arguments[index + 1]

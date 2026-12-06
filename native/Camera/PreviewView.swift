@@ -3,7 +3,7 @@ import KeyFitKit
 import SwiftUI
 
 /// The live camera picture. A tap marks a key's position in the tracker's picture coordinates. The tracked hand is
-/// drawn over it from the same result the readings file records: every point and bone in its finger's color, the
+/// drawn over it from the same result the Mac receives: every point and bone in its finger's color, the
 /// thumb tip larger, and a "No hand" badge whenever the last tracked frame found none.
 struct PreviewView: UIViewRepresentable {
     let session: AVCaptureSession

@@ -1,12 +1,11 @@
 #!/bin/sh
-# Builds, installs and runs KeyFit Camera on a paired iPhone or iPad from the command line, and collects its readings.
-#   scripts/device.sh build <device>
+# Builds and installs the KeyFit apps from the command line. Once running, the Mac app runs the cameras over the
+# network, so these are for installing updates.
+#   scripts/device.sh build <device>     (KeyFit Camera for that iPhone or iPad)
 #   scripts/device.sh install <device>
-#   scripts/device.sh start <device> [app arguments]   (launches and returns; the app keeps running in front)
-#   scripts/device.sh run <device> [app arguments, e.g. -lens wide -fps 120 -shutter 0.002 -autostart]
-#     (streams the console; ending it also ends the app, so finish with start to keep the device awake)
-#   scripts/device.sh readings <device> <destination folder>
+#   scripts/device.sh start <device> [app arguments]   (launches it in front and returns; it keeps running)
 #   scripts/device.sh status <device>   (locked or not, app installed, app running; changes nothing)
+#   scripts/device.sh mac [app arguments, e.g. -sessions <folder>]   (builds the KeyFit Mac app and opens it)
 # <device> is the device's identifier (UDID) from `xcrun devicectl list devices`. Building for a device registers it
 # with the team, so its first build needs Xcode signed in to the paid team's account.
 set -eu
@@ -48,12 +47,6 @@ start)
     require_unlocked "$device"
     xcrun devicectl device process launch --device "$device" --terminate-existing -- "$bundle" "$@"
     ;;
-run)
-    device="$2"
-    shift 2
-    require_unlocked "$device"
-    xcrun devicectl device process launch --device "$device" --terminate-existing --console -- "$bundle" "$@"
-    ;;
 status)
     if xcrun devicectl device info lockState --device "$2" 2>&1 | grep -q "passcodeRequired: true"; then
         echo "locked: yes. Unlock it once and bring KeyFit Camera to the front; the app then keeps it awake."
@@ -71,10 +64,13 @@ status)
         echo "app running: no"
     fi
     ;;
-readings)
-    mkdir -p "$3"
-    xcrun devicectl device copy from --device "$2" --domain-type appDataContainer \
-        --domain-identifier "$bundle" --source Documents --destination "$3"
+mac)
+    shift
+    (cd "$native" && xcodegen generate --quiet)
+    xcodebuild -project "$native/KeyFit.xcodeproj" -scheme KeyFit -configuration Debug \
+        -destination "platform=macOS" -derivedDataPath "$derived" -allowProvisioningUpdates \
+        DEVELOPMENT_TEAM="$(team)" build -quiet
+    open -n "$derived/Build/Products/Debug/KeyFit.app" --args "$@"
     ;;
 *)
     sed -n '2,12p' "$0"

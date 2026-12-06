@@ -1,0 +1,265 @@
+import Foundation
+import KeyFitKit
+import Observation
+
+/// One approved camera device as the Mac sees it.
+@MainActor @Observable
+final class DeviceRow: @MainActor Identifiable {
+    let key: LinkKey
+    let link: MacLink
+    var id: String { key.deviceID }
+    var connected = false
+    var note = "looking for it on the network"
+    var hello: DeviceHello?
+    var state: DeviceStateRecord?
+    var camera: CameraStatus?
+    var stats: StatsRecord?
+    var clock: ClockEstimator.Estimate?
+    /// From devicectl while the link is down: true locked, false unlocked, nil unknown.
+    var locked: Bool?
+    /// What the Mac will ask for next.
+    var wanted: CaptureSettings
+
+    init(key: LinkKey, wanted: CaptureSettings) {
+        self.key = key
+        self.wanted = wanted
+        link = MacLink(key: key)
+    }
+
+    /// One plain line on what the device is doing or needs.
+    var status: String {
+        if !connected {
+            switch locked {
+            case true?: return "locked: unlock it once"
+            case false?: return "unlocked, but KeyFit Camera is not in front"
+            case nil: return "not reachable: \(note)"
+            }
+        }
+        if let access = state?.cameraAccess, access == "denied" || access == "restricted" {
+            return "camera not allowed: allow it in Settings on the device"
+        }
+        if state?.cameraAccess == "notDetermined" { return "allow the camera once on the device" }
+        guard camera?.running == true else { return "connected, camera off" }
+        guard let stats else { return "starting" }
+        if stats.brightness == 0 { return "camera blocked: the picture is black" }
+        return stats.handsPerSecond > 0 ? "tracking" : "no hand"
+    }
+}
+
+/// Everything the Mac app does: approved devices and their links, devices waiting for approval, and the session.
+@MainActor @Observable
+final class Station {
+    private(set) var rows: [DeviceRow] = []
+    private(set) var candidates: [DeviceTools.Candidate] = []
+    private(set) var recorder: SessionRecorder?
+    var sessionsRoot: URL
+    var notice = ""
+    private let recording = RecorderBox()
+
+    private static let storeURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("KeyFit", isDirectory: true).appendingPathComponent("devices.json")
+
+    init(arguments: [String] = ProcessInfo.processInfo.arguments) {
+        let defaultRoot = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("KeyFit Sessions", isDirectory: true)
+        sessionsRoot = arguments.firstIndex(of: "-sessions").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
+            .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? defaultRoot
+        let defaults = CaptureSettings(arguments: arguments)
+        for key in Self.loadKeys() { add(key, wanted: defaults) }
+        Task { await refreshCandidates() }
+        Task { await watch() }
+    }
+
+    // MARK: Approval
+
+    func refreshCandidates() async {
+        do {
+            let approved = Set(rows.map(\.id))
+            candidates = try await DeviceTools.candidates().filter { !approved.contains($0.udid) }
+        } catch {
+            notice = "Could not list devices: \(error)"
+        }
+    }
+
+    /// Approving makes a key, puts it on the device through its pairing with this Mac, and connects.
+    func approve(_ candidate: DeviceTools.Candidate) async {
+        let taken = Set(rows.map(\.key.name))
+        var name = candidate.kind
+        var number = 2
+        while taken.contains(name) {
+            name = "\(candidate.kind) \(number)"
+            number += 1
+        }
+        let key = LinkKey.make(deviceID: candidate.udid, name: name)
+        do {
+            try await DeviceTools.deliver(key)
+            try Self.save(rows.map(\.key) + [key])
+            add(key, wanted: CaptureSettings())
+            candidates.removeAll { $0.udid == candidate.udid }
+            notice = "Approved \(name)."
+        } catch {
+            notice = "Could not approve \(candidate.model): \(error). Unlock it, and check KeyFit Camera is installed."
+        }
+    }
+
+    private func add(_ key: LinkKey, wanted: CaptureSettings) {
+        let row = DeviceRow(key: key, wanted: wanted)
+        let recording = recording
+        let name = key.name
+        row.link.onMessage = { [weak row] message, received in
+            recording.current?.record(message, from: name, receivedMacMs: received, offsetMs: row?.link.estimate?.offsetMs)
+            if case .frame = message { return }
+            Task { @MainActor [weak row] in row?.take(message) }
+        }
+        row.link.onConnection = { [weak row] connected, note in
+            recording.current?.note("link", ["device": name, "connected": connected, "note": note])
+            Task { @MainActor [weak row] in
+                row?.connected = connected
+                row?.note = note
+                if connected { row?.locked = nil }
+            }
+        }
+        row.link.onClock = { [weak row] estimate in
+            Task { @MainActor [weak row] in row?.clock = estimate }
+        }
+        rows.append(row)
+        row.link.start()
+    }
+
+    // MARK: Cameras
+
+    func start(_ row: DeviceRow) {
+        row.link.send(.start(row.wanted))
+        recorder?.note("start", ["device": row.key.name, "settings": Self.describe(row.wanted)])
+    }
+
+    func stop(_ row: DeviceRow) {
+        row.link.send(.stop)
+        recorder?.note("stop", ["device": row.key.name])
+    }
+
+    func bringToFront(_ row: DeviceRow) async {
+        do {
+            try await DeviceTools.bringToFront(row.id)
+        } catch {
+            notice = "Could not bring KeyFit Camera to the front on \(row.key.name): \(error)"
+        }
+    }
+
+    // MARK: Session
+
+    func startSession() {
+        guard recorder == nil else { return }
+        do {
+            let next = try SessionRecorder(root: sessionsRoot)
+            recorder = next
+            recording.current = next
+            next.note("session", ["devices": rows.map(\.key.name)])
+            for row in rows {
+                if let camera = row.camera { next.note("camera", ["device": row.key.name, "settings": Self.describe(camera.settings), "running": camera.running]) }
+                if let clock = row.clock { next.note("clock", Self.clockFields(row.key.name, clock)) }
+            }
+            notice = "Recording to \(next.folder.path)"
+        } catch {
+            notice = "Could not start a session: \(error)"
+        }
+    }
+
+    func stopSession() {
+        recorder?.note("end", [:])
+        recording.current = nil
+        recorder?.close()
+        if let recorder { notice = "Saved \(recorder.folder.path)" }
+        recorder = nil
+    }
+
+    // MARK: Commands by URL, so an agent can run the Mac app: keyfit://session/start, keyfit://session/stop,
+    // keyfit://start?device=iPhone&lens=wide&fps=120&shutter=0.001&iso=1600, keyfit://stop?device=all
+
+    func open(_ url: URL) {
+        guard url.scheme == "keyfit" else { return }
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let query = Dictionary(items.compactMap { item in item.value.map { (item.name, $0) } }, uniquingKeysWith: { $1 })
+        let targets = rows.filter { row in query["device"].map { $0 == "all" || $0 == row.key.name } ?? true }
+        switch (url.host() ?? "") + url.path() {
+        case "session/start":
+            if let folder = query["folder"] { sessionsRoot = URL(fileURLWithPath: folder, isDirectory: true) }
+            startSession()
+        case "session/stop":
+            stopSession()
+        case "start":
+            let arguments = query.filter { $0.key != "device" }.flatMap { ["-\($0.key)", $0.value] }
+            for row in targets {
+                row.wanted = CaptureSettings(arguments: arguments)
+                start(row)
+            }
+        case "stop":
+            targets.forEach(stop)
+        default:
+            notice = "Unknown command \(url)"
+        }
+    }
+
+    // MARK: Watching
+
+    /// Every few seconds: ask devicectl why a device is unreachable, and log each clock offset into the session.
+    private func watch() async {
+        while !Task.isCancelled {
+            for row in rows {
+                if row.connected {
+                    if let clock = row.clock { recorder?.note("clock", Self.clockFields(row.key.name, clock)) }
+                } else {
+                    row.locked = await DeviceTools.isLocked(row.id)
+                }
+            }
+            try? await Task.sleep(for: .seconds(5))
+        }
+    }
+
+    private static func clockFields(_ device: String, _ clock: ClockEstimator.Estimate) -> [String: Any] {
+        ["device": device, "offsetMs": clock.offsetMs, "errorMs": clock.errorMs]
+    }
+
+    static func describe(_ settings: CaptureSettings) -> [String: Any] {
+        var fields: [String: Any] = ["lens": settings.lens.rawValue, "fps": settings.framesPerSecond, "zoom": settings.zoom]
+        if let shutter = settings.shutter { fields["shutter"] = shutter }
+        if let iso = settings.iso { fields["iso"] = iso }
+        return fields
+    }
+
+    // MARK: Keys
+
+    private static func loadKeys() -> [LinkKey] {
+        (try? Data(contentsOf: storeURL)).flatMap { try? JSONDecoder().decode([LinkKey].self, from: $0) } ?? []
+    }
+
+    private static func save(_ keys: [LinkKey]) throws {
+        try FileManager.default.createDirectory(at: storeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(keys).write(to: storeURL, options: [.atomic])
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: storeURL.path)
+    }
+}
+
+extension DeviceRow {
+    func take(_ message: DeviceMessage) {
+        switch message {
+        case let .hello(value): hello = value
+        case let .state(value): state = value
+        case let .camera(value):
+            camera = value
+            wanted = value.settings
+        case let .stats(value): stats = value
+        default: break
+        }
+    }
+}
+
+/// The current recorder, readable from the links' queues.
+final class RecorderBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorder: SessionRecorder?
+    var current: SessionRecorder? {
+        get { lock.withLock { recorder } }
+        set { lock.withLock { recorder = newValue } }
+    }
+}

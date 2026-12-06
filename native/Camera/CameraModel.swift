@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import KeyFitKit
 import Observation
 import UIKit
 
@@ -24,7 +25,49 @@ final class CameraModel {
         watchDeviceState()
         keepScreenAwake()
         reportDeviceState("launch")
+        reportCamera()
+        waitForKey()
         if settings.autostart { start() }
+    }
+
+    /// The Mac puts the key in Documents when it approves this device; until then, look for it every few seconds.
+    private func waitForKey() {
+        let file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(LinkKey.fileName)
+        guard let data = try? Data(contentsOf: file), let key = try? JSONDecoder().decode(LinkKey.self, from: data) else {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(2))
+                self?.waitForKey()
+            }
+            return
+        }
+        let device = UIDevice.current
+        let link = DeviceLink(key: key) { [weak self] command in
+            Task { @MainActor in self?.obey(command) }
+        }
+        let outbox = engine.outbox
+        link.onEvent = { outbox.note("link: \($0)") }
+        engine.outbox.send(.hello(DeviceHello(
+            deviceID: key.deviceID, name: key.name, model: device.model, system: "\(device.systemName) \(device.systemVersion)"
+        )))
+        engine.outbox.attach(link)
+    }
+
+    private func obey(_ command: MacMessage) {
+        switch command {
+        case let .start(wanted):
+            settings = wanted
+            start()
+        case .stop:
+            stop()
+        case .clock:
+            break
+        }
+    }
+
+    /// Tells the Mac what the camera is set to; called after every change, from either side.
+    func reportCamera() {
+        engine.outbox.send(.camera(CameraStatus(settings: settings, running: running)))
     }
 
     private func watchDeviceState() {
@@ -75,8 +118,8 @@ final class CameraModel {
         case .notDetermined: "notDetermined"
         @unknown default: "unknown"
         }
-        engine.readings.write(
-            DeviceStateRecord(
+        engine.outbox.send(
+            .state(DeviceStateRecord(
                 wallMs: Date().timeIntervalSince1970 * 1000,
                 reason: reason,
                 cameraAccess: access,
@@ -85,8 +128,7 @@ final class CameraModel {
                 running: running,
                 screenAwake: application.isIdleTimerDisabled,
                 screenBrightness: screen.map { Double($0.brightness) }
-            ),
-            echo: true
+            ))
         )
     }
 
@@ -105,16 +147,18 @@ final class CameraModel {
                 system: "\(device.systemName) \(device.systemVersion)",
                 cameraAccess: granted ? "granted" : "denied"
             )
+            reportCamera()
         }
     }
 
     func stop() {
         engine.stop()
         running = false
+        reportCamera()
     }
 
     func apply() {
-        if running { start() }
+        if running { start() } else { reportCamera() }
     }
 
     var status: String {
