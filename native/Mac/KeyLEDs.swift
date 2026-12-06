@@ -86,7 +86,9 @@ final class LEDMapping {
     private var monitor: Any?
 
     static let waitSeconds = 3.0
-    static let glow: LEDSender.Color = (40, 40, 40)
+    /// Bright white for the one LED being mapped: 40 of 255 was too dim to see under the caps (December 6). One LED
+    /// at 600 of the 1,500 budget stays well within what the USB half can power.
+    static let glow: LEDSender.Color = (200, 200, 200)
 
     init(indices: [Int] = Array(0 ..< LEDSender.count)) {
         self.indices = indices
@@ -121,7 +123,10 @@ final class LEDMapping {
     }
 
     private func light(_ station: Station) {
-        events.append(["kind": "light", "led": index, "macMs": Date().timeIntervalSince1970 * 1000])
+        events.append([
+            "kind": "light", "led": index, "color": [Self.glow.red, Self.glow.green, Self.glow.blue],
+            "macMs": Date().timeIntervalSince1970 * 1000,
+        ])
         station.ledSender.want([index: Self.glow])
         deadline = Date().addingTimeInterval(Self.waitSeconds)
     }
@@ -245,9 +250,27 @@ extension Station {
 
     /// `mapping-runs.jsonl` beside the sessions: one line per run with every light and press.
     func logMapping(_ events: [[String: Any]], found: [String: Int], quick: Bool) {
+        // Per half: which lit LEDs got a press, and whether every LED after some point went unanswered, which points
+        // to a break in the chain (a missing jumper or a bad joint) rather than folded, keyless positions.
+        let lit = events.compactMap { $0["kind"] as? String == "light" ? $0["led"] as? Int : nil }
+        let answered = Set(found.values)
+        let perHalf = LEDChain.perHalf * LEDChain.perHalf
+        let halves: [[String: Any]] = (0 ..< 2).map { half in
+            let mine = lit.filter { $0 / perHalf == half }
+            let pressed = mine.filter(answered.contains)
+            var summary: [String: Any] = ["half": half == 0 ? "left" : "right", "lit": mine.count, "answered": pressed.count]
+            if let last = pressed.max() {
+                let silentAfter = mine.filter { $0 > last }.count
+                summary["lastAnswered"] = last
+                summary["unansweredAfterLast"] = silentAfter
+            } else {
+                summary["lastAnswered"] = NSNull()
+            }
+            return summary
+        }
         nonisolated(unsafe) let line: [String: Any] = [
             "kind": quick ? "quick" : "full", "macMs": Date().timeIntervalSince1970 * 1000,
-            "found": found, "events": events,
+            "found": found, "halves": halves, "events": events,
         ]
         guard var data = try? JSONSerialization.data(withJSONObject: line, options: [.sortedKeys]) else { return }
         data.append(0x0A)
