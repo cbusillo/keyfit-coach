@@ -135,6 +135,16 @@ public struct SessionFrame: Sendable {
     }
 }
 
+public struct SessionSound: Sendable {
+    public var macMs: Double
+    public var loudnessDb: Double
+
+    public init(macMs: Double, loudnessDb: Double) {
+        self.macMs = macMs
+        self.loudnessDb = loudnessDb
+    }
+}
+
 public struct SessionPress: Sendable {
     public var key: SessionReport.Key
     public var macMs: Double
@@ -152,7 +162,7 @@ extension SessionReport {
         let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
         var presses: [SessionPress] = []
         var cameras: [String: [SessionFrame]] = [:]
-        var sounds: [Double] = []
+        var sounds: [SessionSound] = []
         var recordedRoles: [String: CameraRole] = [:]
         var typingPosture: Bool?
         for file in files where file.pathExtension == "jsonl" {
@@ -172,7 +182,9 @@ extension SessionReport {
                 case ("session", "posture"?):
                     typingPosture = object["typing"] as? Bool
                 case (_, "sound"?):
-                    if let macMs = object["macMs"] as? Double { sounds.append(macMs) }
+                    if let macMs = object["macMs"] as? Double {
+                        sounds.append(SessionSound(macMs: macMs, loudnessDb: object["loudnessDb"] as? Double ?? 0))
+                    }
                 case (_, "frame"?) where name != "keyboard" && name != "session":
                     guard let macMs = object["macMs"] as? Double else { continue }
                     let thumb = (object["thumb"] as? [String: Any]).flatMap { try? JSONSerialization.data(withJSONObject: $0) }
@@ -194,11 +206,11 @@ extension SessionReport {
     /// `sounds` are switch-sound onsets in Mac time, from whichever camera listened.
     public init(
         session: String, presses: [SessionPress], cameras: [String: [SessionFrame]], roles: [String: CameraRole],
-        sounds: [Double] = []
+        sounds: [SessionSound] = []
     ) {
         self.session = session
         let sortedCameras = cameras.mapValues { $0.filter { $0.thumb != nil }.sorted { $0.macMs < $1.macMs } }
-        let sortedSounds = sounds.sorted()
+        let sortedSounds = sounds.sorted { $0.macMs < $1.macMs }
         let byKey = Dictionary(grouping: presses, by: \.key)
         keys = byKey.keys.sorted().map { key in
             let times = byKey[key]!.map(\.macMs)
@@ -216,12 +228,13 @@ extension SessionReport {
         comparisons = Self.compare(keys)
     }
 
-    /// The first onset in the click window around a press, and the next one after it as the clack.
-    private static func click(after press: Double, in sounds: [Double]) -> (click: Double, clack: Double?)? {
-        guard let click = sounds.first(where: { $0 >= press - clickWindowMs.before && $0 <= press + clickWindowMs.after }) else {
-            return nil
-        }
-        let clack = sounds.first { $0 >= click + clackWindowMs.after && $0 <= click + clackWindowMs.within }
+    /// The loudest onset in the click window around a press, and the loudest one after it as the clack. Loudest,
+    /// not first: a quiet room still gives several small onsets a second.
+    private static func click(after press: Double, in sounds: [SessionSound]) -> (click: Double, clack: Double?)? {
+        let window = sounds.filter { $0.macMs >= press - clickWindowMs.before && $0.macMs <= press + clickWindowMs.after }
+        guard let click = window.max(by: { $0.loudnessDb < $1.loudnessDb })?.macMs else { return nil }
+        let clack = sounds.filter { $0.macMs >= click + clackWindowMs.after && $0.macMs <= click + clackWindowMs.within }
+            .max { $0.loudnessDb < $1.loudnessDb }?.macMs
         return (click, clack)
     }
 
