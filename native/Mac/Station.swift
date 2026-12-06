@@ -521,6 +521,14 @@ final class Station {
                     HandSides(rightHandOn: $0, divide: query["divide"].flatMap(Double.init) ?? 0.5)
                 }, for: row)
             }
+        case "debug/picture":
+            // One picture and the hands found in it, written to the given folder for an alignment check; the caller
+            // deletes them right after. Never part of a session.
+            if let folder = query["folder"], let row = targets.first, let jpeg = row.picture {
+                let base = URL(fileURLWithPath: folder).appendingPathComponent(row.key.name)
+                try? jpeg.write(to: base.appendingPathExtension("jpg"))
+                try? JSONEncoder().encode(row.pictureHands).write(to: base.appendingPathExtension("json"))
+            }
         case "role":
             for row in targets { setRole(query["role"].flatMap(CameraRole.init(rawValue:)), for: row) }
         case "report":
