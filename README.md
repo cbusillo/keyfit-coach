@@ -1,45 +1,18 @@
 # keyfit-coach
 
-Teaches the Thumb Fit split keyboard (v1) by doing, and measures where the thumb keys should go on v2.
-
-## Start it
-
-1. Plug in the left half (it is the USB half).
-2. Run:
-
-   ```bash
-   uv run keyfit-coach
-   ```
-
-   Chrome opens at <http://localhost:8765/web/>. Click **Connect keyboard** once and pick
-   "Thumb Fit"; after that the page finds it by itself.
-
-The page shows both halves to scale, the active layer, and every key you press, all read from the
-keyboard's own console. Nothing types into the page.
-
-- **Learn**: one action at a time (Space, Enter, Backspace, capitals, click, scroll, then Tab, Esc,
-  Delete, arrows and symbols). The key to press glows; a blue glow marks the key to hold first.
-  Slow or missed actions come back more often, and a new action is added once the current ones are
-  quick and accurate.
-- **Thumb test**: rest the thumb on the lit ball, roll it a little, wait for a thumb key to light up,
-  press it. Each of the 12 thumb keys comes up four times. Timing uses the keyboard's clock.
-  On v1 only the 10° keys (Space, Backspace) are within comfortable reach, so the other ten are
-  measured for the v2 placement rather than used for typing.
-- **Results**: thumb keys ranked per half (colored on the drawing, green best) and lessons slowest
-  first. `uv run keyfit-coach report` prints the same in a terminal.
-
-Every result is appended to `~/Library/Application Support/keyfit-coach/trials.jsonl`
-(`KEYFIT_COACH_DATA` changes the folder).
+Firmware and tools for the Thumb Fit split keyboard (v1). The coach that teaches the layout and
+measures thumb-key placement is being rebuilt as a native app for the Mac, iPhone and iPad
+([cbusillo/keyfit-coach#5](https://github.com/cbusillo/keyfit-coach/issues/5)); the earlier web
+coach is gone.
 
 ## Firmware
 
 On v1, Shift is the bottom key of each outer column and Enter is the right outer home key; `'`
 moved up beside it, and `[` `]` are on the Sym layer. The left ball is off (its motion still
-reaches the console for the coach), and the right ball scrolls while `;` is held on the mouse layer.
+reaches the console), and the right ball scrolls while `;` is held on the mouse layer.
 
 `firmware/thumbfit` is the QMK keyboard folder (`cosmos/thumbfit`); the keymap is
-`keymaps/thumbfit/keymap.c`, shared by both halves. The coach reads that file directly, so the page
-always shows what the firmware does.
+`keymaps/thumbfit/keymap.c`, shared by both halves.
 
 - Change the layout: edit `firmware/tools/gen_keymap.py`, then `uv run firmware/tools/gen_keymap.py`.
   It rewrites the keymap block and `firmware/matrix.json` (which matrix position each drawn key is).
@@ -49,26 +22,15 @@ always shows what the firmware does.
 
 The console line formats are listed in the keymap above `housekeeping_task_user`.
 
-## Changing keys without flashing (VIA)
+## VIA
 
-The firmware has VIA, so the keymap lives on the keyboard and can change without flashing. The
-coach reads the keys from the keyboard once it is connected ("keys read from the keyboard" in the
-header) and keeps your approved layout in `approved-layout.json` in the data folder. If the keyboard
-ever comes back different, for example after a firmware update, the page offers **Restore my
-layout**. `firmware/flash.sh` builds with `SKIP_VERSION=yes`, which keeps VIA from resetting the
-stored keymap on a new build.
+The firmware has VIA, so the keymap lives on the keyboard and can change without flashing.
+`firmware/flash.sh` builds with `SKIP_VERSION=yes`, which keeps VIA from resetting the stored
+keymap on a new build.
 
-A proposed change goes in `proposal.json` in the same folder. The page shows it, and nothing
-changes on the keyboard until you confirm:
-
-```json
-{"title": "Shift to the outer columns", "why": ["Thumb test: 110 degrees is slowest."],
- "changes": [{"layer": "BASE", "row": 2, "col": 0, "code": "KC_LSFT"}]}
-```
-
-usevia.app also works: load `firmware/via.json` as a design definition (written by
-`node firmware/tools/gen_via.mjs`). `firmware/keycodes.json` (written by
-`uv run firmware/tools/gen_keycodes.py` from a QMK tree) maps keycode names to numbers.
+usevia.app works with the Thumb Fit: load `firmware/via.json` as a design definition (written by
+`node firmware/tools/gen_via.mjs` from the keymap and layout). `firmware/keycodes.json` (written
+by `uv run firmware/tools/gen_keycodes.py` from a QMK tree) maps keycode names to numbers.
 
 ## Layout
 
@@ -76,12 +38,13 @@ usevia.app also works: load `firmware/via.json` as a design definition (written 
 written by `layout/export-keys.ts` (run it from a Cosmos-Keyboards checkout; the command is at the
 top of the file). Re-export after the design changes.
 
+## Cameras
+
+[docs/ios-camera.md](docs/ios-camera.md): macOS remote view and iPhone Mirroring blank the iPhone
+and iPad cameras.
+
 ## Tests
 
 ```bash
-uv run pytest -q
-```
-
-```bash
-node --test web/test/*.test.js
+node --test firmware/tools/via/*.test.mjs
 ```
