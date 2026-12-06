@@ -166,6 +166,7 @@ struct ReportView: View {
         if let timing = view.timingMs {
             parts.append(String(format: "%@ %+.0f ms (middle half %+.0f to %+.0f)",
                                 view.role == .front ? "lowest point" : "tip stops", timing.median, timing.lowerQuarter, timing.upperQuarter))
+            if let warning = view.timingWarning { parts.append("timing \(warning)") }
         }
         if let base = view.base, let middle = view.middle, let last = view.last, let spread = view.spread {
             parts.append(String(format: "bends %.0f° ±%.1f, %.0f° ±%.1f, %.0f° ±%.1f, spread %.0f° ±%.1f",

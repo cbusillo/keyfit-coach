@@ -50,6 +50,8 @@ public struct SessionReport: Codable, Equatable, Sendable {
         public var seen: Int
         /// Milliseconds from the press to the tip's lowest point (front) or to the tip stopping (above).
         public var timingMs: Spread?
+        /// Set when this view's timing cue is not to be trusted, saying why.
+        public var timingWarning: String?
         public var base: Spread?
         public var middle: Spread?
         public var last: Spread?
@@ -187,6 +189,11 @@ extension SessionReport {
             }
         }
         var view = View(camera: camera, role: role, seen: seen, timingMs: Spread(timings))
+        if role != nil {
+            view.timingWarning = role == .above
+                ? "unreliable: the slowest moment near the press is often the thumb resting before it"
+                : "unreliable until checked against the switch click"
+        }
         view.base = Spread(postures.map(\.flexion.base))
         view.middle = Spread(postures.map(\.flexion.middle))
         view.last = Spread(postures.map(\.flexion.last))
