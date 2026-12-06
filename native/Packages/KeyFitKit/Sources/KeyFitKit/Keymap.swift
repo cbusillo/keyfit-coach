@@ -197,6 +197,17 @@ public struct KeyboardWiring: Codable, Sendable {
     static let rowNames = ["number row", "top letter row", "home row", "bottom row"]
     static let columnNames = ["inner column", "index column", "middle column", "ring column", "pinky column", "outer column"]
 
+    /// Which half a key is on, or nil for a position no key is wired to.
+    public func side(row: Int, col: Int) -> HandSides.Side? {
+        for (side, half) in [(HandSides.Side.left, left), (.right, right)] {
+            if half.thumbs.contains(where: { $0.row == row && $0.col == col })
+                || (half.fingerRows.contains(row) && half.fingerCols.contains(col)) {
+                return side
+            }
+        }
+        return nil
+    }
+
     public func describe(row: Int, col: Int) -> String {
         for (side, half) in [("Left", left), ("Right", right)] {
             if let thumb = half.thumbs.first(where: { $0.row == row && $0.col == col }) {

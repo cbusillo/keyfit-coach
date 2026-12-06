@@ -452,7 +452,7 @@ final class Station {
     /// for sessions recorded before roles were saved.
     func makeReport(for folder: URL, roles: [String: CameraRole] = [:]) {
         do {
-            var report = try SessionReport.read(folder: folder, roles: roles)
+            var report = try SessionReport.read(folder: folder, roles: roles, wiring: try? firmwareLayout().wiring)
             report.debounce = firmwareRepository.map { Firmware.debounce(repository: $0) }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
