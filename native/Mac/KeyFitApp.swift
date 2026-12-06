@@ -55,6 +55,7 @@ struct StationView: View {
                 }
             }
             Spacer()
+            if let report = station.report { ReportView(report: report) }
             if !station.notice.isEmpty { Text(station.notice).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled) }
         }
         .padding()
@@ -87,6 +88,13 @@ struct DeviceView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(row.key.name).font(.title3.bold())
+                Picker("Looks from", selection: Binding(get: { row.role }, set: { station.setRole($0, for: row) })) {
+                    Text("Role not set").tag(CameraRole?.none)
+                    Text("Front").tag(CameraRole?.some(.front))
+                    Text("Above").tag(CameraRole?.some(.above))
+                }
+                .labelsHidden()
+                .fixedSize()
                 Text(row.status).foregroundStyle(row.status == "tracking" ? .green : .secondary)
                 Spacer()
                 if let clock = row.clock {
@@ -125,5 +133,44 @@ struct DeviceView: View {
         }
         .padding(8)
         .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+/// The last session's report: per key, what each camera saw, then how clearly the keys separate.
+struct ReportView: View {
+    let report: SessionReport
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Report: \(report.session)").font(.headline)
+            ForEach(report.keys, id: \.key) { key in
+                Text("Key row \(key.key.row), column \(key.key.col): \(key.presses) presses").bold()
+                ForEach(key.views, id: \.camera) { view in
+                    Text(line(view, presses: key.presses)).font(.footnote.monospacedDigit())
+                }
+            }
+            ForEach(Array(report.comparisons.enumerated()), id: \.offset) { _, comparison in
+                Text(String(
+                    format: "%@: keys %d/%d and %d/%d sit %.3f apart, %@ their own scatter",
+                    comparison.camera, comparison.first.row, comparison.first.col, comparison.second.row, comparison.second.col,
+                    comparison.tipDistance, comparison.separation.map { String(format: "%.1f times", $0) } ?? "with no"
+                ))
+                .font(.footnote.monospacedDigit())
+            }
+        }
+        .textSelection(.enabled)
+    }
+
+    private func line(_ view: SessionReport.View, presses: Int) -> String {
+        var parts = ["\(view.camera) (\(view.role?.rawValue ?? "role not set")): hand at \(view.seen) of \(presses)"]
+        if let timing = view.timingMs {
+            parts.append(String(format: "%@ %+.0f ms (middle half %+.0f to %+.0f)",
+                                view.role == .front ? "lowest point" : "tip stops", timing.median, timing.lowerQuarter, timing.upperQuarter))
+        }
+        if let base = view.base, let middle = view.middle, let last = view.last, let spread = view.spread {
+            parts.append(String(format: "bends %.0f° ±%.1f, %.0f° ±%.1f, %.0f° ±%.1f, spread %.0f° ±%.1f",
+                                base.mean, base.spread, middle.mean, middle.spread, last.mean, last.spread, spread.mean, spread.spread))
+        }
+        return parts.joined(separator: "; ")
     }
 }
