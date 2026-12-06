@@ -582,6 +582,20 @@ final class Station {
                 try? jpeg.write(to: base.appendingPathExtension("jpg"))
                 try? JSONEncoder().encode(row.pictureHands).write(to: base.appendingPathExtension("json"))
             }
+        case "approve":
+            // keyfit://approve?kind=Vision%20Pro or ?udid=...: looks for devices, then approves the one that matches.
+            // The device must be unlocked; the notice says what happened.
+            Task {
+                await refreshCandidates()
+                let match = candidates.filter { candidate in
+                    query["udid"].map { $0 == candidate.udid } ?? query["kind"].map { $0 == candidate.kind } ?? false
+                }
+                guard match.count == 1 else {
+                    notice = "Approve: \(match.count) devices match \(query); candidates are \(candidates.map { "\($0.kind) \($0.udid)" })."
+                    return
+                }
+                await approve(match[0])
+            }
         case "role":
             for row in targets { setRole(query["role"].flatMap(CameraRole.init(rawValue:)), for: row) }
         case "report":
