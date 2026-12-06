@@ -61,19 +61,24 @@ private func syntheticSession() -> SessionReport {
     #expect(report.keys[0].views[0].seen == 0)
 }
 
-/// Breaks when a click is matched outside its window, room noise is taken for the click, a click before the electrical
-/// press is missed, or the posture is not taken at the click.
-@Test func clicksOnEitherSideOfThePressAreMatchedWithTheirSign() throws {
+/// Breaks when room noise or a click's own ringing is taken for the click, when a click before the electrical press
+/// is missed, or when the posture is not taken at the click.
+@Test func theClickIsTheOnsetThePressesAgreeOn() throws {
     var frames: [SessionFrame] = []
     var presses: [SessionPress] = []
     var sounds: [SessionSound] = []
     for n in 0 ..< 10 {
         let press = 1000 + Double(n) * 1000
         presses.append(SessionPress(row: 13, col: 0, macMs: press))
-        let click = press + (n < 5 ? -6 : 4)
-        // Room noise just before the click, then the click, then a quieter clack.
-        sounds += [SessionSound(macMs: click - 9, loudnessDb: 13), SessionSound(macMs: click, loudnessDb: 30),
-                   SessionSound(macMs: click + 25, loudnessDb: 22)]
+        // The click lands 5 ms before the electrical press, give or take 1 ms; it rings 8 ms later, and the clack
+        // follows 20 ms after the click. Room noise lands somewhere new each time, sometimes louder.
+        let click = press - 5 + Double(n % 3 - 1)
+        sounds += [
+            SessionSound(macMs: press - 25 + Double(n * 7 % 40), loudnessDb: 18),
+            SessionSound(macMs: click, loudnessDb: 14),
+            SessionSound(macMs: click + 8, loudnessDb: 16),
+            SessionSound(macMs: click + 20, loudnessDb: 13),
+        ]
         for step in stride(from: -200.0, through: 200, by: 1) {
             let t = press + step
             // The base bend is 30 degrees exactly at the click, and different everywhere else.
@@ -82,13 +87,12 @@ private func syntheticSession() -> SessionReport {
             )))
         }
     }
-    sounds.append(SessionSound(macMs: 500, loudnessDb: 40)) // a loud stray sound far from any press
     let report = SessionReport(session: "s", presses: presses, cameras: ["iPad": frames], roles: ["iPad": .front], sounds: sounds)
     let clicks = try #require(report.keys[0].clicks)
     #expect(clicks.heard == 10)
-    #expect(clicks.offsetMs?.median == -1)
-    #expect(Set([clicks.offsetMs!.lowerQuarter, clicks.offsetMs!.upperQuarter]).isSubset(of: [-6, 4]))
-    #expect(clicks.clackAfterClickMs?.median == 25)
+    #expect(clicks.offsetMs?.median == -5)
+    #expect(clicks.offsetMs!.spread < 1)
+    #expect(clicks.clackAfterClickMs?.median == 20)
     #expect(report.keys[0].views[0].atClick?.base?.mean == 30)
 }
 

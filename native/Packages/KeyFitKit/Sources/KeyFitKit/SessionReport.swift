@@ -111,8 +111,10 @@ public struct SessionReport: Codable, Equatable, Sendable {
 
     /// Sound onsets this far either side of an electrical press count as its click.
     public static let clickWindowMs = (before: 30.0, after: 80.0)
-    /// The clack follows the click by at least this, and at most this.
-    public static let clackWindowMs = (after: 8.0, within: 80.0)
+    /// The clack follows the click by at least this (past the click's own ringing), and at most this.
+    public static let clackWindowMs = (after: 12.0, within: 80.0)
+    /// A press's click is the onset within this of the offset most presses of that key agree on.
+    public static let clickAgreementMs = 3.0
     /// The posture at the click comes from the nearest frame within this.
     public static let atClickWithinMs = 10.0
 
@@ -214,7 +216,7 @@ extension SessionReport {
         let byKey = Dictionary(grouping: presses, by: \.key)
         keys = byKey.keys.sorted().map { key in
             let times = byKey[key]!.map(\.macMs)
-            let heard = times.map { Self.click(after: $0, in: sortedSounds) }
+            let heard = Self.clicks(after: times, in: sortedSounds)
             let views = sortedCameras.keys.sorted().map { camera in
                 Self.view(of: times, clicks: heard.map { $0?.click }, in: sortedCameras[camera]!, camera: camera, role: roles[camera])
             }
@@ -228,14 +230,26 @@ extension SessionReport {
         comparisons = Self.compare(keys)
     }
 
-    /// The loudest onset in the click window around a press, and the loudest one after it as the clack. Loudest,
-    /// not first: a quiet room still gives several small onsets a second.
-    private static func click(after press: Double, in sounds: [SessionSound]) -> (click: Double, clack: Double?)? {
-        let window = sounds.filter { $0.macMs >= press - clickWindowMs.before && $0.macMs <= press + clickWindowMs.after }
-        guard let click = window.max(by: { $0.loudnessDb < $1.loudnessDb })?.macMs else { return nil }
-        let clack = sounds.filter { $0.macMs >= click + clackWindowMs.after && $0.macMs <= click + clackWindowMs.within }
-            .max { $0.loudnessDb < $1.loudnessDb }?.macMs
-        return (click, clack)
+    /// Each press's click, found by agreement: one switch actuates at the same offset from its electrical press every
+    /// time, while room noise (several onsets a second) and a click's own ringing land anywhere. So the key's click
+    /// offset is the one most presses have an onset near, and each press's click is its onset nearest that offset.
+    private static func clicks(after presses: [Double], in sounds: [SessionSound]) -> [(click: Double, clack: Double?)?] {
+        let candidates = presses.map { press in
+            sounds.filter { $0.macMs >= press - clickWindowMs.before && $0.macMs <= press + clickWindowMs.after }
+                .map { $0.macMs - press }
+        }
+        let offsets = candidates.flatMap { $0 }
+        func agreeing(_ offset: Double) -> Int {
+            candidates.filter { $0.contains { abs($0 - offset) <= clickAgreementMs } }.count
+        }
+        guard let agreed = offsets.max(by: { agreeing($0) < agreeing($1) }) else { return presses.map { _ in nil } }
+        return zip(presses, candidates).map { press, offsets in
+            guard let offset = offsets.filter({ abs($0 - agreed) <= clickAgreementMs }).min(by: { abs($0 - agreed) < abs($1 - agreed) })
+            else { return nil }
+            let click = press + offset
+            let clack = sounds.first { $0.macMs >= click + clackWindowMs.after && $0.macMs <= click + clackWindowMs.within }?.macMs
+            return (click, clack)
+        }
     }
 
     private static func posture(_ postures: [ThumbPosture]) -> Posture? {
