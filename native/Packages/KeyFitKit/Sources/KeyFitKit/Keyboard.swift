@@ -75,6 +75,9 @@ public struct BoardClock: Sendable {
     private var samples: [Sample] = []
     private var lastBoardMs: Double?
     private let windowMs: Double
+    /// Fewer lines than this give a soonest arrival that is not yet typical: just after the keyboard was plugged
+    /// in, three lines gave a 4.9 ms bound where five or more gave under 2 ms.
+    public static let fewestSamples = 5
 
     public init(windowMs: Double = 60_000) {
         self.windowMs = windowMs
@@ -95,7 +98,7 @@ public struct BoardClock: Sendable {
     }
 
     public var estimate: Estimate? {
-        guard samples.count >= 3, let soonest = samples.map(\.gapMs).min() else { return nil }
+        guard samples.count >= Self.fewestSamples, let soonest = samples.map(\.gapMs).min() else { return nil }
         let delays = samples.map { $0.gapMs - soonest }.sorted()
         return Estimate(offsetMs: soonest, errorMs: delays[delays.count / 2])
     }

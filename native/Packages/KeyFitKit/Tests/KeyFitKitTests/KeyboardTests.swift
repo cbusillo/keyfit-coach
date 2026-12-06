@@ -14,7 +14,8 @@ import Testing
     #expect(KeyboardLine("hello from QMK") == nil)
 }
 
-/// Breaks when a late line drags the offset, or when the board restarting keeps its old clock.
+/// Breaks when a late line drags the offset, when the board restarting keeps its old clock, or when an estimate is
+/// published from too few lines.
 @Test func boardClockTrustsTheSoonestLineAndForgetsARestart() {
     var clock = BoardClock()
     // Board time 0 is Mac time 10,000; lines arrive 1 to 9 ms late.
@@ -25,8 +26,10 @@ import Testing
     #expect(clock.macMs(fromBoard: 5000) == 15_001)
 
     // Plugged back in: its clock starts near zero, and the old samples must not count.
-    for board in [10.0, 1010, 2010] {
+    for board in [10.0, 1010, 2010, 3010] {
         clock.add(boardMs: board, macMs: 50_000 + board + 1)
     }
+    #expect(clock.estimate == nil)
+    clock.add(boardMs: 4010, macMs: 54_011)
     #expect(clock.estimate?.offsetMs == 50_001)
 }
