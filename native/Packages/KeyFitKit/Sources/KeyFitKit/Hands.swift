@@ -2,18 +2,30 @@ import Foundation
 
 /// One hand the tracker found in a frame.
 public struct TrackedHand: Codable, Equatable, Sendable {
-    /// 21 points in picture coordinates (0 to 1).
+    /// 21 points in picture coordinates (0 to 1); empty from the headset, which has no picture.
     public var landmarks: [[Double]]
     public var thumb: ThumbPosture?
     /// MediaPipe's own "Left" or "Right". Recorded, not trusted: it assumes a mirrored front-facing camera.
     public var trackerLabel: String?
     public var trackerScore: Double?
+    /// Which hand this is, from a tracker that knows (the headset). Cameras leave it nil and use `HandSides`.
+    public var side: HandSides.Side?
+    /// The 21 points in MediaPipe's order, in metres in the headset's world (y up); nil from cameras.
+    public var world: [[Double]]?
+    /// Indexes of points in `world` that the headset placed without seeing them.
+    public var inferred: [Int]?
 
-    public init(landmarks: [[Double]], thumb: ThumbPosture?, trackerLabel: String?, trackerScore: Double?) {
+    public init(
+        landmarks: [[Double]], thumb: ThumbPosture?, trackerLabel: String?, trackerScore: Double?,
+        side: HandSides.Side? = nil, world: [[Double]]? = nil, inferred: [Int]? = nil
+    ) {
         self.landmarks = landmarks
         self.thumb = thumb
         self.trackerLabel = trackerLabel
         self.trackerScore = trackerScore
+        self.side = side
+        self.world = world
+        self.inferred = inferred
     }
 
     public var wristX: Double? { landmarks.first?.first }
@@ -36,6 +48,7 @@ public struct HandSides: Codable, Equatable, Sendable {
 
     /// Which hand this is, by its wrist: on the right hand's side of the divide it is the right hand.
     public func hand(_ tracked: TrackedHand) -> Side? {
+        if let side = tracked.side { return side }
         guard let x = tracked.wristX else { return nil }
         let onRightHandSide = rightHandOn == .right ? x > divide : x < divide
         return onRightHandSide ? .right : .left

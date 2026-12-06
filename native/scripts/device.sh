@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds and installs the KeyFit apps from the command line. Once running, the Mac app runs the cameras over the
 # network, so these are for installing updates.
-#   scripts/device.sh build <device>     (KeyFit Camera for that iPhone or iPad)
+#   scripts/device.sh build <device>     (KeyFit Camera for an iPhone or iPad, KeyFit Vision for a Vision Pro)
 #   scripts/device.sh install <device>
 #   scripts/device.sh start <device> [app arguments]   (launches it in front and returns; it keeps running)
 #   scripts/device.sh status <device>   (locked or not, app installed, app running; changes nothing)
@@ -10,9 +10,18 @@
 # with the team, so its first build needs Xcode signed in to the paid team's account.
 set -eu
 native="$(cd "$(dirname "$0")/.." && pwd)"
-bundle=com.shinycomputers.keyfit.camera
 derived="${KEYFIT_DERIVED_DATA:-$native/build}"
-app="$derived/Build/Products/Debug-iphoneos/KeyFitCamera.app"
+
+# Which app a device runs: KeyFit Vision on a Vision Pro, KeyFit Camera on an iPhone or iPad.
+pick_app() {
+    if xcrun devicectl device info details --device "$1" 2>/dev/null | grep -qi "platform: visionOS"; then
+        scheme=KeyFitVision bundle=com.shinycomputers.keyfit.vision
+        app="$derived/Build/Products/Debug-xros/KeyFitVision.app"
+    else
+        scheme=KeyFitCamera bundle=com.shinycomputers.keyfit.camera
+        app="$derived/Build/Products/Debug-iphoneos/KeyFitCamera.app"
+    fi
+}
 
 # The paid team, read from its distribution certificate so this repository never names it.
 team() {
@@ -24,16 +33,20 @@ team() {
 # Exits non-zero with a plain instruction when the device is locked, since a locked device refuses every launch.
 require_unlocked() {
     if xcrun devicectl device info lockState --device "$1" 2>&1 | grep -q "passcodeRequired: true"; then
-        echo "Device locked: unlock it once and bring KeyFit Camera to the front. The app then keeps it awake." >&2
+        echo "Device locked: unlock it once and bring the KeyFit app to the front. The app then keeps it awake." >&2
         exit 3
     fi
 }
 
 case "${1:-}" in
+build | install | start | status) pick_app "$2" ;;
+esac
+
+case "${1:-}" in
 build)
-    "$native/scripts/fetch-models.sh"
+    [ "$scheme" = KeyFitCamera ] && "$native/scripts/fetch-models.sh"
     (cd "$native" && xcodegen generate --quiet)
-    xcodebuild -project "$native/KeyFit.xcodeproj" -scheme KeyFitCamera -configuration Debug \
+    xcodebuild -project "$native/KeyFit.xcodeproj" -scheme "$scheme" -configuration Debug \
         -destination "id=$2" -derivedDataPath "$derived" -allowProvisioningUpdates \
         DEVELOPMENT_TEAM="$(team)" build -quiet
     echo "built $app"
@@ -49,7 +62,7 @@ start)
     ;;
 status)
     if xcrun devicectl device info lockState --device "$2" 2>&1 | grep -q "passcodeRequired: true"; then
-        echo "locked: yes. Unlock it once and bring KeyFit Camera to the front; the app then keeps it awake."
+        echo "locked: yes. Unlock it once and bring the KeyFit app to the front."
     else
         echo "locked: no"
     fi
@@ -58,7 +71,7 @@ status)
     else
         echo "app installed: no"
     fi
-    if xcrun devicectl device info processes --device "$2" 2>&1 | grep -q "KeyFitCamera.app"; then
+    if xcrun devicectl device info processes --device "$2" 2>&1 | grep -q "$(basename "$app")"; then
         echo "app running: yes"
     else
         echo "app running: no"

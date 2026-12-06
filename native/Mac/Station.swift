@@ -65,15 +65,17 @@ final class DeviceRow: @MainActor Identifiable {
             if state?.reason == "locking", !lockSeen, locked != true { return "locked: unlock it once" }
             switch locked {
             case true?: return "locked: unlock it once"
-            case false?: return "unlocked, but KeyFit Camera is not in front"
+            case false?: return "unlocked, but the KeyFit app is not in front"
             case nil: return "not reachable: \(note)"
             }
         }
+        // A headset reports hand tracking where a camera reports its camera.
+        let sensor = role == .headset ? "hand tracking" : "the camera"
         if let access = state?.cameraAccess, access == "denied" || access == "restricted" {
-            return "camera not allowed: allow it in Settings on the device"
+            return "\(sensor) not allowed: allow it in Settings on the device"
         }
-        if state?.cameraAccess == "notDetermined" { return "allow the camera once on the device" }
-        guard camera?.running == true else { return "connected, camera off" }
+        if state?.cameraAccess == "notDetermined" { return "allow \(sensor) once on the device" }
+        guard camera?.running == true else { return "connected, \(sensor) off" }
         guard let stats else { return "starting" }
         if stats.brightness == 0 { return "camera blocked: the picture is black" }
         return stats.handsPerSecond > 0 ? "tracking" : "no hand"
@@ -267,13 +269,13 @@ final class Station {
         }
         let key = LinkKey.make(deviceID: candidate.udid, name: name)
         do {
-            try await DeviceTools.deliver(key)
+            try await DeviceTools.deliver(key, app: candidate.app)
             try Self.save(rows.map(\.key) + [key])
             add(key, wanted: CaptureSettings())
             candidates.removeAll { $0.udid == candidate.udid }
             notice = "Approved \(name)."
         } catch {
-            notice = "Could not approve \(candidate.model): \(error). Unlock it, and check KeyFit Camera is installed."
+            notice = "Could not approve \(candidate.model): \(error). Unlock it, and check the KeyFit app is installed."
         }
     }
 
@@ -343,7 +345,7 @@ final class Station {
 
     func bringToFront(_ row: DeviceRow) async {
         do {
-            try await DeviceTools.bringToFront(row.id)
+            try await DeviceTools.bringToFront(row.id, app: DeviceTools.app(forModel: row.hello?.model))
         } catch {
             notice = "Could not bring KeyFit Camera to the front on \(row.key.name): \(error)"
         }
@@ -622,7 +624,7 @@ final class Station {
             if let clock = row.clock { fields["clockErrorMs"] = clock.errorMs }
             if let camera = row.camera { fields["running"] = camera.running }
             fields["hands"] = row.hands.map { hand -> String in
-                let side = row.handSides?.hand(hand)?.rawValue ?? "unlabelled"
+                let side = (hand.side ?? row.handSides?.hand(hand))?.rawValue ?? "unlabelled"
                 return String(format: "%@ (wrist x %.2f, tracker says %@)", side, hand.wristX ?? -1, hand.trackerLabel ?? "?")
             }
             if let sides = row.handSides { fields["rightHandOn"] = sides.rightHandOn.rawValue }

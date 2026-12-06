@@ -1,8 +1,9 @@
 import Foundation
 
 /// Where a camera looks from. The front camera sees the thumb tip go down to the key; the one above sees it stop.
+/// The headset sees the hands in 3D and times a press by the tip's lowest height.
 public enum CameraRole: String, Codable, CaseIterable, Sendable {
-    case front, above
+    case front, above, headset
 }
 
 /// A summary of some measurements: the middle value and the middle half, or the mean and its spread.
@@ -142,9 +143,15 @@ public struct SessionFrame: Sendable {
 
     /// The thumb of the hand on `side`: from `hands` when the frame has them (nil unless exactly one hand is on that
     /// side), else the single-hand `thumb` of older sessions.
+    /// Hands that know their own side (the headset's) need no `HandSides`.
     func thumb(on side: HandSides.Side?, sides: HandSides?) -> ThumbPosture? {
         guard !hands.isEmpty else { return thumb }
-        guard let side, let sides else { return nil }
+        guard let side else { return nil }
+        if hands.allSatisfy({ $0.side != nil }) {
+            let matching = hands.filter { $0.side == side }
+            return matching.count == 1 ? matching[0].thumb : nil
+        }
+        guard let sides else { return nil }
         return sides.pick(side, from: hands)?.thumb
     }
 }
@@ -308,6 +315,11 @@ extension SessionReport {
             switch role {
             case .front:
                 if let lowest = window.max(by: { $0.thumb!.tip[1] < $1.thumb!.tip[1] }) { timings.append(lowest.macMs - press) }
+            case .headset:
+                // The tip's third coordinate is its height in the headset's world.
+                if let lowest = window.filter({ $0.thumb!.tip.count > 2 }).min(by: { $0.thumb!.tip[2] < $1.thumb!.tip[2] }) {
+                    timings.append(lowest.macMs - press)
+                }
             case .above:
                 let speeds = zip(window, window.dropFirst()).compactMap { a, b -> (Double, Double)? in
                     let dt = b.macMs - a.macMs
@@ -321,10 +333,10 @@ extension SessionReport {
         var view = View(camera: camera, role: role, seen: seen, timingMs: Spread(timings))
         view.atClick = posture(atClick)
         view.cueMinusClickMs = Spread(cueMinusClick)
-        if role != nil {
-            view.timingWarning = role == .above
-                ? "unreliable: the slowest moment near the press is often the thumb resting before it"
-                : "unreliable until checked against the switch click"
+        switch role {
+        case .above?: view.timingWarning = "unreliable: the slowest moment near the press is often the thumb resting before it"
+        case .front?, .headset?: view.timingWarning = "unreliable until checked against the switch click"
+        case nil: break
         }
         view.base = Spread(postures.map(\.flexion.base))
         view.middle = Spread(postures.map(\.flexion.middle))
@@ -332,9 +344,9 @@ extension SessionReport {
         view.spread = Spread(postures.map(\.spread))
         if !postures.isEmpty {
             let tips = postures.map(\.tip)
-            let mean = [tips.map { $0[0] }.reduce(0, +) / Double(tips.count), tips.map { $0[1] }.reduce(0, +) / Double(tips.count)]
+            let mean = (0..<(tips.map(\.count).min() ?? 0)).map { axis in tips.map { $0[axis] }.reduce(0, +) / Double(tips.count) }
             view.tip = mean
-            view.tipScatter = tips.map { hypot($0[0] - mean[0], $0[1] - mean[1]) }.reduce(0, +) / Double(tips.count)
+            view.tipScatter = tips.map { distance($0, mean) }.reduce(0, +) / Double(tips.count)
         }
         return view
     }
@@ -349,7 +361,7 @@ extension SessionReport {
                           let tipA = a.tip, let tipB = b.tip, let scatterA = a.tipScatter, let scatterB = b.tipScatter,
                           (a.base?.count ?? 0) >= 3, (b.base?.count ?? 0) >= 3
                     else { continue }
-                    let distance = hypot(tipA[0] - tipB[0], tipA[1] - tipB[1])
+                    let distance = Self.distance(tipA, tipB)
                     let scatter = (scatterA + scatterB) / 2
                     comparisons.append(Comparison(
                         first: first.key, second: second.key, camera: a.camera, tipDistance: distance,
@@ -359,5 +371,10 @@ extension SessionReport {
             }
         }
         return comparisons
+    }
+
+    /// Straight-line distance over the axes both tips have: two in a picture, three in the headset's world.
+    static func distance(_ a: [Double], _ b: [Double]) -> Double {
+        zip(a, b).map { ($0 - $1) * ($0 - $1) }.reduce(0, +).squareRoot()
     }
 }

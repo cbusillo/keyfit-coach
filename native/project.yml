@@ -5,6 +5,7 @@ options:
   deploymentTarget:
     iOS: "26.0"
     macOS: "26.0"
+    visionOS: "26.0"
 packages:
   MediaPipeTasks:
     url: https://github.com/google-ai-edge/mediapipe
@@ -68,6 +69,36 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
+  KeyFitVision:
+    type: application
+    platform: visionOS
+    sources:
+      - path: Vision
+      # The same outbox as the cameras: standing messages wait for the link, the rest go straight to the Mac.
+      - path: Camera/Outbox.swift
+    dependencies:
+      - package: KeyFitKit
+    info:
+      path: Generated/KeyFitVision-Info.plist
+      properties:
+        CFBundleDisplayName: KeyFit Vision
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSHandsTrackingUsageDescription: KeyFit Vision sends your hand joint positions, never images, to the KeyFit app on your Mac to measure your thumbs on the keyboard.
+        NSLocalNetworkUsageDescription: KeyFit Vision sends hand positions, never images, to the KeyFit app on your Mac.
+        NSBonjourServices:
+          - _keyfit._tcp
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UIApplicationPreferredDefaultSceneSessionRole: UIWindowSceneSessionRoleApplication
+          UISceneConfigurations: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.shinycomputers.keyfit.vision
+        PRODUCT_NAME: KeyFitVision
+        TARGETED_DEVICE_FAMILY: "7"
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
   KeyFit:
     type: application
     platform: macOS
@@ -107,3 +138,7 @@ schemes:
     build:
       targets:
         KeyFit: all
+  KeyFitVision:
+    build:
+      targets:
+        KeyFitVision: all

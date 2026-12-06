@@ -110,6 +110,7 @@ struct DeviceView: View {
                     Text("Role not set").tag(CameraRole?.none)
                     Text("Front").tag(CameraRole?.some(.front))
                     Text("Above").tag(CameraRole?.some(.above))
+                    Text("Headset").tag(CameraRole?.some(.headset))
                 }
                 .labelsHidden()
                 .fixedSize()
@@ -197,7 +198,7 @@ struct ReportView: View {
         var parts = ["\(view.camera) (\(view.role?.rawValue ?? "role not set")): hand at \(view.seen) of \(presses)"]
         if let timing = view.timingMs {
             parts.append(String(format: "%@ %+.0f ms (middle half %+.0f to %+.0f)",
-                                view.role == .front ? "lowest point" : "tip stops", timing.median, timing.lowerQuarter, timing.upperQuarter))
+                                view.role == .above ? "tip stops" : "lowest point", timing.median, timing.lowerQuarter, timing.upperQuarter))
             if let warning = view.timingWarning { parts.append("timing \(warning)") }
         }
         if let base = view.base, let middle = view.middle, let last = view.last, let spread = view.spread {
