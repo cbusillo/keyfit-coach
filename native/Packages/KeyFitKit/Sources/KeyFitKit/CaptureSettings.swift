@@ -27,6 +27,11 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
     /// whole frame. The tracker shrinks what it is given, so a crop around the keyboard makes the hands larger in
     /// its input. Hands are always reported in whole-frame coordinates.
     public var trackCrop: [Double]?
+    /// Hide the device's own preview and dim its screen while running, to save power. The screen comes back when
+    /// the camera stops.
+    public var dimScreen = false
+    /// Run the hand tracker; off only to measure what tracking costs.
+    public var track = true
     /// Record sound onsets (switch clicks) alongside the video. Off unless asked for.
     public var sound = false
 
@@ -60,6 +65,8 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
         focus = value("-focus").flatMap(Double.init)
         if let width = value("-previewWidth").flatMap(Double.init) { previewWidth = width }
         if let quality = value("-previewQuality").flatMap(Double.init) { previewQuality = quality }
+        if let dim = value("-dimScreen") { dimScreen = dim == "true" }
+        if let track = value("-track") { self.track = track != "false" }
         trackCrop = value("-trackCrop").map { $0.split(separator: ",").compactMap { Double($0) } }.flatMap { $0.count == 4 ? $0 : nil }
         if let pickUp = value("-pickup").flatMap(Double.init) { self.pickUp = pickUp }
         if let sound = value("-sound") { self.sound = sound == "true" }

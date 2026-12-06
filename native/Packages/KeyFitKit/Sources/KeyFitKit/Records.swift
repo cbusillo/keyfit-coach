@@ -54,6 +54,8 @@ public struct StatsRecord: Codable, Equatable, Sendable {
     public var onsetsPerSecond: Double?
     /// "locked", "continuous" or "auto", and where the lens sits (0 near to 1 far).
     public var focusMode: String?
+    /// Preview pictures sent to the Mac in the last second.
+    public var picturesPerSecond: Double?
     public var lensPosition: Double?
     /// The nearest the lens can focus, in millimetres.
     public var minimumFocusMm: Double?
@@ -132,6 +134,16 @@ public struct DeviceStateRecord: Codable, Equatable, Sendable {
     /// True while the app keeps the screen from sleeping (only possible while it is in front).
     public var screenAwake: Bool
     public var screenBrightness: Double?
+    /// Power, every 30 seconds while running: battery 0 to 100 (whole percent on iOS), unplugged, charging or
+    /// full, thermal state (nominal, fair, serious, critical), Low Power Mode, and this app's CPU use over the last
+    /// interval as a share of one core.
+    public var batteryPercent: Double?
+    public var batteryState: String?
+    public var thermal: String?
+    public var lowPower: Bool?
+    public var cpuPercent: Double?
+    /// Whether the device's own preview is hidden and its screen dimmed.
+    public var screenDimmed: Bool?
 
     public init(
         wallMs: Double, reason: String, cameraAccess: String, microphoneAccess: String? = nil, unlocked: Bool, appState: String,

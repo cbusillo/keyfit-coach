@@ -39,6 +39,7 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
     private static let sharpnessEvery = 30
     private var sharp: (full: Double, preview: Double, hand: Double?)?
     private var sharpInFlight = false
+    private var picturesSent = FrameStats()
     private let sharpQueue = DispatchQueue(label: "keyfit.sharpness", qos: .utility)
     /// The last tracked hand's bounding box in picture coordinates, for its sharpness.
     private var lastHandBox: CGRect?
@@ -183,6 +184,7 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
                 options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: quality]
             )
             if let jpeg {
+                queue.async { [self] in picturesSent.add(frameAt: result.captureS) }
                 outbox.send(.picture(CameraPicture(jpeg: jpeg, captureS: result.captureS, wallMs: result.wallMs, hands: hands)))
             }
             queue.async { [self] in pictureInFlight = false }
@@ -328,6 +330,7 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
             pickUp: tracker?.pickUp,
             trackMs: lastTrackMs.map { ($0 * 10).rounded() / 10 }
         )
+        record.picturesPerSecond = picturesOn ? (picturesSent.framesPerSecond * 10).rounded() / 10 : 0
         record.focusMode = switch device.focusMode {
         case .locked: "locked"
         case .continuousAutoFocus: "continuous"
@@ -377,7 +380,7 @@ extension CaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate {
         if watching != nil, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) {
             measure(pixels, captureS: captureS)
         }
-        tracker?.submitIfIdle(sampleBuffer, captureS: captureS)
+        if settings.track { tracker?.submitIfIdle(sampleBuffer, captureS: captureS) }
         writeStatsIfDue(now: captureS)
     }
 

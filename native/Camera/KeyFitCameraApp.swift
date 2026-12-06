@@ -16,11 +16,17 @@ struct ContentView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            PreviewView(session: model.engine.session, hand: model.running ? model.hand : nil, showsNoHand: model.running) { point in
-                model.engine.mark(label: model.markLabel, point: point)
+            if model.running, model.settings.dimScreen {
+                // Nothing drawn while dimmed: the preview and its hand overlay redraw every tracked frame.
+                Color.black.overlay(Text("Preview hidden to save power").foregroundStyle(.gray))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                PreviewView(session: model.engine.session, hand: model.running ? model.hand : nil, showsNoHand: model.running) { point in
+                    model.engine.mark(label: model.markLabel, point: point)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(.black)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.black)
             Text(model.status).font(.footnote.monospacedDigit())
             controls
         }
