@@ -36,7 +36,7 @@ SERVED_DIRECTORIES = ("web", "layout", "firmware")
 DEFAULT_PORT = 8765
 MAX_BODY_BYTES = 64 * 1024
 PAGE_LOAD_CONNECTIONS = 128
-SHORT_PATHS = {"/": "/web/", "/camera": "/web/remote.html", "/ipad": "/web/remote.html"}
+SHORT_PATHS = {"/": "/web/", "/camera": "/web/remote.html", "/ipad": "/web/remote.html", "/probe": "/web/probe.html"}
 PROXY_USER_HEADER = "X-authentik-username"
 REMOTE_UPLOAD = "/api/remote/frames"
 

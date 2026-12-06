@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>KeyFit coach: camera probe</title>
+        <link rel="stylesheet" href="app.css" />
+        <script type="module" src="js/probe.js"></script>
+    </head>
+    <body>
+        <header><h1>KeyFit coach: camera probe</h1></header>
+        <main>
+            <section id="panel">
+                <p class="hint">
+                    This page tries the camera a few different ways to find out why it sends a black
+                    picture. It keeps no video; it saves only brightness numbers and settings on the
+                    Mac. Close the camera page on this device first.
+                </p>
+                <p id="probe-status" class="prompt">Starting…</p>
+                <button id="probe-run" class="big-tap" hidden>Run the tests</button>
+                <ol id="probe-log" class="hint"></ol>
+                <div id="probe-videos"></div>
+            </section>
+        </main>
+    </body>
+</html>

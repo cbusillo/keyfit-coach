@@ -535,3 +535,13 @@ th {
 .baseline-text .next.wrong {
     background: #8b3a3a;
 }
+
+.probe-video {
+    width: 160px;
+    margin: 4px;
+}
+
+.probe-video.offscreen {
+    position: fixed;
+    left: -10000px;
+}
