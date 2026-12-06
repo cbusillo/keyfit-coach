@@ -1,7 +1,8 @@
 import Foundation
 
 /// What the camera should do. Launch arguments can set every field, so an agent can run a device without touching it:
-/// `-lens wide|ultraWide|telephoto|dual|dualWide|triple -fps 120 -shutter 0.002 -iso 800 -zoom 1.5 -pickup 0.5 -autostart`.
+/// `-lens wide|ultraWide|telephoto|dual|dualWide|triple -fps 120 -shutter 0.002 -iso 800 -zoom 1.5 -pickup 0.5 -focus 0.6
+/// -autostart`.
 public struct CaptureSettings: Codable, Equatable, Sendable {
     public var lens: Lens = .wide
     public var framesPerSecond = 60
@@ -10,6 +11,9 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
     /// Locked ISO; used only with a locked shutter. Nil keeps the current ISO.
     public var iso: Double?
     public var zoom = 1.0
+    /// Focus locked at this lens position (0 near to 1 far); nil leaves autofocus running. Autofocus follows what is
+    /// nearest or largest, such as hands coming and going over the keys, so a fixtured camera locks it.
+    public var focus: Double?
     /// How sure the hand detector must be to pick up a hand that is not yet tracked. Keeping a tracked hand uses its
     /// own thresholds, which this does not change.
     public var pickUp = 0.7
@@ -44,6 +48,7 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
         shutter = value("-shutter").flatMap(Double.init)
         iso = value("-iso").flatMap(Double.init)
         if let zoom = value("-zoom").flatMap(Double.init) { self.zoom = zoom }
+        focus = value("-focus").flatMap(Double.init)
         if let pickUp = value("-pickup").flatMap(Double.init) { self.pickUp = pickUp }
         if let sound = value("-sound") { self.sound = sound == "true" }
         autostart = arguments.contains("-autostart")

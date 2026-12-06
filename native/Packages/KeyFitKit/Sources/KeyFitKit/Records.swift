@@ -52,6 +52,16 @@ public struct StatsRecord: Codable, Equatable, Sendable {
     public var microphone: Bool?
     /// Sound onsets found in the last second.
     public var onsetsPerSecond: Double?
+    /// "locked", "continuous" or "auto", and where the lens sits (0 near to 1 far).
+    public var focusMode: String?
+    public var lensPosition: Double?
+    /// The nearest the lens can focus, in millimetres.
+    public var minimumFocusMm: Double?
+    /// Sharpness: variance of the Laplacian of brightness over the whole frame at full resolution, the same at the
+    /// preview's width, and inside the last tracked hand at full resolution. Higher is sharper; compare like with like.
+    public var sharpness: Double?
+    public var sharpnessAtPreviewWidth: Double?
+    public var handSharpness: Double?
 
     public init(
         wallMs: Double, lens: String, format: String, requestedFps: Int, framesPerSecond: Double, gapJitterMs: Double,

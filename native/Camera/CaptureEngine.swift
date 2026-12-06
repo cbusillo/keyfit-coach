@@ -37,6 +37,12 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
     var onHand: (@Sendable ([[Double]]?) -> Void)?
 
     private static let brightnessEvery = 15
+    private static let sharpnessEvery = 30
+    private var sharp: (full: Double, preview: Double, hand: Double?)?
+    private var sharpInFlight = false
+    private let sharpQueue = DispatchQueue(label: "keyfit.sharpness", qos: .utility)
+    /// The last tracked hand's bounding box in picture coordinates, for its sharpness.
+    private var lastHandBox: CGRect?
     private static let statsEverySeconds = 1.0
     private static let wantedWidth: Int32 = 1920
 
@@ -250,7 +256,11 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
         }
         let zoom = min(max(wanted.zoom, Double(device.minAvailableVideoZoomFactor)), Double(device.maxAvailableVideoZoomFactor))
         device.videoZoomFactor = CGFloat(zoom)
-        if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
+        if let focus = wanted.focus, device.isLockingFocusWithCustomLensPositionSupported {
+            device.setFocusModeLocked(lensPosition: Float(min(max(focus, 0), 1)))
+        } else if device.isFocusModeSupported(.continuousAutoFocus) {
+            device.focusMode = .continuousAutoFocus
+        }
         if let shutter = wanted.shutter, device.isExposureModeSupported(.custom) {
             let format = device.activeFormat
             let seconds = min(max(shutter, format.minExposureDuration.seconds), format.maxExposureDuration.seconds)
@@ -276,6 +286,10 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
         queue.async { [self] in
             tracked.add(frameAt: result.captureS)
             if !result.hands.isEmpty { withHand.add(frameAt: result.captureS) }
+            lastHandBox = result.hands.first.map { hand in
+                let xs = hand.landmarks.map { $0[0] }, ys = hand.landmarks.map { $0[1] }
+                return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+            }
             lastTrackMs = result.trackMs
             let record = FrameRecord(
                 captureS: result.captureS,
@@ -313,6 +327,18 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
             pickUp: tracker?.pickUp,
             trackMs: lastTrackMs.map { ($0 * 10).rounded() / 10 }
         )
+        record.focusMode = switch device.focusMode {
+        case .locked: "locked"
+        case .continuousAutoFocus: "continuous"
+        default: "auto"
+        }
+        record.lensPosition = (Double(device.lensPosition) * 1000).rounded() / 1000
+        record.minimumFocusMm = Double(device.minimumFocusDistance)
+        if let sharp {
+            record.sharpness = (sharp.full * 10).rounded() / 10
+            record.sharpnessAtPreviewWidth = (sharp.preview * 10).rounded() / 10
+            record.handSharpness = sharp.hand.map { ($0 * 10).rounded() / 10 }
+        }
         if settings.sound {
             record.microphone = lastAudioS.map { captureS - $0 < 1 } ?? false
             record.onsetsPerSecond = onsetTimes.framesPerSecond
@@ -333,6 +359,19 @@ extension CaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate {
         frameCount += 1
         if frameCount % Self.brightnessEvery == 0, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) {
             brightness = Brightness.mean(of: pixels)
+        }
+        if frameCount % Self.sharpnessEvery == 0, !sharpInFlight, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) {
+            // Off the capture queue: a full-resolution pass takes longer than a frame.
+            sharpInFlight = true
+            nonisolated(unsafe) let pixelBuffer = pixels
+            let hand = lastHandBox
+            sharpQueue.async { [self] in
+                let measured = Brightness.sharpness(of: pixelBuffer, previewWidth: Int(Self.pictureWidth), hand: hand)
+                queue.async { [self] in
+                    sharp = measured
+                    sharpInFlight = false
+                }
+            }
         }
         if watching != nil, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) {
             measure(pixels, captureS: captureS)
