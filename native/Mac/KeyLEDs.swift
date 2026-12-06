@@ -16,8 +16,8 @@ final class LEDSender: @unchecked Sendable {
     var onResult: (@Sendable (String) -> Void)?
 
     static let count = 98
-
     func want(_ colors: [Int: Color]) {
+        let colors = LEDBudget.capped(colors)
         let start = lock.withLock { () -> Bool in
             wanted = colors
             guard !busy, !refused else { return false }
