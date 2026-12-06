@@ -40,6 +40,11 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
     public var pressWindow: [Double]?
     /// The width the buffered frames are kept at; landmarks still come back in whole-frame coordinates.
     public var bufferWidth = 960.0
+    /// Measure focus sharpness every 30 frames (a full-resolution pass on the CPU).
+    public var measureSharpness = true
+    /// Give the tracker the frame shrunk to this width; nil gives it the full frame. MediaPipe converts every frame
+    /// it is given on the CPU, which was a fifth of the app's CPU at 1080p (profile, December 6).
+    public var trackWidth: Double?
     /// Record sound onsets (switch clicks) alongside the video. Off unless asked for.
     public var sound = false
 
@@ -61,7 +66,7 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case lens, framesPerSecond, shutter, iso, zoom, focus, pickUp, autostart, previewWidth, previewQuality, trackCrop, dimScreen, track, trackRate, pressWindow, bufferWidth, sound
+        case lens, framesPerSecond, shutter, iso, zoom, focus, pickUp, autostart, previewWidth, previewQuality, trackCrop, dimScreen, track, trackRate, pressWindow, bufferWidth, sound, measureSharpness, trackWidth
     }
 
     /// Every field is optional on the wire and falls back to its default, so a Mac and a device built from different
@@ -85,6 +90,8 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
         if let value = try container.decodeIfPresent(Double.self, forKey: .trackRate) { trackRate = value }
         if let value = try container.decodeIfPresent([Double].self, forKey: .pressWindow) { pressWindow = value }
         if let value = try container.decodeIfPresent(Double.self, forKey: .bufferWidth) { bufferWidth = value }
+        if let value = try container.decodeIfPresent(Bool.self, forKey: .measureSharpness) { measureSharpness = value }
+        if let value = try container.decodeIfPresent(Double.self, forKey: .trackWidth) { trackWidth = value }
         if let value = try container.decodeIfPresent(Bool.self, forKey: .sound) { sound = value }
     }
 
@@ -106,6 +113,8 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
         trackRate = value("-trackRate").flatMap(Double.init)
         pressWindow = value("-pressWindow").map { $0.split(separator: ",").compactMap { Double($0) } }.flatMap { $0.count == 2 ? $0 : nil }
         if let width = value("-bufferWidth").flatMap(Double.init) { bufferWidth = width }
+        if let measure = value("-measureSharpness") { measureSharpness = measure != "false" }
+        trackWidth = value("-trackWidth").flatMap(Double.init)
         trackCrop = value("-trackCrop").map { $0.split(separator: ",").compactMap { Double($0) } }.flatMap { $0.count == 4 ? $0 : nil }
         if let pickUp = value("-pickup").flatMap(Double.init) { self.pickUp = pickUp }
         if let sound = value("-sound") { self.sound = sound == "true" }

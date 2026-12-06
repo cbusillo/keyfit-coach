@@ -84,6 +84,7 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
                 tracker = HandTracker(pickUp: wanted.pickUp) { [weak self] result in self?.trackerFinished(result) }
             }
             tracker?.crop = wanted.trackCrop
+            tracker?.width = wanted.trackWidth
             if let window = wanted.pressWindow, window.count == 2 {
                 if pressWindows == nil || pressWindowKey != "\(wanted.bufferWidth),\(wanted.pickUp)" {
                     let outbox = outbox
@@ -381,7 +382,7 @@ extension CaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate {
         if frameCount % Self.brightnessEvery == 0, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) {
             brightness = Brightness.mean(of: pixels)
         }
-        if frameCount % Self.sharpnessEvery == 0, !sharpInFlight, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) {
+        if settings.measureSharpness, frameCount % Self.sharpnessEvery == 0, !sharpInFlight, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) {
             // Off the capture queue: a full-resolution pass takes longer than a frame.
             sharpInFlight = true
             nonisolated(unsafe) let pixelBuffer = pixels

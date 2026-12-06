@@ -45,6 +45,8 @@ final class HandTracker: @unchecked Sendable {
     /// The part of the frame to track, [x, y, width, height] in picture coordinates; nil for the whole frame. Set
     /// from the capture queue, read there in `submitIfIdle`.
     var crop: [Double]?
+    /// Shrink what the tracker is given to this width; nil for the full resolution.
+    var width: Double?
     private let cropContext = CIContext(options: [.useSoftwareRenderer: false])
     private var cropPool: CVPixelBufferPool?
     private var cropPoolSize = (0, 0)
@@ -103,8 +105,8 @@ final class HandTracker: @unchecked Sendable {
         }
         guard accepted else { return false }
         do {
-            let image = try next.crop.flatMap { cropped(pixels, to: $0) }.map { try MPImage(pixelBuffer: $0) }
-                ?? MPImage(sampleBuffer: sampleBuffer)
+            let image = try (next.crop != nil || width != nil ? cropped(pixels, to: next.crop ?? [0, 0, 1, 1]) : nil)
+                .map { try MPImage(pixelBuffer: $0) } ?? MPImage(sampleBuffer: sampleBuffer)
             try landmarker.detectAsync(image: image, timestampInMilliseconds: Int(captureS * 1000))
         } catch {
             pending.withLock { $0 = nil }
@@ -120,7 +122,8 @@ final class HandTracker: @unchecked Sendable {
         let rect = CGRect(x: crop[0] * Double(width), y: crop[1] * Double(height), width: crop[2] * Double(width), height: crop[3] * Double(height))
             .integral.intersection(CGRect(x: 0, y: 0, width: width, height: height))
         guard rect.width >= 16, rect.height >= 16 else { return nil }
-        let size = (Int(rect.width), Int(rect.height))
+        let shrink = min(1, (self.width ?? rect.width) / rect.width)
+        let size = (Int((rect.width * shrink).rounded()), Int((rect.height * shrink).rounded()))
         if cropPool == nil || cropPoolSize != size {
             let attributes: [String: Any] = [
                 kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
@@ -134,7 +137,8 @@ final class HandTracker: @unchecked Sendable {
         guard let pool = cropPool, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &output) == kCVReturnSuccess, let output else { return nil }
         // Core Image's origin is the bottom left; picture coordinates start at the top.
         let flipped = CGRect(x: rect.minX, y: Double(height) - rect.maxY, width: rect.width, height: rect.height)
-        let image = CIImage(cvPixelBuffer: pixels).cropped(to: flipped).transformed(by: CGAffineTransform(translationX: -flipped.minX, y: -flipped.minY))
+        let image = CIImage(cvPixelBuffer: pixels).cropped(to: flipped)
+            .transformed(by: CGAffineTransform(translationX: -flipped.minX, y: -flipped.minY).concatenating(CGAffineTransform(scaleX: shrink, y: shrink)))
         cropContext.render(image, to: output)
         return output
     }
