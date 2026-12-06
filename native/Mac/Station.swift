@@ -519,7 +519,12 @@ final class Station {
             }
         case "leds/map":
             // Opens the mapping screen; a person presses each glowing key. quick=1 lights only the probe LEDs.
-            query["quick"] == "1" ? startQuickMapping() : startMapping()
+            // indices=36-48,91-97 re-runs just those LEDs and updates the existing map for the keys pressed.
+            if let list = query["indices"] {
+                startMapping(indices: LEDMapping.parse(list))
+            } else {
+                query["quick"] == "1" ? startQuickMapping() : startMapping()
+            }
         case "leds/test":
             // Lights one LED index dimly, or all of them with index=all, to check the power and the chain.
             testLEDs(query["index"] ?? "all")

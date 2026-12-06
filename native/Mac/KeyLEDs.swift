@@ -94,6 +94,18 @@ final class LEDMapping {
         self.indices = indices
     }
 
+    /// "36-48,91-97" as LED indexes.
+    static func parse(_ list: String) -> [Int] {
+        list.split(separator: ",").flatMap { part -> [Int] in
+            let ends = part.split(separator: "-").compactMap { Int($0) }
+            if ends.count == 2, ends[0] <= ends[1] { return Array(ends[0] ... ends[1]) }
+            return ends.count == 1 ? ends : []
+        }.filter { (0 ..< LEDSender.count).contains($0) }
+    }
+
+    /// A run over some LEDs only, which updates the existing map instead of replacing it.
+    var partial: Bool { indices.count < LEDSender.count && Set(indices) != Set(LEDChain.probes + LEDChain.probes.map { $0 + 49 }) }
+
     func start(_ station: Station) {
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { _ in nil }
         NSApp.activate(ignoringOtherApps: true)
@@ -119,7 +131,11 @@ final class LEDMapping {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         station.logMapping(events, found: found, quick: indices.count < LEDSender.count)
-        station.finishMapping(found, quick: indices.count < LEDSender.count)
+        if partial {
+            station.mergeMapping(found, retried: indices)
+        } else {
+            station.finishMapping(found, quick: indices.count < LEDSender.count)
+        }
     }
 
     private func light(_ station: Station) {
@@ -194,9 +210,9 @@ extension Station {
         run.start(self)
     }
 
-    func startMapping() {
+    func startMapping(indices: [Int] = Array(0 ..< LEDSender.count)) {
         ledSender.reset()
-        let run = LEDMapping()
+        let run = LEDMapping(indices: indices)
         mapping = run
         run.start(self)
     }
@@ -282,6 +298,20 @@ extension Station {
         } else {
             try? data.write(to: url)
         }
+    }
+
+    /// After a re-run over some LEDs: those LEDs' old entries are dropped and the new presses written in.
+    func mergeMapping(_ found: [String: Int], retried: [Int]) {
+        mapping = nil
+        var map = ledMap.filter { !retried.contains($0.value) }
+        for (key, index) in found { map[key] = index }
+        ledMap = map
+        let url = sessionsRoot.appendingPathComponent("leds.json")
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try? encoder.encode(map).write(to: url, options: [.atomic])
+        ledNote = "Re-ran \(retried.count) LEDs: \(found.count) answered; \(map.count) keys mapped."
+        updateLEDs()
     }
 
     func testLEDs(_ which: String) {
