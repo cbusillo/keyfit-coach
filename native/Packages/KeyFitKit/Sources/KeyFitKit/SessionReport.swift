@@ -344,7 +344,14 @@ extension SessionReport {
         view.spread = Spread(postures.map(\.spread))
         if !postures.isEmpty {
             let tips = postures.map(\.tip)
-            let mean = (0..<(tips.map(\.count).min() ?? 0)).map { axis in tips.map { $0[axis] }.reduce(0, +) / Double(tips.count) }
+            // Split up: CI's compiler gave up type-checking this as one expression.
+            let dimensions = tips.map(\.count).min() ?? 0
+            let count = Double(tips.count)
+            var mean: [Double] = []
+            for axis in 0 ..< dimensions {
+                let total: Double = tips.reduce(0) { $0 + $1[axis] }
+                mean.append(total / count)
+            }
             view.tip = mean
             view.tipScatter = tips.map { distance($0, mean) }.reduce(0, +) / Double(tips.count)
         }
