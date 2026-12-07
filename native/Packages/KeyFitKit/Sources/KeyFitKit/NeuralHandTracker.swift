@@ -2,11 +2,11 @@ import Accelerate
 import CoreML
 import CoreVideo
 import Foundation
-import VideoToolbox
 
 /// Tracks up to two hands with MediaPipe's models running as Core ML on the Neural Engine, the way MediaPipe's
 /// hand landmarker does in a live stream: a palm detector finds hands only while fewer than two are tracked, and
-/// each tracked hand's next region comes from its own landmarks. Frames go in in order, from one queue at a time.
+/// each tracked hand's next region comes from its own landmarks. Both models' inputs are cut from the frame by one
+/// vImage warp that reads only the pixels it needs. Frames go in in order, from one queue at a time.
 public final class NeuralHandTracker: @unchecked Sendable {
     public struct Settings: Sendable {
         /// How sure the palm detector must be to pick up a hand that is not yet tracked.
@@ -36,7 +36,6 @@ public final class NeuralHandTracker: @unchecked Sendable {
     public let settings: Settings
     private let detector: MLModel
     private let landmarker: MLModel
-    private var transfer: VTPixelTransferSession?
     private var detectorInput: CVPixelBuffer
     private var cropInput: CVPixelBuffer
     private var tracked: [HandGeometry.Region] = []
@@ -50,10 +49,6 @@ public final class NeuralHandTracker: @unchecked Sendable {
         self.settings = settings
         detectorInput = try Self.squareBuffer(HandGeometry.detectorSize)
         cropInput = try Self.squareBuffer(HandGeometry.landmarkSize)
-        VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &transfer)
-        if let transfer {
-            VTSessionSetProperty(transfer, key: kVTPixelTransferPropertyKey_ScalingMode, value: kVTScalingMode_Letterbox)
-        }
     }
 
     /// Forgets every tracked hand, so the next frame starts with the detector.
@@ -89,10 +84,12 @@ public final class NeuralHandTracker: @unchecked Sendable {
 
     // MARK: Palms
 
+    /// The whole frame, letterboxed into the detector's square input by the same plain bilinear warp as the hand
+    /// crop, as MediaPipe does: a smoothing resize (VideoToolbox's) lowered a small hand's score from 0.86 to 0.52.
     private func detectPalms(in pixels: CVPixelBuffer, width: Double, height: Double) throws -> [HandGeometry.Palm] {
-        guard let transfer, VTPixelTransferSessionTransferImage(transfer, from: pixels, to: detectorInput) == noErr else {
-            throw Failure(description: "could not scale the frame for the palm detector")
-        }
+        let long = max(width, height)
+        let whole = HandGeometry.Region(x: 0.5, y: 0.5, width: long / width, height: long / height, rotation: 0)
+        try cut(whole, from: pixels, into: detectorInput, size: HandGeometry.detectorSize, width: width, height: height)
         let output = try detector.prediction(from: try MLDictionaryFeatureProvider(dictionary: ["image": MLFeatureValue(pixelBuffer: detectorInput)]))
         let palms = HandGeometry.palms(
             boxes: try Self.floats(output, "boxes"), scores: try Self.floats(output, "scores"), threshold: settings.pickUp
@@ -106,7 +103,7 @@ public final class NeuralHandTracker: @unchecked Sendable {
     private func landmarks(
         in pixels: CVPixelBuffer, region: HandGeometry.Region, width: Double, height: Double
     ) throws -> (hand: TrackedHand, next: HandGeometry.Region)? {
-        try cut(region, from: pixels, width: width, height: height)
+        try cut(region, from: pixels, into: cropInput, size: HandGeometry.landmarkSize, width: width, height: height)
         let output = try landmarker.prediction(from: try MLDictionaryFeatureProvider(dictionary: ["image": MLFeatureValue(pixelBuffer: cropInput)]))
         guard Double(try Self.floats(output, "presence")[0]) >= settings.presence else { return nil }
         let raw = try Self.floats(output, "landmarks").map(Double.init)
@@ -129,13 +126,16 @@ public final class NeuralHandTracker: @unchecked Sendable {
         return (hand, HandGeometry.region(landmarks: picture, imageWidth: width, imageHeight: height))
     }
 
-    /// Warps the region of the frame into the landmark model's square input, reading only the pixels it needs.
-    private func cut(_ region: HandGeometry.Region, from pixels: CVPixelBuffer, width: Double, height: Double) throws {
-        let warp = HandGeometry.cropWarp(region, size: HandGeometry.landmarkSize, imageWidth: width, imageHeight: height)
+    /// Warps a region of the frame into a model's square input with plain bilinear sampling, reading only the
+    /// pixels it needs.
+    private func cut(
+        _ region: HandGeometry.Region, from pixels: CVPixelBuffer, into input: CVPixelBuffer, size: Int, width: Double, height: Double
+    ) throws {
+        let warp = HandGeometry.cropWarp(region, size: size, imageWidth: width, imageHeight: height)
         CVPixelBufferLockBaseAddress(pixels, .readOnly)
-        CVPixelBufferLockBaseAddress(cropInput, [])
+        CVPixelBufferLockBaseAddress(input, [])
         defer {
-            CVPixelBufferUnlockBaseAddress(cropInput, [])
+            CVPixelBufferUnlockBaseAddress(input, [])
             CVPixelBufferUnlockBaseAddress(pixels, .readOnly)
         }
         var source = vImage_Buffer(
@@ -143,8 +143,8 @@ public final class NeuralHandTracker: @unchecked Sendable {
             rowBytes: CVPixelBufferGetBytesPerRow(pixels)
         )
         var destination = vImage_Buffer(
-            data: CVPixelBufferGetBaseAddress(cropInput), height: vImagePixelCount(HandGeometry.landmarkSize),
-            width: vImagePixelCount(HandGeometry.landmarkSize), rowBytes: CVPixelBufferGetBytesPerRow(cropInput)
+            data: CVPixelBufferGetBaseAddress(input), height: vImagePixelCount(size), width: vImagePixelCount(size),
+            rowBytes: CVPixelBufferGetBytesPerRow(input)
         )
         var transform = vImage_AffineTransform_Double(
             a: Double(warp.a), b: Double(warp.b), c: Double(warp.c), d: Double(warp.d), tx: Double(warp.tx), ty: Double(warp.ty)
@@ -152,7 +152,7 @@ public final class NeuralHandTracker: @unchecked Sendable {
         // Opaque black outside the picture, which the model sees as zero.
         var background: [UInt8] = [0, 0, 0, 255]
         let error = vImageAffineWarpD_ARGB8888(&source, &destination, nil, &transform, &background, vImage_Flags(kvImageBackgroundColorFill))
-        guard error == kvImageNoError else { throw Failure(description: "could not cut the hand region: \(error)") }
+        guard error == kvImageNoError else { throw Failure(description: "could not cut a region of the frame: \(error)") }
     }
 
     // MARK: Helpers
