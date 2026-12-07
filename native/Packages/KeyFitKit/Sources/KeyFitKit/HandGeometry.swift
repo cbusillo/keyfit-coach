@@ -159,25 +159,25 @@ public enum HandGeometry {
     }
 
     /// The affine warp that cuts `region` out of a `imageWidth` by `imageHeight` picture into a square crop of
-    /// `size` pixels, in vImage's terms: it maps picture pixels to crop pixels, counts pixels from their centres,
-    /// and measures y from the bottom row.
+    /// `size` pixels, in vImage's terms: it maps picture positions to crop positions, in continuous coordinates
+    /// (a pixel's centre is at +0.5) measured from the bottom edge.
     public static func cropWarp(
         _ region: Region, size: Int, imageWidth: Double, imageHeight: Double
     ) -> (a: Double, b: Double, c: Double, d: Double, tx: Double, ty: Double) {
         let side = Double(size)
-        func source(_ column: Double, _ row: Double) -> [Double] {
-            let p = project([(column + 0.5) / side, (row + 0.5) / side], from: region)
-            return [p[0] * imageWidth - 0.5, p[1] * imageHeight - 0.5]
+        func source(_ u: Double, _ v: Double) -> [Double] {
+            let p = project([u / side, v / side], from: region)
+            return [p[0] * imageWidth, p[1] * imageHeight]
         }
         let origin = source(0, 0), right = source(1, 0), down = source(0, 1)
         let m = (right[0] - origin[0], down[0] - origin[0], right[1] - origin[1], down[1] - origin[1])
         let determinant = m.0 * m.3 - m.1 * m.2
         let inverse = (m.3 / determinant, -m.1 / determinant, -m.2 / determinant, m.0 / determinant)
-        let fromBottom = imageHeight - 1 - origin[1]
+        let fromBottom = imageHeight - origin[1]
         return (
             a: inverse.0, b: -inverse.2, c: -inverse.1, d: inverse.3,
             tx: -inverse.0 * origin[0] + inverse.1 * fromBottom,
-            ty: side - 1 + inverse.2 * origin[0] - inverse.3 * fromBottom
+            ty: side + inverse.2 * origin[0] - inverse.3 * fromBottom
         )
     }
 
