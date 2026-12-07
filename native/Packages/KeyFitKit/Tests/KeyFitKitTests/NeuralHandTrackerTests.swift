@@ -47,3 +47,16 @@ func everyHandModelOperationRunsOnTheNeuralEngine() async throws {
         #expect(placement.onNeuralEngine > 100)
     }
 }
+
+/// Breaks when model outputs are read as if packed: on the Neural Engine the detector's 18 values per anchor sit 32
+/// apart, and reading the raw buffer in order put every anchor's box and score in the wrong place, so no hand was
+/// ever detected on the devices (December 6).
+@Test func paddedOutputsAreReadInRowOrder() throws {
+    let storage = UnsafeMutablePointer<Float16>.allocate(capacity: 3 * 4)
+    storage.initialize(repeating: -1, count: 3 * 4)
+    for anchor in 0..<3 { for value in 0..<2 { storage[anchor * 4 + value] = Float16(anchor * 10 + value) } }
+    let array = try MLMultiArray(
+        dataPointer: storage, shape: [1, 3, 2], dataType: .float16, strides: [12, 4, 1], deallocator: { $0.deallocate() }
+    )
+    #expect(NeuralHandTracker.floats(array) == [0, 1, 10, 11, 20, 21])
+}

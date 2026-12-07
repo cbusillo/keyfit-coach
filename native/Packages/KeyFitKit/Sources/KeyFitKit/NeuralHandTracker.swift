@@ -175,11 +175,22 @@ public final class NeuralHandTracker: @unchecked Sendable {
 
     private static func floats(_ output: MLFeatureProvider, _ name: String) throws -> [Float] {
         guard let array = output.featureValue(for: name)?.multiArrayValue else { throw Failure(description: "the model gave no \(name)") }
+        return floats(array)
+    }
+
+    /// Every value of `array` in row order, following its strides: outputs from the Neural Engine are padded (the
+    /// detector's 18 values per anchor sit 32 apart), so the raw buffer is not the values in order.
+    static func floats(_ array: MLMultiArray) -> [Float] {
+        let shape = array.shape.map(\.intValue), strides = array.strides.map(\.intValue)
+        var offsets = [0]
+        for (size, stride) in zip(shape, strides) {
+            offsets = offsets.flatMap { base in (0..<size).map { base + $0 * stride } }
+        }
         switch array.dataType {
         case .float16:
-            return array.withUnsafeBufferPointer(ofType: Float16.self) { $0.map(Float.init) }
+            return array.withUnsafeBufferPointer(ofType: Float16.self) { raw in offsets.map { Float(raw[$0]) } }
         case .float32:
-            return array.withUnsafeBufferPointer(ofType: Float.self) { Array($0) }
+            return array.withUnsafeBufferPointer(ofType: Float.self) { raw in offsets.map { raw[$0] } }
         default:
             return (0..<array.count).map { array[$0].floatValue }
         }
