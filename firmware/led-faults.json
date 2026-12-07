@@ -3,11 +3,12 @@
   "checked": "2026-12-06T17:06:27Z",
   "design": "074e5f65396a",
   "faulty": {
+    "41": "The 10-degree key's LED: lit red or green it makes the faulty thumb piece next on the chain light in wrong colours (colour sweep and the Vision trial, December 6). Off at the Director's request.",
     "42": "v1 thumb piece: wrong colours and flicker under load (camera tests December 6, sessions 2026-12-06T16-31-40Z and 2026-12-06T17-06-27Z)",
     "43": "v1 thumb piece: wrong colours and flicker under load (camera tests December 6, sessions 2026-12-06T16-31-40Z and 2026-12-06T17-06-27Z)",
     "44": "v1 thumb piece: wrong colours and flicker under load (camera tests December 6, sessions 2026-12-06T16-31-40Z and 2026-12-06T17-06-27Z)",
     "45": "v1 thumb piece: wrong colours and flicker under load (camera tests December 6, sessions 2026-12-06T16-31-40Z and 2026-12-06T17-06-27Z)",
     "46": "v1 thumb piece: wrong colours and flicker under load (camera tests December 6, sessions 2026-12-06T16-31-40Z and 2026-12-06T17-06-27Z)"
   },
-  "note": "The five LEDs on the left thumb piece (keys 6,0 to 6,4). The 10-degree key's LED (41, key 5,6) works and stays lit. Not reworked on v1 by the Director's decision; on the next build check the thumb-vine-to-patch data, ground and 5 V joints."
+  "note": "The left thumb piece's five LEDs (keys 6,0 to 6,4) and the 10-degree key's LED before them (41, key 5,6) stay dark. Not reworked on v1 by the Director's decision; on the next build check the thumb-vine-to-patch data, ground and 5 V joints."
 }
