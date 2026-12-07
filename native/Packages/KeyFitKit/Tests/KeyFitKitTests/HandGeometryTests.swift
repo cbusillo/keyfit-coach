@@ -44,6 +44,8 @@ private func rawPalm(at anchor: Int, offset: Double, size: Double, logit: Float)
     #expect(merged.count == 2)
     #expect(abs(merged[0].x - (0.30 * 0.9 + 0.32 * 0.3) / 1.2) < 1e-9)
     #expect(merged[0].score == 0.9)
+    // A palm with no area overlaps nothing, itself included, and still has to leave the queue.
+    #expect(HandGeometry.suppress([palm(0.5, 0.7), .init(x: 0.5, y: 0.5, width: 0, height: 0, points: Array(repeating: [0.5, 0.5], count: 7), score: 0.6)]).count == 2)
 }
 
 /// Breaks when the region's rotation or placement drifts from MediaPipe's: an upright hand gets no turn and its

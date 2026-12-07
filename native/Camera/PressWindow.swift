@@ -1,9 +1,9 @@
-import CoreImage
 import CoreMedia
 import Foundation
 import KeyFitKit
 import MediaPipeTasksVision
 import os
+import VideoToolbox
 
 /// Keeps the last fraction of a second of frames, shrunk to `width`, and tracks every one of them around each key
 /// press the Mac relays. Steady tracking can then run slowly to save power, while the moments that matter, the
@@ -21,18 +21,22 @@ final class PressWindowTracker: @unchecked Sendable {
     private var lastTrackedS = -Double.infinity
     private var keepSeconds = 0.5
     private let width: Int
-    private let context = CIContext(options: [.useSoftwareRenderer: false])
+    private var scaler: VTPixelTransferSession?
     private var pool: CVPixelBufferPool?
     private var poolSize = (0, 0)
     private let trackQueue = DispatchQueue(label: "keyfit.pressWindow", qos: .userInitiated)
     /// A landmarker in video mode: the window's frames go through in order, older than the live ones.
     private let landmarker: HandLandmarker?
+    /// Or the same models on the Neural Engine, starting afresh for each window.
+    private let neural: NeuralHandTracker?
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "keyfit", category: "pressWindow")
     let onFrame: @Sendable (FrameRecord) -> Void
 
-    init(width: Double, pickUp: Double, onFrame: @escaping @Sendable (FrameRecord) -> Void) {
+    init(width: Double, pickUp: Double, engine: CaptureSettings.Engine, onFrame: @escaping @Sendable (FrameRecord) -> Void) {
         self.width = Int(width)
         self.onFrame = onFrame
+        VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &scaler)
+        neural = engine == .neural ? Self.makeNeural(pickUp: pickUp) : nil
         let modelPath = Bundle.main.path(forResource: "hand_landmarker", ofType: "task") ?? ""
         func make(_ delegate: Delegate) -> HandLandmarker? {
             let options = HandLandmarkerOptions(
@@ -42,7 +46,13 @@ final class PressWindowTracker: @unchecked Sendable {
             )
             return try? HandLandmarker(options: options)
         }
-        landmarker = make(.gpu) ?? make(.cpu)
+        landmarker = engine == .neural ? nil : make(.gpu) ?? make(.cpu)
+    }
+
+    private static func makeNeural(pickUp: Double) -> NeuralHandTracker? {
+        guard let detector = Bundle.main.url(forResource: "HandDetector", withExtension: "mlmodelc"),
+              let landmarks = Bundle.main.url(forResource: "HandLandmarks", withExtension: "mlmodelc") else { return nil }
+        return try? NeuralHandTracker(detector: detector, landmarks: landmarks, settings: .init(pickUp: pickUp))
     }
 
     /// Adds a frame to the buffer, drops frames too old for any window, and starts any window whose frames are all in.
@@ -75,6 +85,10 @@ final class PressWindowTracker: @unchecked Sendable {
     }
 
     private func track(_ frames: [Buffered], label: String, aspect: Double) {
+        if let neural {
+            trackNeural(frames, label: label, with: neural)
+            return
+        }
         guard let landmarker else { return }
         for frame in frames {
             let started = CMClockGetTime(CMClockGetHostTimeClock()).seconds
@@ -87,6 +101,25 @@ final class PressWindowTracker: @unchecked Sendable {
                     hands: HandTracker.hands(in: result, crop: nil, aspect: aspect)
                 )
                 record.window = label
+                onFrame(record)
+            } catch {
+                Self.log.error("window frame failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    private func trackNeural(_ frames: [Buffered], label: String, with neural: NeuralHandTracker) {
+        neural.reset()
+        for frame in frames {
+            let started = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+            do {
+                var record = FrameRecord(
+                    captureS: frame.captureS, wallMs: frame.wallMs, trackMs: 0, exposureMs: 0, thumb: nil, handScore: nil,
+                    landmarks: nil, hands: try neural.track(frame.pixels).hands
+                )
+                record.trackMs = (CMClockGetTime(CMClockGetHostTimeClock()).seconds - started) * 1000
+                record.window = label
+                record.engine = "neural"
                 onFrame(record)
             } catch {
                 Self.log.error("window frame failed: \(error.localizedDescription, privacy: .public)")
@@ -109,8 +142,8 @@ final class PressWindowTracker: @unchecked Sendable {
         }
         var output: CVPixelBuffer?
         guard let pool, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &output) == kCVReturnSuccess, let output else { return nil }
-        let scale = Double(size.0) / Double(fullWidth)
-        context.render(CIImage(cvPixelBuffer: pixels).transformed(by: CGAffineTransform(scaleX: scale, y: scale)), to: output)
+        // The hardware scaler, so keeping the buffer costs the CPU and GPU nothing per frame.
+        guard let scaler, VTPixelTransferSessionTransferImage(scaler, from: pixels, to: output) == noErr else { return nil }
         return output
     }
 }

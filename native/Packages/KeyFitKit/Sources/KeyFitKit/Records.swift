@@ -103,6 +103,8 @@ public struct FrameRecord: Codable, Equatable, Sendable {
     public var hands: [TrackedHand]?
     /// Set on frames tracked from the press-window buffer: the press they were tracked for. Nil for steady tracking.
     public var window: String?
+    /// The tracker that found these hands, "mediaPipe" or "neural"; nil from sessions before there were two.
+    public var engine: String?
 
     public init(
         captureS: Double, wallMs: Double, trackMs: Double, exposureMs: Double, thumb: ThumbPosture?, handScore: Double?,

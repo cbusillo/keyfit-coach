@@ -80,9 +80,11 @@ public enum HandGeometry {
     public static func suppress(_ palms: [Palm], overlap: Double = 0.3) -> [Palm] {
         var remaining = palms.sorted { $0.score > $1.score }
         var kept: [Palm] = []
-        while let best = remaining.first {
-            let group = remaining.filter { intersectionOverUnion(box(of: best), box(of: $0)) > overlap }
-            remaining.removeAll { candidate in group.contains(candidate) }
+        while !remaining.isEmpty {
+            let best = remaining.removeFirst()
+            let overlapping = remaining.indices.filter { intersectionOverUnion(box(of: best), box(of: remaining[$0])) > overlap }
+            let group = [best] + overlapping.map { remaining[$0] }
+            for index in overlapping.reversed() { remaining.remove(at: index) }
             let total = group.map(\.score).reduce(0, +)
             func mean(_ value: (Palm) -> Double) -> Double { group.map { value($0) * $0.score }.reduce(0, +) / total }
             kept.append(Palm(

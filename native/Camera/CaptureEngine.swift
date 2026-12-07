@@ -80,16 +80,19 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
             if tracker == nil {
                 writeInventory(device: device, system: system, cameraAccess: cameraAccess)
             }
-            if tracker?.pickUp != wanted.pickUp {
-                tracker = HandTracker(pickUp: wanted.pickUp) { [weak self] result in self?.trackerFinished(result) }
+            if tracker?.pickUp != wanted.pickUp || tracker?.engine != wanted.engine {
+                tracker = HandTracker(pickUp: wanted.pickUp, engine: wanted.engine) { [weak self] result in self?.trackerFinished(result) }
             }
             tracker?.crop = wanted.trackCrop
             tracker?.width = wanted.trackWidth
             if let window = wanted.pressWindow, window.count == 2 {
-                if pressWindows == nil || pressWindowKey != "\(wanted.bufferWidth),\(wanted.pickUp)" {
+                let key = "\(wanted.bufferWidth),\(wanted.pickUp),\(wanted.engine)"
+                if pressWindows == nil || pressWindowKey != key {
                     let outbox = outbox
-                    pressWindows = PressWindowTracker(width: wanted.bufferWidth, pickUp: wanted.pickUp) { outbox.send(.frame($0)) }
-                    pressWindowKey = "\(wanted.bufferWidth),\(wanted.pickUp)"
+                    pressWindows = PressWindowTracker(width: wanted.bufferWidth, pickUp: wanted.pickUp, engine: wanted.engine) {
+                        outbox.send(.frame($0))
+                    }
+                    pressWindowKey = key
                 }
             } else {
                 pressWindows = nil
@@ -305,14 +308,7 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
 
     private func trackerFinished(_ result: HandTracker.Result) {
         queue.async { [self] in
-            tracked.add(frameAt: result.captureS)
-            if !result.hands.isEmpty { withHand.add(frameAt: result.captureS) }
-            lastHandBox = result.hands.first.map { hand in
-                let xs = hand.landmarks.map { $0[0] }, ys = hand.landmarks.map { $0[1] }
-                return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
-            }
-            lastTrackMs = result.trackMs
-            let record = FrameRecord(
+            var record = FrameRecord(
                 captureS: result.captureS,
                 wallMs: result.wallMs,
                 trackMs: result.trackMs,
@@ -322,7 +318,17 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
                 landmarks: nil,
                 hands: result.hands
             )
+            record.engine = result.engine
             outbox.send(.frame(record))
+            // With both engines on the same frames, the counts, the drawing and the preview follow MediaPipe's.
+            guard settings.engine != .both || result.engine == "mediaPipe" else { return }
+            tracked.add(frameAt: result.captureS)
+            if !result.hands.isEmpty { withHand.add(frameAt: result.captureS) }
+            lastHandBox = result.hands.first.map { hand in
+                let xs = hand.landmarks.map { $0[0] }, ys = hand.landmarks.map { $0[1] }
+                return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+            }
+            lastTrackMs = result.trackMs
             onHand?(result.hands.first?.landmarks)
             sendPictureIfDue(result)
         }

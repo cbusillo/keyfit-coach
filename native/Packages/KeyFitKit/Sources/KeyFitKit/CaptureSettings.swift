@@ -48,6 +48,13 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
     public var trackWidth: Double?
     /// Record sound onsets (switch clicks) alongside the video. Off unless asked for.
     public var sound = false
+    /// Which hand tracker runs: MediaPipe, the same models as Core ML on the Neural Engine, or both on the same
+    /// frames for the parity check (each frame then arrives twice, once per engine).
+    public var engine = Engine.mediaPipe
+
+    public enum Engine: String, Codable, CaseIterable, Sendable {
+        case mediaPipe, neural, both
+    }
 
     public enum Lens: String, Codable, CaseIterable, Sendable {
         case wide, ultraWide, telephoto, dual, dualWide, triple
@@ -67,7 +74,7 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case lens, framesPerSecond, shutter, iso, zoom, focus, pickUp, autostart, previewWidth, previewQuality, trackCrop, dimScreen, track, trackRate, pressWindow, bufferWidth, sound, measureSharpness, trackWidth
+        case lens, framesPerSecond, shutter, iso, zoom, focus, pickUp, autostart, previewWidth, previewQuality, trackCrop, dimScreen, track, trackRate, pressWindow, bufferWidth, sound, measureSharpness, trackWidth, engine
     }
 
     /// Every field is optional on the wire and falls back to its default, so a Mac and a device built from different
@@ -94,6 +101,7 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
         if let value = try container.decodeIfPresent(Bool.self, forKey: .measureSharpness) { measureSharpness = value }
         if let value = try container.decodeIfPresent(Double.self, forKey: .trackWidth) { trackWidth = value }
         if let value = try container.decodeIfPresent(Bool.self, forKey: .sound) { sound = value }
+        if let value = try? container.decodeIfPresent(Engine.self, forKey: .engine) { engine = value }
     }
 
     public init(arguments: [String]) {
@@ -119,6 +127,7 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
         trackCrop = value("-trackCrop").map { $0.split(separator: ",").compactMap { Double($0) } }.flatMap { $0.count == 4 ? $0 : nil }
         if let pickUp = value("-pickup").flatMap(Double.init) { self.pickUp = pickUp }
         if let sound = value("-sound") { self.sound = sound == "true" }
+        if let engine = value("-engine").flatMap(Engine.init(rawValue:)) { self.engine = engine }
         autostart = arguments.contains("-autostart")
     }
 }

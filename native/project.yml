@@ -29,6 +29,11 @@ targets:
         buildPhase: resources
         excludes:
           - .gitignore
+          - NOTICE.md
+          - "*.mlpackage"
+      # Compiled for the Neural Engine at build time (native/Resources/Models/NOTICE.md says where they come from).
+      - path: Resources/Models/HandDetector.mlpackage
+      - path: Resources/Models/HandLandmarks.mlpackage
     preBuildScripts:
       # The model is downloaded, not committed. Without it the app builds and runs but never finds a hand, which
       # happened on December 5; naming it as an input makes Xcode stop the build instead.

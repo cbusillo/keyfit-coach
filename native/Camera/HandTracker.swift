@@ -6,10 +6,14 @@ import MediaPipeTasksCommon
 import MediaPipeTasksVision
 import os
 
-/// Runs MediaPipe's hand landmarker on the latest frame only: a new frame goes in when the last result has come back,
-/// so tracking never falls behind the camera. `submitIfIdle` is called only from the capture queue.
+/// Runs the hand tracker on the latest frame only: a new frame goes in when the last result has come back, so
+/// tracking never falls behind the camera. The tracker is MediaPipe, the same models as Core ML on the Neural Engine
+/// (`NeuralHandTracker`), or both on the same frames, each reporting on its own. `submitIfIdle` is called only from
+/// the capture queue.
 final class HandTracker: @unchecked Sendable {
     struct Result: @unchecked Sendable {
+        /// "mediaPipe" or "neural".
+        var engine = "mediaPipe"
         /// The frame the hands were found in, kept so a preview picture can show exactly this frame.
         var pixels: CVPixelBuffer?
         var captureS: Double
@@ -34,6 +38,11 @@ final class HandTracker: @unchecked Sendable {
 
     private let landmarker: HandLandmarker?
     private let delegateName: String
+    let engine: CaptureSettings.Engine
+    private let neural: NeuralHandTracker?
+    private let neuralQueue = DispatchQueue(label: "keyfit.neuralHands", qos: .userInitiated)
+    private let neuralBusy = OSAllocatedUnfairLock(initialState: false)
+    private let report: @Sendable (Result) -> Void
     private let pending = OSAllocatedUnfairLock<Pending?>(initialState: nil)
     private static let log = Logger(subsystem: "com.shinycomputers.keyfit.camera", category: "tracker")
 
@@ -51,8 +60,11 @@ final class HandTracker: @unchecked Sendable {
     private var cropPool: CVPixelBufferPool?
     private var cropPoolSize = (0, 0)
 
-    init(pickUp: Double, finished: @escaping @Sendable (Result) -> Void) {
+    init(pickUp: Double, engine: CaptureSettings.Engine, finished: @escaping @Sendable (Result) -> Void) {
         self.pickUp = pickUp
+        self.engine = engine
+        report = finished
+        neural = engine == .mediaPipe ? nil : Self.makeNeural(pickUp: pickUp)
         let slot = OSAllocatedUnfairLock<HandTracker?>(initialState: nil)
         let handler: HandLandmarkerOptions.LiveStreamResultHandler = { outcome, _ in
             slot.withLock { $0 }?.didFinish(try? outcome.get(), report: finished)
@@ -75,7 +87,10 @@ final class HandTracker: @unchecked Sendable {
                 return nil
             }
         }
-        if let gpu = make(.gpu) {
+        if engine == .neural {
+            landmarker = nil
+            delegateName = "neural engine"
+        } else if let gpu = make(.gpu) {
             landmarker = gpu
             delegateName = "gpu"
         } else {
@@ -85,10 +100,30 @@ final class HandTracker: @unchecked Sendable {
         slot.withLock { $0 = self }
     }
 
+    private static func makeNeural(pickUp: Double) -> NeuralHandTracker? {
+        guard let detector = Bundle.main.url(forResource: "HandDetector", withExtension: "mlmodelc"),
+              let landmarks = Bundle.main.url(forResource: "HandLandmarks", withExtension: "mlmodelc")
+        else {
+            log.error("the Core ML hand models are missing from the app")
+            return nil
+        }
+        do {
+            return try NeuralHandTracker(detector: detector, landmarks: landmarks, settings: .init(pickUp: pickUp))
+        } catch {
+            log.error("Core ML hand models: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+    }
+
     /// True when the frame went to the tracker.
     @discardableResult
     func submitIfIdle(_ sampleBuffer: CMSampleBuffer, captureS: Double) -> Bool {
-        guard let landmarker, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return false }
+        guard let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return false }
+        let mediaPipeIdle = landmarker == nil || pending.withLock { $0 == nil }
+        let neuralIdle = neural == nil || !neuralBusy.withLock { $0 }
+        guard mediaPipeIdle, neuralIdle, landmarker != nil || neural != nil else { return false }
+        if let neural { submitNeural(neural, pixels: pixels, captureS: captureS) }
+        guard let landmarker else { return true }
         let hostNow = CMClockGetTime(CMClockGetHostTimeClock()).seconds
         let next = Pending(
             pixels: pixels,
@@ -114,6 +149,31 @@ final class HandTracker: @unchecked Sendable {
             return false
         }
         return true
+    }
+
+    /// Tracks the whole frame on the Neural Engine, off the capture queue. The crop and width settings are
+    /// MediaPipe's: this engine reads only the pixels it needs.
+    private func submitNeural(_ neural: NeuralHandTracker, pixels: CVPixelBuffer, captureS: Double) {
+        neuralBusy.withLock { $0 = true }
+        let hostNow = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+        let wallMs = (Date().timeIntervalSince1970 - (hostNow - captureS)) * 1000
+        nonisolated(unsafe) let frame = pixels
+        neuralQueue.async { [self] in
+            defer { neuralBusy.withLock { $0 = false } }
+            let started = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+            do {
+                let found = try neural.track(frame)
+                var reading = Result(
+                    pixels: frame, captureS: captureS, wallMs: wallMs,
+                    trackMs: (CMClockGetTime(CMClockGetHostTimeClock()).seconds - started) * 1000, delegate: "neural engine"
+                )
+                reading.engine = "neural"
+                reading.hands = found.hands
+                report(reading)
+            } catch {
+                Self.log.error("neural tracking failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
     }
 
     /// The crop as its own BGRA buffer, rendered on the GPU into a reused pool.
