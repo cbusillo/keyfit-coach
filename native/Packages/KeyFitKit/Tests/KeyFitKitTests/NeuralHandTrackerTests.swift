@@ -34,3 +34,16 @@ func blankFrame(width: Int, height: Int, gray: UInt8) throws -> CVPixelBuffer {
     #expect(frame.hands.isEmpty)
     #expect(frame.detectMs != nil)
 }
+
+/// Breaks when a conversion leaves any operation that costs time off the Neural Engine, which is the whole point of
+/// the Core ML models: the input scaling, for one, ran on the CPU until it was folded into the first convolution.
+/// Runs only where there is a Neural Engine to place them on, which virtual machines such as CI runners lack.
+@Test(.enabled(if: MLComputeDevice.allComputeDevices.contains { if case .neuralEngine = $0 { true } else { false } }))
+func everyHandModelOperationRunsOnTheNeuralEngine() async throws {
+    let models = try await compiledHandModels()
+    for model in [models.detector, models.landmarks] {
+        let placement = try await ModelPlacement.of(model)
+        #expect(placement.elsewhere.isEmpty, "\(model.lastPathComponent): \(placement)")
+        #expect(placement.onNeuralEngine > 100)
+    }
+}

@@ -29,11 +29,33 @@ final class CameraModel {
         waitForKey()
         if settings.autostart { start() }
         Task { await reportPowerEvery30Seconds() }
+        Task { await reportModelPlacement() }
     }
 
     /// The screen's brightness before dimming, restored when the camera stops.
     private var brightnessBeforeDim: CGFloat?
     private var devicePower = DevicePower()
+
+    /// Where this device runs each Core ML hand model, as a state line; sent at launch and again at every start,
+    /// so a session recorded later still has it.
+    private var modelPlacement: String?
+
+    private func reportModelPlacement() async {
+        var parts: [String] = []
+        for name in ["HandDetector", "HandLandmarks"] {
+            guard let url = Bundle.main.url(forResource: name, withExtension: "mlmodelc") else {
+                parts.append("\(name) missing")
+                continue
+            }
+            do {
+                parts.append("\(name) \(try await ModelPlacement.of(url))")
+            } catch {
+                parts.append("\(name) unknown (\(error.localizedDescription))")
+            }
+        }
+        modelPlacement = "hand models: " + parts.joined(separator: "; ")
+        reportDeviceState(modelPlacement!)
+    }
 
     private func reportPowerEvery30Seconds() async {
         while true {
@@ -172,6 +194,7 @@ final class CameraModel {
 
     func start() {
         running = true
+        if let modelPlacement { reportDeviceState(modelPlacement) }
         applyScreen()
         if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
             reportDeviceState("asking for camera access on the device")

@@ -6,5 +6,5 @@ model bundle (`hand_landmarker.task`, float16, version 1, SHA-256
 (https://www.apache.org/licenses/LICENSE-2.0). The weights are unchanged except for conversion to float16 Core ML
 and the input's 1/255 scale folded into the first convolution.
 
-Regenerate them with `uv run native/tools/convert_hand_models.py`, then check every operation runs on the Neural
-Engine with `swift native/tools/compute-plan.swift native/Resources/Models/*.mlpackage`.
+Regenerate them with `uv run native/tools/convert_hand_models.py`; `swift test` in `native/Packages/KeyFitKit` then checks
+that every operation runs on the Neural Engine, and the camera app reports the same check from each device at launch.

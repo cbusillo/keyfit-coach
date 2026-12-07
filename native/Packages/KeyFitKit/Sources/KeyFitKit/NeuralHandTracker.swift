@@ -189,3 +189,37 @@ public final class NeuralHandTracker: @unchecked Sendable {
         Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000
     }
 }
+
+/// Where Core ML places a compiled model's operations when allowed the CPU and the Neural Engine.
+public struct ModelPlacement: Sendable, CustomStringConvertible {
+    public var onNeuralEngine: Int
+    /// Operations that cost time and run elsewhere, by name and device.
+    public var elsewhere: [String]
+
+    public var description: String {
+        elsewhere.isEmpty ? "all \(onNeuralEngine) on the Neural Engine" : "\(onNeuralEngine) on the Neural Engine, elsewhere: \(elsewhere.joined(separator: ", "))"
+    }
+
+    public static func of(_ compiled: URL) async throws -> ModelPlacement {
+        let configuration = MLModelConfiguration()
+        configuration.computeUnits = .cpuAndNeuralEngine
+        let plan = try await MLComputePlan.load(contentsOf: compiled, configuration: configuration)
+        guard case let .program(program) = plan.modelStructure, let main = program.functions["main"] else {
+            throw NeuralHandTracker.Failure(description: "\(compiled.lastPathComponent) is not an ML Program")
+        }
+        var placement = ModelPlacement(onNeuralEngine: 0, elsewhere: [])
+        func visit(_ block: MLModelStructure.Program.Block) {
+            for operation in block.operations {
+                operation.blocks.forEach(visit)
+                guard let usage = plan.deviceUsage(for: operation) else { continue }
+                if case .neuralEngine = usage.preferred {
+                    placement.onNeuralEngine += 1
+                } else if (plan.estimatedCost(of: operation)?.weight ?? 0) > 0 {
+                    placement.elsewhere.append("\(operation.operatorName) on \(usage.preferred)")
+                }
+            }
+        }
+        visit(main.block)
+        return placement
+    }
+}
