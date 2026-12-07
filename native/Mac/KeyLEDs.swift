@@ -16,8 +16,17 @@ final class LEDSender: @unchecked Sendable {
     var onResult: (@Sendable (String) -> Void)?
 
     static let count = 98
+    /// LEDs never lit, whoever asks: this build's faulty ones. Only the camera check (LEDBringUp) bypasses this, since
+    /// it must light every LED to find which are faulty.
+    var blocked: Set<Int> {
+        get { lock.withLock { blockedIndices } }
+        set { lock.withLock { blockedIndices = newValue } }
+    }
+    private var blockedIndices: Set<Int> = []
+
     func want(_ colors: [Int: Color]) {
-        let colors = LEDBudget.capped(colors)
+        let blocked = self.blocked
+        let colors = LEDBudget.capped(colors.filter { !blocked.contains($0.key) })
         let start = lock.withLock { () -> Bool in
             wanted = colors
             guard !busy, !refused else { return false }
@@ -96,8 +105,7 @@ extension Station {
         }
         var colors: [Int: LEDSender.Color] = [:]
         let tint = Self.layerTints[currentLayer]
-        let faulty = ledFaults?.indices ?? []
-        for (key, index) in ledMap where !faulty.contains(index) {
+        for (key, index) in ledMap {
             if targets.contains(key) {
                 colors[index] = Self.ledColors["target"]
             } else if dimTargets.contains(key) {

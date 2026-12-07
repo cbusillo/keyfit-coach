@@ -135,7 +135,9 @@ final class Station {
     /// The camera LED check while it runs; the screen's LED mirroring waits for it.
     var ledWatch: LEDWatchRun?
     /// This build's faulty LEDs from the last bring-up pass; mirroring leaves them dark.
-    var ledFaults: LEDFaults?
+    var ledFaults: LEDFaults? {
+        didSet { ledSender.blocked = ledFaults?.indices ?? [] }
+    }
     /// The automatic LED check runs at most once per launch, so a failing check never repeats itself.
     var bringUpTried = false
     let ledSender = LEDSender()
