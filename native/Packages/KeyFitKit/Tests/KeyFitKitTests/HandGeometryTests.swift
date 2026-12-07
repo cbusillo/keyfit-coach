@@ -65,32 +65,38 @@ private func rawPalm(at anchor: Int, offset: Double, size: Double, logit: Float)
     #expect(abs(HandGeometry.region(palm: pointingRight, imageWidth: 100, imageHeight: 100).rotation - Double.pi / 2) < 1e-9)
 }
 
-/// Breaks when the crop the landmark model sees is not the region its points are projected back from: a marked
-/// pixel in the picture, warped with vImage, must land in the crop where the projection says it came from.
-@Test func cropAndProjectionAgree() throws {
+/// Breaks when the crop the landmark model sees is not exactly the region its points are projected back from, even
+/// by half a pixel: on December 6 that half pixel moved every landmark 1 to 2 picture pixels off MediaPipe's. On a
+/// ramp picture (each pixel holds its own column and row), every crop pixel must sample the point the projection
+/// says, to a tenth of a pixel (vImage steps in sixteenths).
+@Test func cropAndProjectionAgree() {
     let (width, height, size) = (320, 180, 64)
+    var picture = [Float](repeating: 0, count: width * height * 4)
+    for y in 0..<height { for x in 0..<width { picture[(y * width + x) * 4 + 1] = Float(x); picture[(y * width + x) * 4 + 2] = Float(y) } }
     let region = HandGeometry.Region(x: 0.45, y: 0.55, width: 0.3, height: 0.3 * 320 / 180, rotation: 0.6)
-    for (u, v) in [(10, 12), (40, 50), (32, 20)] {
-        let target = HandGeometry.project([(Double(u) + 0.5) / Double(size), (Double(v) + 0.5) / Double(size)], from: region)
-        let marked = (x: Int(target[0] * Double(width)), y: Int(target[1] * Double(height)))
-        var picture = [UInt8](repeating: 0, count: width * height * 4)
-        for dy in -1...1 { for dx in -1...1 { picture[((marked.y + dy) * width + marked.x + dx) * 4 + 1] = 255 } }
-        var crop = [UInt8](repeating: 0, count: size * size * 4)
-        let warp = HandGeometry.cropWarp(region, size: size, imageWidth: Double(width), imageHeight: Double(height))
-        picture.withUnsafeMutableBytes { source in
-            crop.withUnsafeMutableBytes { destination in
-                var from = vImage_Buffer(data: source.baseAddress, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: width * 4)
-                var to = vImage_Buffer(data: destination.baseAddress, height: vImagePixelCount(size), width: vImagePixelCount(size), rowBytes: size * 4)
-                var transform = vImage_AffineTransform_Double(
-                    a: Double(warp.a), b: Double(warp.b), c: Double(warp.c), d: Double(warp.d), tx: Double(warp.tx), ty: Double(warp.ty)
-                )
-                var background: [UInt8] = [0, 0, 0, 0]
-                _ = vImageAffineWarpD_ARGB8888(&from, &to, nil, &transform, &background, vImage_Flags(kvImageBackgroundColorFill))
-            }
+    let warp = HandGeometry.cropWarp(region, size: size, imageWidth: Double(width), imageHeight: Double(height))
+    var crop = [Float](repeating: 0, count: size * size * 4)
+    picture.withUnsafeMutableBytes { source in
+        crop.withUnsafeMutableBytes { destination in
+            var from = vImage_Buffer(data: source.baseAddress, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: width * 16)
+            var to = vImage_Buffer(data: destination.baseAddress, height: vImagePixelCount(size), width: vImagePixelCount(size), rowBytes: size * 16)
+            var transform = vImage_AffineTransform_Double(
+                a: Double(warp.a), b: Double(warp.b), c: Double(warp.c), d: Double(warp.d), tx: Double(warp.tx), ty: Double(warp.ty)
+            )
+            var background: [Float] = [0, 0, 0, 0]
+            _ = vImageAffineWarpD_ARGBFFFF(&from, &to, nil, &transform, &background, vImage_Flags(kvImageBackgroundColorFill))
         }
-        let brightest = (0..<(size * size)).max { crop[$0 * 4 + 1] < crop[$1 * 4 + 1] }!
-        #expect(abs(brightest % size - u) <= 1 && abs(brightest / size - v) <= 1, "pixel (\(u), \(v)) landed at (\(brightest % size), \(brightest / size))")
     }
+    var worst = 0.0
+    for v in stride(from: 4, to: size - 4, by: 7) {
+        for u in stride(from: 4, to: size - 4, by: 7) {
+            let p = HandGeometry.project([(Double(u) + 0.5) / Double(size), (Double(v) + 0.5) / Double(size)], from: region)
+            let expected = (p[0] * Double(width) - 0.5, p[1] * Double(height) - 0.5)
+            let sampled = (Double(crop[(v * size + u) * 4 + 1]), Double(crop[(v * size + u) * 4 + 2]))
+            worst = max(worst, abs(sampled.0 - expected.0), abs(sampled.1 - expected.1))
+        }
+    }
+    #expect(worst < 0.1, "crop pixels sample up to \(worst) picture pixels away from their projection")
     #expect(HandGeometry.project([0.5, 0.5], from: region) == [0.45, 0.55])
 }
 
