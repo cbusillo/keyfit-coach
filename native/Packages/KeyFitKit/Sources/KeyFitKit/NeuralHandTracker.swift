@@ -188,8 +188,11 @@ public final class NeuralHandTracker: @unchecked Sendable {
             offsets = offsets.flatMap { base in (0..<size).map { base + $0 * stride } }
         }
         switch array.dataType {
+        #if arch(arm64)
+        // Float16 does not exist on Intel Macs, which CI also builds for; they take the generic read below.
         case .float16:
             return array.withUnsafeBufferPointer(ofType: Float16.self) { raw in offsets.map { Float(raw[$0]) } }
+        #endif
         case .float32:
             return array.withUnsafeBufferPointer(ofType: Float.self) { raw in offsets.map { raw[$0] } }
         default:
