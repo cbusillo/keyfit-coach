@@ -114,7 +114,8 @@ public final class NeuralHandTracker: @unchecked Sendable {
         let side = Double(HandGeometry.landmarkSize)
         let picture = (0..<21).map { HandGeometry.project([raw[$0 * 3] / side, raw[$0 * 3 + 1] / side], from: region) }
         let world = (0..<21).map { HandGeometry.unrotate(world: [worldRaw[$0 * 3], worldRaw[$0 * 3 + 1], worldRaw[$0 * 3 + 2]], from: region) }
-        let left = Double(try Self.floats(output, "handedness")[0])
+        // The model's score is MediaPipe's "Right" (checked against MediaPipe on its own test images).
+        let right = Double(try Self.floats(output, "handedness")[0])
         let hand = TrackedHand(
             landmarks: picture.map { [($0[0] * 10_000).rounded() / 10_000, ($0[1] * 10_000).rounded() / 10_000] },
             thumb: thumbPosture(
@@ -123,7 +124,7 @@ public final class NeuralHandTracker: @unchecked Sendable {
                 aspect: width / height
             ),
             // MediaPipe's own label, kept for comparison only: it assumes a mirrored front camera.
-            trackerLabel: left >= 0.5 ? "Left" : "Right", trackerScore: max(left, 1 - left)
+            trackerLabel: right >= 0.5 ? "Right" : "Left", trackerScore: max(right, 1 - right)
         )
         return (hand, HandGeometry.region(landmarks: picture, imageWidth: width, imageHeight: height))
     }
