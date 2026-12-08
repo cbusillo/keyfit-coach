@@ -18,13 +18,13 @@ extension Station {
     /// The thumb keys under test: every right thumb key, and the left ones except the 10° key the thumb holds.
     var thumbTargets: [ThumbTest.Target] {
         (drawing?.keys ?? []).compactMap { key in
-            guard let angle = key.angle, !(key.side == "left" && angle == ThumbTest.leftRestAngle) else { return nil }
+            guard let angle = key.angle, !(key.side == .left && angle == ThumbTest.leftRestAngle) else { return nil }
             return ThumbTest.Target(side: key.side, key: key.id, angle: angle)
         }
     }
 
     var leftRestKey: String? {
-        drawing?.keys.first { $0.side == "left" && $0.angle == ThumbTest.leftRestAngle }?.id
+        drawing?.keys.first { $0.side == .left && $0.angle == ThumbTest.leftRestAngle }?.id
     }
 
     /// keyfit://thumb/start?rounds=4&purpose=measure&note=...
@@ -68,7 +68,7 @@ extension Station {
         afterThumbEvent(before: before)
     }
 
-    func thumbBall(side: String, at: Double) {
+    func thumbBall(side: HandSides.Side, at: Double) {
         guard thumbRun != nil else { return }
         thumbRun!.ballMoved(side: side, at: at, wait: thumbWait)
         afterThumbEvent(before: thumbRun!.trials.count)
@@ -104,16 +104,16 @@ extension Station {
             thumbStep = "Done: \(run.trials.count) presses. See Results."
             return
         }
-        let start = target.side == "right"
+        let start = target.side == .right
             ? "Rest your right thumb on the ball, and nudge it to start."
             : "Hold the blue key with your left thumb to start."
         switch run.phase {
         case let .arm(tooSoon):
-            setTargets([], others: target.side == "left" ? [leftRestKey ?? ""] : [])
+            setTargets([], others: target.side == .left ? [leftRestKey ?? ""] : [])
             dimTargets = [target.key]
             thumbStep = (tooSoon ? "Too soon: wait for the key to turn bright. " : "") + start
         case .wait:
-            setTargets([], others: target.side == "left" ? [leftRestKey ?? ""] : [])
+            setTargets([], others: target.side == .left ? [leftRestKey ?? ""] : [])
             dimTargets = [target.key]
             thumbStep = "Get ready: press the orange key when it turns bright."
         case .go:
@@ -197,9 +197,9 @@ struct ThumbResultsView: View {
             Text("No measured thumb presses yet.").foregroundStyle(.secondary)
         } else {
             HStack(alignment: .top, spacing: 32) {
-                ForEach(["left", "right"], id: \.self) { side in
+                ForEach(HandSides.Side.allCases, id: \.self) { side in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(side.capitalized + " thumb, fastest first").font(.subheadline.bold())
+                        Text(side.rawValue.capitalized + " thumb, fastest first").font(.subheadline.bold())
                         ForEach(ranks[side] ?? [], id: \.target.key) { rank in
                             Text(line(rank, wrong: wrong[rank.target]))
                                 .font(.body.monospacedDigit())

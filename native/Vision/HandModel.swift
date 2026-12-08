@@ -28,10 +28,10 @@ final class HandModel {
     /// The tutor, as the Mac shows it: the keyboard to draw, and what is lit and said right now.
     var drawing: KeyboardDrawing?
     var screen = TutorScreen.blank
-    /// Each half's place in the world ("left", "right"), once enough presses agree (Placement.swift).
-    var poses: [String: KeyboardPlacement.Pose] = [:]
+    /// Each half's place in the world, once enough presses agree (Placement.swift).
+    var poses: [HandSides.Side: KeyboardPlacement.Pose] = [:]
     var placementNote = "Type a little with both hands to place the keyboard."
-    var pairs: [String: [KeyboardPlacement.Pair]] = [:]
+    var pairs: [HandSides.Side: [KeyboardPlacement.Pair]] = [:]
     /// The last second of each hand's joints, for finding the fingertip behind each press.
     let history = HandHistory()
     /// The lit keys drawn over the real keyboard.
@@ -250,7 +250,7 @@ private final class HandStream: Sendable {
                     side: side, world: world, inferred: inferred.isEmpty ? nil : inferred
                 ))
             }
-            if let world = hands.first?.world { history.add(side: side.rawValue, ms: wallMs, points: world) }
+            if let world = hands.first?.world { history.add(side: side, ms: wallMs, points: world) }
             let tracked = !hands.isEmpty
             counts.withLock {
                 $0.updates += 1

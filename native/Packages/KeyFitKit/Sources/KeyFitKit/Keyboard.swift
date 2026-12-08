@@ -5,15 +5,11 @@ import Foundation
 public enum KeyboardLine: Equatable, Sendable {
     case key(row: Int, col: Int, pressed: Bool, boardMs: Double)
     case layer(highest: Int, mask: UInt32, boardMs: Double)
-    case move(side: String, x: Int, y: Int, boardMs: Double)
+    /// A ball moved; the console's "L" or "R" is parsed into the half it belongs to.
+    case move(side: HandSides.Side, x: Int, y: Int, boardMs: Double)
     case scroll(vertical: Int, horizontal: Int, boardMs: Double)
     case speed(percent: Int)
     case tick(boardMs: Double)
-
-    /// The half a ball belongs to, "left" or "right", from the console's "L" or "R" in a MOVE line.
-    public static func half(ofBall side: String) -> String {
-        side == "R" ? "right" : "left"
-    }
 
     public init?(_ line: String) {
         let parts = line.split(separator: " ").map(String.init)
@@ -27,8 +23,9 @@ public enum KeyboardLine: Equatable, Sendable {
             guard let highest = int(1), let mask = UInt32(parts[2]), let at = ms(3) else { return nil }
             self = .layer(highest: highest, mask: mask, boardMs: at)
         case ("MOVE", 5):
-            guard ["L", "R"].contains(parts[1]), let x = int(2), let y = int(3), let at = ms(4) else { return nil }
-            self = .move(side: parts[1], x: x, y: y, boardMs: at)
+            guard let side = ["L": HandSides.Side.left, "R": .right][parts[1]], let x = int(2), let y = int(3), let at = ms(4)
+            else { return nil }
+            self = .move(side: side, x: x, y: y, boardMs: at)
         case ("SCROLL", 4):
             guard let vertical = int(1), let horizontal = int(2), let at = ms(3) else { return nil }
             self = .scroll(vertical: vertical, horizontal: horizontal, boardMs: at)

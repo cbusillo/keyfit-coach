@@ -46,7 +46,7 @@ final class SessionRecorder: @unchecked Sendable {
                 fields["highest"] = highest
                 fields["mask"] = mask
             case let .move(side, x, y, _):
-                fields["side"] = side
+                fields["side"] = side.rawValue
                 fields["x"] = x
                 fields["y"] = y
             case let .scroll(vertical, horizontal, _):

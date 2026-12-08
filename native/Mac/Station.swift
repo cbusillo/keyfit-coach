@@ -197,8 +197,8 @@ final class Station {
             let wiring = try JSONDecoder().decode(
                 KeyboardWiring.self, from: Data(contentsOf: repository.appendingPathComponent("firmware/matrix.json"))
             )
-            let halves = try ["left", "right"].map {
-                try JSONDecoder().decode(KeyOutlines.self, from: Data(contentsOf: repository.appendingPathComponent("layout/keys-\($0).json")))
+            let halves = try HandSides.Side.allCases.map {
+                try JSONDecoder().decode(KeyOutlines.self, from: Data(contentsOf: repository.appendingPathComponent("layout/keys-\($0.rawValue).json")))
             }
             drawing = try KeyboardDrawing(halves: halves, wiring: wiring)
         } catch {
@@ -259,7 +259,7 @@ final class Station {
                 currentLayer = highest
                 updateLEDs()
             case let .move(side, _, _, boardMs):
-                thumbBall(side: KeyboardLine.half(ofBall: side), at: macTime(boardMs: boardMs, receivedMacMs: macMs))
+                thumbBall(side: side, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
             default:
                 break
             }

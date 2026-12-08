@@ -4,17 +4,17 @@ import os
 
 /// The last second of each hand's world points, written by the hand stream and read when a press arrives.
 final class HandHistory: Sendable {
-    private let frames = OSAllocatedUnfairLock<[String: [(ms: Double, points: [[Double]])]]>(initialState: [:])
+    private let frames = OSAllocatedUnfairLock<[HandSides.Side: [(ms: Double, points: [[Double]])]]>(initialState: [:])
     private static let keepMs = 1000.0
 
-    func add(side: String, ms: Double, points: [[Double]]) {
+    func add(side: HandSides.Side, ms: Double, points: [[Double]]) {
         frames.withLock { frames in
             frames[side, default: []].append((ms, points))
             frames[side]?.removeAll { $0.ms < ms - Self.keepMs }
         }
     }
 
-    func recent(side: String) -> [(ms: Double, points: [[Double]])] {
+    func recent(side: HandSides.Side) -> [(ms: Double, points: [[Double]])] {
         frames.withLock { $0[side] ?? [] }
     }
 }
@@ -47,7 +47,7 @@ extension HandModel {
             if poses[key.side] == nil { report("\(key.side) half placed from \(fitted.inliers) of \(kept.count) presses") }
             poses[key.side] = fitted.pose
         }
-        placementNote = ["left", "right"].map { side in
+        placementNote = HandSides.Side.allCases.map { side in
             let count = pairs[side]?.count ?? 0
             return poses[side] == nil ? "\(side) half: \(count) presses, not placed yet" : "\(side) half placed"
         }.joined(separator: "; ")

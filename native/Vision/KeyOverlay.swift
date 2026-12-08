@@ -12,7 +12,7 @@ final class KeyOverlay {
     /// How far above the key's top the plate floats, so it is seen on the keycap and not inside it.
     private static let lift: Float = 0.004
 
-    func update(drawing: KeyboardDrawing?, screen: TutorScreen, poses: [String: KeyboardPlacement.Pose]) {
+    func update(drawing: KeyboardDrawing?, screen: TutorScreen, poses: [HandSides.Side: KeyboardPlacement.Pose]) {
         guard let drawing else { return }
         let targets = Set(screen.targets), dim = Set(screen.dimTargets), others = Set(screen.otherTargets)
         for key in drawing.keys {
