@@ -45,11 +45,16 @@ open -g -a KeyFit "keyfit://start?device=iPad&lens=wide&fps=120&shutter=0.002&is
 
 | Link | Does |
 | --- | --- |
+| `settings?sessions=<folder>&firmware=<checkout>` | Where sessions are saved and which keyfit-coach checkout holds the firmware files; stored and used from then on. |
 | `session/start`, `session/stop`, `session/posture?typing=true` | Start or end a session folder; note the posture into it. |
 | `start?device=…&<settings>`, `stop?device=…` | Start or stop a camera (`device=all` for every one). Settings below. |
 | `role?device=…&role=above\|front\|headset`, `hands?device=…&right=left\|right` | A camera's role, and which side of its picture holds the right hand. |
 | `keyboard/target?keys=13,0;6,2&also=…&labels=…` | Light keys on screen and on the keyboard for an instruction; no keys clears. |
 | `thumb/start?rounds=4&purpose=measure&note=…`, `thumb/stop` | The thumb test. |
+| `lesson/start`, `lesson/stop` | A lesson of about six minutes over the stages open now. |
+| `baseline/start`, `baseline/stop` | The five-minute typing baseline on the old keyboard; scores go to `baseline-runs.jsonl` in the sessions folder. |
+| `window/simulate?perSecond=1&seconds=1200` | Practice presses with nobody at the keyboard, for measuring press-window power. |
+| `debug/picture?device=…&folder=…` | One picture and the hands found in it, written to the folder for an alignment check; never part of a session. |
 | `leds/bringup?device=iPhone&build=v1` | The camera LED check (below); `save=0` only looks, `replay=<session>` re-places recorded sightings. |
 | `leds/test?index=…` | Light one LED, or all of them. |
 | `keymap/compare` | Compare the keyboard's stored keymap with the firmware files (reading only). |
@@ -57,7 +62,7 @@ open -g -a KeyFit "keyfit://start?device=iPad&lens=wide&fps=120&shutter=0.002&is
 | `report?folder=…&roles=iPad:front,iPhone:above` | The session report for a recorded session. |
 
 Camera settings, as link parameters or device launch arguments (`-fps 120`): `lens`, `fps`, `shutter`, `iso`,
-`zoom`, `focus` (lock the lens position), `pickUp`, `sound`, `previewWidth` and `previewQuality` (640 px at 0.7 by
+`zoom`, `focus` (lock the lens position), `pickup`, `sound`, `previewWidth` and `previewQuality` (640 px at 0.7 by
 default), `trackRate` (cap steady tracking), `trackCrop`, `trackWidth`, `engine` (`mediaPipe`, `neural` or `both`),
 `measureSharpness`, `dimScreen`, `track`, `pressWindow` and `bufferWidth`. Any a device does not know is ignored,
 and any it is not sent keeps its default.
