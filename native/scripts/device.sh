@@ -121,7 +121,7 @@ check)
     echo "built all three apps"
     ;;
 *)
-    sed -n '2,15p' "$0"
+    awk 'NR > 1 && /^#/ { print; next } NR > 1 { exit }' "$0"
     exit 2
     ;;
 esac
