@@ -19,6 +19,21 @@ extension Station {
     var lessonStages: [Lessons.Stage] { Lessons.stages(position: lessonPosition) }
 
     private var lessonProgressURL: URL { sessionsRoot.appendingPathComponent("lesson-progress.json") }
+    private var lessonRecordURL: URL { sessionsRoot.appendingPathComponent("lesson-game.json") }
+
+    func loadLessonRecord() -> Lessons.Record {
+        (try? JSONDecoder().decode(Lessons.Record.self, from: Data(contentsOf: lessonRecordURL))) ?? Lessons.Record()
+    }
+
+    private func saveLessonRecord(_ record: Lessons.Record) {
+        try? JSONEncoder().encode(record).write(to: lessonRecordURL, options: [.atomic])
+    }
+
+    /// The level and streak line, from saved progress.
+    func refreshLessonLevel(_ progress: [String: Lessons.Progress]? = nil) {
+        let level = Lessons.level(lessonStages, progress: progress ?? loadLessonProgress())
+        lessonLevel = [level?.line, loadLessonRecord().streakLine].compactMap { $0 }.joined(separator: ". ")
+    }
 
     func loadLessonProgress() -> [String: Lessons.Progress] {
         (try? JSONDecoder().decode([String: Lessons.Progress].self, from: Data(contentsOf: lessonProgressURL))) ?? [:]
@@ -33,6 +48,9 @@ extension Station {
             return
         }
         let progress = loadLessonProgress()
+        lessonStartProgress = progress
+        lessonCallout = ""
+        refreshLessonLevel(progress)
         let open = Lessons.openStages(stages, progress: progress)
         let items = stages.prefix(open).flatMap(\.items)
         let day = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate])
@@ -48,7 +66,7 @@ extension Station {
         recorder?.note("lessonStop", ["tries": run.trials.count])
         saveLessonProgress(run.progress)
         lessonRun = nil
-        lessonStep = ""
+        lessonStep = endLessonSet(run)
         targetColors = [:]
         setTargets([])
     }
@@ -64,8 +82,17 @@ extension Station {
         guard lessonRun != nil else { return }
         let before = lessonRun!.trials.count
         let finished = lessonRun!.press(key, at: at)
-        if finished, let trial = lessonRun!.trials.last, lessonRun!.trials.count > before {
+        if finished, var trial = lessonRun!.trials.last, lessonRun!.trials.count > before {
+            if let first = lessonRun!.items.first(where: { $0.id == trial.item })?.keys.first {
+                let parts = first.split(separator: ",").compactMap { Int($0) }
+                trial.finger = parts.count == 2 ? wiring?.finger(row: parts[0], col: parts[1]).map { "\($0)" } : nil
+            }
             saveLessonTrial(trial)
+            if let best = lessonRun!.newBests.last, best.id == trial.item {
+                lessonCallout = "New best: \(prompt(trial.item)) in \(Int(best.ms)) ms"
+            } else {
+                lessonCallout = ""
+            }
             saveLessonProgress(lessonRun!.progress)
             nextLessonItem()
         } else {
@@ -81,21 +108,50 @@ extension Station {
         }
         if lessonRun?.done == true {
             let run = lessonRun!
-            let measured = run.trials.filter { $0.block == "measure" }
-            let before = measured.filter(\.beforeGlow).count
-            lessonStep = "Set done: \(run.trials.count) tries, \(before) of \(measured.count) measured ones before the glow."
             saveLessonProgress(run.progress)
+            lessonStep = "Set done. " + endLessonSet(run)
             lessonRun = nil
             targetColors = [:]
             setTargets([])
         }
     }
 
+    private func prompt(_ id: String) -> String {
+        lessonRun?.items.first { $0.id == id }?.prompt ?? lessonStages.flatMap(\.items).first { $0.id == id }?.prompt ?? id
+    }
+
+    /// Ends the game side of a set: the streak counts the day once the measured block is through, the score is kept
+    /// for the next set to beat, and the line names what improved. A stopped set loses nothing.
+    private func endLessonSet(_ run: Lessons.Run) -> String {
+        var record = loadLessonRecord()
+        let score = Lessons.score(run.trials)
+        let stages = lessonStages
+        let wasOpen = Lessons.openStages(stages, progress: lessonStartProgress)
+        let nowOpen = Lessons.openStages(stages, progress: run.progress)
+        let learned = run.items.filter { !Lessons.learned(lessonStartProgress[$0.id]) && Lessons.learned(run.progress[$0.id]) }
+        let line = Lessons.improved(score: score, record: record, newBests: run.newBests, newlyLearned: learned.map(\.id),
+                                    levelUp: nowOpen > wasOpen ? stages[nowOpen - 1].name : nil, prompt: prompt)
+        if Lessons.measured(run), let score {
+            let day = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate])
+            record.count(day: day)
+            record.lastScore = score
+            record.bestScore = max(record.bestScore ?? score, score)
+            saveLessonRecord(record)
+        }
+        recorder?.note("lessonSet", ["score": score ?? NSNull(), "line": line, "streak": record.streakDays])
+        lessonCallout = ""
+        refreshLessonLevel(run.progress)
+        return line
+    }
+
     /// The screen and LEDs: the item to type, and once its glow is due, its next key lit in the finger's colour.
     func showLessonStep() {
         guard let run = lessonRun, let item = run.current else { return }
         let block = run.block == "warm-up" ? "Warm-up" : run.block == "measure" ? "Measured" : "Practice"
+        let score = Lessons.score(run.trials).map { "Score \($0)" }
+        let extras = [lessonCallout.isEmpty ? nil : lessonCallout, score].compactMap { $0 }.joined(separator: ". ")
         lessonStep = "Rest both hands on the home row. Type: \(item.prompt)   (\(block)\(run.cold ? ", first try today: no glow for 3 s" : ""))"
+            + (extras.isEmpty ? "" : "\n" + extras)
         guard let key = run.wantedKey, run.glowing(at: Self.nowMs) else {
             targetColors = [:]
             setTargets([])
@@ -146,7 +202,9 @@ struct LessonView: View {
                     Text("Open: " + station.lessonStageNames.joined(separator: ", ")).foregroundStyle(.secondary)
                 }
             }
+            if !station.lessonLevel.isEmpty { Text(station.lessonLevel).foregroundStyle(.secondary) }
             if !station.lessonStep.isEmpty { Text(station.lessonStep).font(.title3) }
         }
+        .task(id: station.liveKeymap != nil && station.drawing != nil) { station.refreshLessonLevel() }
     }
 }

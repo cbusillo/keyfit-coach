@@ -65,6 +65,8 @@ public enum Lessons {
         public var lastDay: String?
         public var tries = 0
         public var beforeGlow = 0
+        /// The fastest clean try, shown to last key, in ms.
+        public var bestMs: Double?
 
         public init() {}
     }
@@ -84,15 +86,17 @@ public enum Lessons {
         return beforeGlow ? min(delayMs + delayStepMs, delayMaxMs) : delayMs
     }
 
+    /// An item is learned once tried at least three times and typed before its glow at least `unlockShare` of them.
+    public static func learned(_ p: Progress?) -> Bool {
+        guard let p, p.tries >= 3 else { return false }
+        return Double(p.beforeGlow) / Double(p.tries) >= unlockShare
+    }
+
     /// The stages open now: the first, and each one after a stage whose items are all learned well enough.
     public static func openStages(_ stages: [Stage], progress: [String: Progress]) -> Int {
         var open = 1
         for stage in stages.dropLast() {
-            let learned = stage.items.allSatisfy { item in
-                let p = progress[item.id] ?? Progress()
-                return p.tries >= 3 && Double(p.beforeGlow) / Double(p.tries) >= unlockShare
-            }
-            guard learned else { break }
+            guard stage.items.allSatisfy({ learned(progress[$0.id]) }) else { break }
             open += 1
         }
         return min(open, stages.count)
@@ -111,6 +115,11 @@ public enum Lessons {
         public var cold: Bool
         /// "warm-up", "measure" or "practice".
         public var block: String
+        /// The finger meant for the first key ("index"), and the one the headset saw press it, with its confidence
+        /// from 0 to 1. Filled in by the apps; nil until known.
+        public var finger: String?
+        public var fingerSeen: String?
+        public var fingerConfidence: Double?
     }
 
     /// A set: warm-up, a fixed measured block (every open item once, in order), then practice weighted toward items
@@ -125,6 +134,8 @@ public enum Lessons {
         public private(set) var cold = false
         public private(set) var block = "warm-up"
         public private(set) var done = false
+        /// Items whose clean time beat their earlier best this set, with the new time, in order.
+        public private(set) var newBests: [(id: String, ms: Double)] = []
         private var typed = 0
         private var wrong: [String] = []
         private var firstKeyAt: Double?
@@ -190,6 +201,11 @@ public enum Lessons {
             if beforeGlow { p.beforeGlow += 1 }
             p.lastDay = today
             p.delayMs = nextDelay(p.delayMs, beforeGlow: beforeGlow, wrong: !wrong.isEmpty)
+            if wrong.isEmpty {
+                let ms = at - shownAt
+                if let best = p.bestMs, ms < best { newBests.append((item.id, ms)) }
+                if ms < (p.bestMs ?? .infinity) { p.bestMs = ms }
+            }
             progress[item.id] = p
             current = nil
             return true
