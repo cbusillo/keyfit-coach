@@ -10,7 +10,7 @@ struct KeyboardView: View {
         if let drawing = station.drawing {
             KeyboardPictureView(drawing: drawing, screen: station.screen).frame(minHeight: 240)
         } else {
-            Text("No keyboard drawing: start the Mac app with -firmware <keyfit-coach checkout>.").foregroundStyle(.secondary)
+            Text("No keyboard drawing: set the firmware folder with keyfit://settings?firmware=<keyfit-coach checkout>.").foregroundStyle(.secondary)
         }
     }
 }

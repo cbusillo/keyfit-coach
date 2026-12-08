@@ -150,9 +150,21 @@ final class Station {
     var showPictures = true {
         didSet { for row in rows where row.connected { row.link.send(.pictures(showPictures)) } }
     }
-    var sessionsRoot: URL
-    /// The keyfit-coach checkout, for reading firmware settings into reports (`-firmware <folder>`).
-    let firmwareRepository: URL?
+    /// Where sessions and status.json go, and the keyfit-coach checkout the keyboard is drawn from. Both are the app's
+    /// own stored settings (keyfit://settings), so every launch, by macOS, Finder or a script, opens the same working
+    /// app: on December 7 macOS reopened KeyFit without its launch arguments, and it came up with no keyboard drawing.
+    var sessionsRoot: URL {
+        didSet { Self.stored.set(sessionsRoot.path, forKey: Self.sessionsKey) }
+    }
+    var firmwareRepository: URL? {
+        didSet {
+            Self.stored.set(firmwareRepository?.path, forKey: Self.firmwareKey)
+            loadDrawing()
+            loadLEDMap()
+        }
+    }
+    private static let stored = UserDefaults.standard
+    private static let sessionsKey = "sessionsFolder", firmwareKey = "firmwareFolder"
     var notice = ""
     private let recording = RecorderBox()
     private let keyboard = KeyboardReader()
@@ -175,10 +187,8 @@ final class Station {
     init(arguments: [String] = ProcessInfo.processInfo.arguments) {
         let defaultRoot = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("KeyFit Sessions", isDirectory: true)
-        sessionsRoot = arguments.firstIndex(of: "-sessions").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
-            .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? defaultRoot
-        firmwareRepository = arguments.firstIndex(of: "-firmware").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
-            .map { URL(fileURLWithPath: $0, isDirectory: true) }
+        sessionsRoot = Self.stored.string(forKey: Self.sessionsKey).map { URL(fileURLWithPath: $0, isDirectory: true) } ?? defaultRoot
+        firmwareRepository = Self.stored.string(forKey: Self.firmwareKey).map { URL(fileURLWithPath: $0, isDirectory: true) }
         let defaults = CaptureSettings(arguments: arguments)
         for key in Self.loadKeys() { add(key, wanted: defaults) }
         let roles = Self.loadRoles()
@@ -433,7 +443,7 @@ final class Station {
 
     private func firmwareLayout() throws -> FirmwareLayout {
         guard let repository = firmwareRepository else {
-            throw ViaKeyboard.Failure(description: "the Mac app was started without -firmware, so it has no layout to compare with")
+            throw ViaKeyboard.Failure(description: "no firmware folder is set, so there is no layout to compare with: keyfit://settings?firmware=<keyfit-coach checkout>")
         }
         let firmware = repository.appendingPathComponent("firmware")
         let keycodes = try JSONDecoder().decode([String: UInt16].self, from: Data(contentsOf: firmware.appendingPathComponent("keycodes.json")))
@@ -551,8 +561,11 @@ final class Station {
         let query = Dictionary(items.compactMap { item in item.value.map { (item.name, $0) } }, uniquingKeysWith: { $1 })
         let targets = rows.filter { row in query["device"].map { $0 == "all" || $0 == row.key.name } ?? true }
         switch (url.host() ?? "") + url.path() {
+        case "settings":
+            // keyfit://settings?sessions=<folder>&firmware=<keyfit-coach checkout>: stored, and used from now on.
+            if let folder = query["sessions"] { sessionsRoot = URL(fileURLWithPath: folder, isDirectory: true) }
+            if let folder = query["firmware"] { firmwareRepository = URL(fileURLWithPath: folder, isDirectory: true) }
         case "session/start":
-            if let folder = query["folder"] { sessionsRoot = URL(fileURLWithPath: folder, isDirectory: true) }
             startSession()
         case "session/stop":
             stopSession()
