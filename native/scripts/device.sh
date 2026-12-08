@@ -6,7 +6,8 @@
 #   scripts/device.sh start <device> [app arguments]   (launches it in front and returns; it keeps running)
 #   scripts/device.sh status <device>   (locked or not, app installed, app running; changes nothing)
 #   scripts/device.sh mac-install   (builds the KeyFit Mac app and puts it at $KEYFIT_MAC_APP; restart it to use it)
-#   scripts/device.sh mac [app arguments, e.g. -sessions <folder>]   (mac-install, then opens the installed app)
+#   scripts/device.sh mac   (mac-install, then opens the installed app; its sessions and firmware folders are set once
+#                            with keyfit://settings?sessions=<folder>&firmware=<keyfit-coach checkout> and stored)
 #   scripts/device.sh check   (builds all three apps unsigned, to check a change; installs nothing)
 # <device> is the device's identifier (UDID) from `xcrun devicectl list devices`. Building for a device registers it
 # with the team, so its first build needs Xcode signed in to the paid team's account.

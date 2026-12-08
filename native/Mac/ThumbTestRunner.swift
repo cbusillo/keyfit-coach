@@ -23,7 +23,7 @@ extension Station {
     /// keyfit://thumb/start?rounds=4&purpose=measure&note=...
     func startThumbTest(rounds: Int, purpose: String, note: String) {
         guard !thumbTargets.isEmpty else {
-            notice = "The thumb test needs the keyboard drawing (start the Mac app with -firmware)."
+            notice = "The thumb test needs the keyboard drawing: set the firmware folder with keyfit://settings?firmware=<keyfit-coach checkout>."
             return
         }
         var random = SystemRandomNumberGenerator()
