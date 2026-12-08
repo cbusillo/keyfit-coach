@@ -9,9 +9,9 @@ import KeyFitKit
 extension Station {
     static let practiceEveryMs = 500
 
-    /// Keeps practice mode on exactly while a thumb test is under way.
+    /// Keeps practice mode on exactly while a thumb test or a typing lesson is under way.
     func followPracticeMode() {
-        let running = withObservationTracking { thumbRun.map { $0.phase != .done } ?? false } onChange: { [weak self] in
+        let running = withObservationTracking { (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.followPracticeMode() }
         }
         if running, practiceTask == nil {

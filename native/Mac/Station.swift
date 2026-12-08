@@ -124,6 +124,16 @@ final class Station {
     /// Practice mode while a test runs (PracticeMode.swift): whether the keyboard says it is on, the task that keeps
     /// asking for it, and why it is not on when it should be.
     var keysHeld = false
+    /// The typing lesson while it runs (LessonRunner.swift), its line on screen, the stages open in it, and the
+    /// finger colour each lit key shows in.
+    var lessonRun: Lessons.Run?
+    var lessonStep = ""
+    var lessonStageNames: [String] = []
+    var targetColors: [String: UInt32] = [:] {
+        didSet { updateLEDs() }
+    }
+    /// Which matrix position each drawn key is, from firmware/matrix.json.
+    var wiring: KeyboardWiring?
     var practiceTask: Task<Void, Never>?
     var practiceProblem: String?
     /// The tutor screen last sent to the headsets (HeadsetTutor.swift).
@@ -217,6 +227,7 @@ final class Station {
                 try JSONDecoder().decode(KeyOutlines.self, from: Data(contentsOf: repository.appendingPathComponent("layout/keys-\($0.rawValue).json")))
             }
             drawing = try KeyboardDrawing(halves: halves, wiring: wiring)
+            self.wiring = wiring
         } catch {
             notice = "Could not draw the keyboard: \(error)"
         }
@@ -264,6 +275,7 @@ final class Station {
             switch line {
             case let .key(row, col, pressed, boardMs):
                 thumbKey("\(row),\(col)", pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
+                if pressed { lessonKey("\(row),\(col)", at: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                 if pressed { relayPress("\(row),\(col)", macMs: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                 if pressed {
                     lastKey = (row, col)
@@ -611,6 +623,10 @@ final class Station {
                                      save: query["save"] != "0")
                 }
             }
+        case "lesson/start":
+            startLesson()
+        case "lesson/stop":
+            stopLesson()
         case "thumb/start":
             startThumbTest(rounds: query["rounds"].flatMap(Int.init) ?? 4, purpose: query["purpose"] ?? "measure", note: query["note"] ?? "")
         case "thumb/stop":

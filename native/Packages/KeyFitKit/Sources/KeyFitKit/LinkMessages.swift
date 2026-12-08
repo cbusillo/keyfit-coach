@@ -133,11 +133,14 @@ public struct TutorScreen: Codable, Equatable, Sendable {
     public var running: Bool
     /// The keyboard is in practice mode: presses go only to the tutor.
     public var keysHeld: Bool
+    /// The colour a lit target shows in, 0xRRGGBB, such as the finger that should press it; nil or absent is orange.
+    public var targetColors: [String: UInt32]?
 
     public init(
         instruction: String, layer: String, targets: [String], dimTargets: [String], otherTargets: [String], pressed: [String],
-        labels: [String: String], running: Bool, keysHeld: Bool = false
+        labels: [String: String], running: Bool, keysHeld: Bool = false, targetColors: [String: UInt32]? = nil
     ) {
+        self.targetColors = targetColors
         self.instruction = instruction
         self.layer = layer
         self.targets = targets

@@ -10,7 +10,7 @@ extension Station {
     /// name stays put: the thumb keys are layer keys, and on December 7 every press turned the whole drawing's
     /// labels over to another layer and back.
     var screen: TutorScreen {
-        let testing = thumbRun.map { $0.phase != .done } ?? false
+        let testing = (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil
         let layer = testing ? 0 : currentLayer
         var labels: [String: String] = [:]
         for key in drawing?.keys ?? [] {
@@ -19,17 +19,19 @@ extension Station {
         }
         let layers = ["Base", "Nav", "Sym", "Mouse"]
         return TutorScreen(
-            instruction: [thumbStep, holdProblemDuringTest].compactMap { $0 }.joined(separator: " "),
+            instruction: [lessonRun != nil || !lessonStep.isEmpty ? lessonStep : thumbStep, holdProblemDuringTest].compactMap { $0 }
+                .filter { !$0.isEmpty }.joined(separator: " "),
             layer: layers.indices.contains(layer) ? layers[layer] + " layer" : "Layer \(layer)",
             targets: targets.sorted(), dimTargets: dimTargets.sorted(), otherTargets: otherTargets.sorted(),
-            pressed: pressedKeys.sorted(), labels: labels, running: thumbRun != nil, keysHeld: keysHeld
+            pressed: pressedKeys.sorted(), labels: labels, running: thumbRun != nil || lessonRun != nil, keysHeld: keysHeld,
+            targetColors: targetColors.isEmpty ? nil : targetColors
         )
     }
 
     /// Said in the headset's line while a test runs without practice mode, since the person cannot see the Mac's
     /// window from inside the headset.
     var holdProblemDuringTest: String? {
-        guard let run = thumbRun, run.phase != .done, !keysHeld else { return nil }
+        guard (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil, !keysHeld else { return nil }
         return practiceProblem
     }
 

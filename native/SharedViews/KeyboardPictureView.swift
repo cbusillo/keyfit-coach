@@ -37,10 +37,13 @@ struct KeyboardPictureView: View {
                 var outline = Path()
                 outline.addLines(key.points.map(at))
                 outline.closeSubpath()
-                let fill: Color = targets.contains(key.id) ? .orange : dim.contains(key.id) ? .orange.opacity(0.3)
+                let lit = screen.targetColors?[key.id].map { rgb in
+                    Color(red: Double(rgb >> 16 & 0xFF) / 255, green: Double(rgb >> 8 & 0xFF) / 255, blue: Double(rgb & 0xFF) / 255)
+                } ?? .orange
+                let fill: Color = targets.contains(key.id) ? lit : dim.contains(key.id) ? .orange.opacity(0.3)
                     : others.contains(key.id) ? .blue : pressed.contains(key.id) ? .green : Self.keyColor
                 context.fill(outline, with: .color(fill))
-                context.stroke(outline, with: .color(targets.contains(key.id) ? .orange : .secondary), lineWidth: targets.contains(key.id) ? 3 : 1)
+                context.stroke(outline, with: .color(targets.contains(key.id) ? lit : .secondary), lineWidth: targets.contains(key.id) ? 3 : 1)
                 if let label = screen.labels[key.id] {
                     context.draw(Text(label).font(.system(size: max(8, 4 * scale))).foregroundStyle(.primary), at: at(key.center))
                 }
