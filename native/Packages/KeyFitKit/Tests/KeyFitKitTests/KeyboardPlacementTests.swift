@@ -58,14 +58,19 @@ private func noise(_ index: Int, _ size: Double) -> Double {
     #expect(KeyboardPlacement.robustFit(row) == nil)
 }
 
-/// Breaks when the pressing finger is taken from the wrong tip: the one that moved down most before the press.
-@Test func thePressingTipIsTheOneThatWentDown() throws {
-    func hand(drop: Double) -> [[Double]] {
-        (0..<21).map { joint in [Double(joint) * 0.01, 0.8 - (joint == 12 ? drop : 0), -0.3] }
+/// Breaks when the pressing finger is taken from the wrong tip: on a finger key, the finger that moved down most,
+/// even if the thumb dropped further onto its own key; on a thumb key, the thumb, even though it barely dropped
+/// (on December 7 the rule picked resting fingers for thumb presses, and the keyboard was never placed).
+@Test func thePressingTipIsTheOneThatPressed() throws {
+    func hand(drops: [Int: Double]) -> [[Double]] {
+        (0..<21).map { joint in [Double(joint) * 0.01, 0.8 - (drops[joint] ?? 0), -0.3] }
     }
-    let history = [(ms: 1000.0, points: hand(drop: 0)), (ms: 1080.0, points: hand(drop: 0.006)), (ms: 1150.0, points: hand(drop: 0.012))]
-    let tip = try #require(KeyboardPlacement.pressingTip(history: history, at: 1150))
-    #expect(tip == hand(drop: 0.012)[12])
-    #expect(KeyboardPlacement.pressingTip(history: history, at: 1500) == nil)
+    let history = [
+        (ms: 1000.0, points: hand(drops: [:])),
+        (ms: 1080.0, points: hand(drops: [12: 0.006, 4: 0.01])),
+        (ms: 1150.0, points: hand(drops: [12: 0.012, 4: 0.02, 16: 0.002])),
+    ]
+    #expect(try #require(KeyboardPlacement.pressingTip(history: history, at: 1150, thumbKey: false)) == history[2].points[12])
+    #expect(try #require(KeyboardPlacement.pressingTip(history: history, at: 1150, thumbKey: true)) == history[2].points[4])
+    #expect(KeyboardPlacement.pressingTip(history: history, at: 1500, thumbKey: false) == nil)
 }
-

@@ -31,15 +31,19 @@ public enum KeyboardPlacement {
         [key.center[0] / 1000, key.center[1] / 1000, key.height / 1000]
     }
 
-    /// The fingertip that pressed: of the five tips, the one that moved down most over `window` milliseconds up to
-    /// the press. `history` is one hand's world points (21, MediaPipe order, y up) with their times, oldest first.
-    public static func pressingTip(history: [(ms: Double, points: [[Double]])], at pressMs: Double, window: Double = 150) -> [Double]? {
+    /// The fingertip that pressed. A thumb key is pressed by the thumb, whose press slides across the key more than
+    /// it drops. A finger key is pressed by whichever of the four fingers moved down most over `window` milliseconds
+    /// up to the press; the thumb, resting on its own key, is left out. `history` is one hand's world points (21,
+    /// MediaPipe order, y up) with their times, oldest first.
+    public static func pressingTip(
+        history: [(ms: Double, points: [[Double]])], at pressMs: Double, thumbKey: Bool, window: Double = 150
+    ) -> [Double]? {
         guard let now = history.min(by: { abs($0.ms - pressMs) < abs($1.ms - pressMs) }), abs(now.ms - pressMs) <= 40,
               let before = history.min(by: { abs($0.ms - (pressMs - window)) < abs($1.ms - (pressMs - window)) }),
               before.ms < now.ms
         else { return nil }
-        let tips = [4, 8, 12, 16, 20]
-        let pressing = tips.max { before.points[$0][1] - now.points[$0][1] < before.points[$1][1] - now.points[$1][1] }!
+        if thumbKey { return now.points[4] }
+        let pressing = [8, 12, 16, 20].max { before.points[$0][1] - now.points[$0][1] < before.points[$1][1] - now.points[$1][1] }!
         return now.points[pressing]
     }
 

@@ -27,7 +27,7 @@ extension HandModel {
     /// milliseconds after it happened, by which time the hand's joints around it are already in the history.
     func place(_ press: KeyPress) {
         guard let key = drawing?.keys.first(where: { $0.id == press.key }),
-              let tip = KeyboardPlacement.pressingTip(history: history.recent(side: key.side), at: press.deviceMs)
+              let tip = KeyboardPlacement.pressingTip(history: history.recent(side: key.side), at: press.deviceMs, thumbKey: key.angle != nil)
         else { return }
         var kept = pairs[key.side, default: []]
         kept.append(KeyboardPlacement.Pair(key: KeyboardPlacement.layoutPoint(key), tip: tip))
