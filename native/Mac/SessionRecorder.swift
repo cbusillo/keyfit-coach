@@ -18,7 +18,7 @@ final class SessionRecorder: @unchecked Sendable {
     func record(_ message: DeviceMessage, from device: String, receivedMacMs: Double, offsetMs: Double?) {
         // Clock pings are logged as offsets; live pictures are shown and dropped, never stored.
         switch message {
-        case .clock, .picture, .grid: return
+        case .clock, .picture, .grid, .command: return
         default: break
         }
         queue.async { [self] in
@@ -107,7 +107,7 @@ final class SessionRecorder: @unchecked Sendable {
         case let .frame(value): try? encoder.encode(value)
         case let .mark(value): try? encoder.encode(value)
         case let .sound(value): try? encoder.encode(value)
-        case .picture, .grid: nil
+        case .picture, .grid, .command: nil
         case let .regions(value): try? encoder.encode(value)
         case let .clock(value): try? encoder.encode(value)
         }

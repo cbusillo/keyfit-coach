@@ -16,8 +16,8 @@ public struct KeyOutlines: Decodable, Sendable {
 }
 
 /// Both halves laid out to draw, each key tied to its matrix position. Ported from the web coach's layout.js.
-public struct KeyboardDrawing: Sendable {
-    public struct DrawnKey: Sendable, Identifiable {
+public struct KeyboardDrawing: Codable, Equatable, Sendable {
+    public struct DrawnKey: Codable, Equatable, Sendable, Identifiable {
         public var id: String { "\(row),\(col)" }
         public var side: String
         public var row: Int
@@ -31,7 +31,7 @@ public struct KeyboardDrawing: Sendable {
         public var angle: Int?
     }
 
-    public struct DrawnBall: Sendable {
+    public struct DrawnBall: Codable, Equatable, Sendable {
         public var side: String
         public var center: [Double]
         public var radius: Double

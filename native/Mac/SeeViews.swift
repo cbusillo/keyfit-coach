@@ -2,56 +2,16 @@ import AppKit
 import KeyFitKit
 import SwiftUI
 
-/// Both halves to scale, labelled from the keymap on the keyboard for the current layer. A held key lights green;
-/// the instruction's target lights orange.
+/// Both halves to scale with the tutor's screen on them: the same picture the headset shows (KeyboardPictureView).
 struct KeyboardView: View {
     let station: Station
 
     var body: some View {
         if let drawing = station.drawing {
-            Canvas { context, size in
-                let points = drawing.keys.flatMap(\.points) + drawing.balls.flatMap { ball in
-                    [[ball.center[0] - ball.radius, ball.center[1] - ball.radius], [ball.center[0] + ball.radius, ball.center[1] + ball.radius]]
-                }
-                let minX = points.map { $0[0] }.min() ?? 0, maxX = points.map { $0[0] }.max() ?? 1
-                let minY = points.map { $0[1] }.min() ?? 0, maxY = points.map { $0[1] }.max() ?? 1
-                let scale = min(size.width / (maxX - minX), size.height / (maxY - minY)) * 0.96
-                let offsetX = (size.width - (maxX - minX) * scale) / 2, offsetY = (size.height - (maxY - minY) * scale) / 2
-                // y grows toward the number row, which is up on screen.
-                func at(_ p: [Double]) -> CGPoint { CGPoint(x: offsetX + (p[0] - minX) * scale, y: offsetY + (maxY - p[1]) * scale) }
-
-                for ball in drawing.balls {
-                    let center = at(ball.center), radius = ball.radius * scale
-                    context.stroke(Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)),
-                                   with: .color(.secondary), lineWidth: 1.5)
-                }
-                for key in drawing.keys {
-                    var outline = Path()
-                    outline.addLines(key.points.map(at))
-                    outline.closeSubpath()
-                    let fill: Color = station.targets.contains(key.id) ? .orange : station.dimTargets.contains(key.id) ? .orange.opacity(0.3)
-                        : station.otherTargets.contains(key.id) ? .blue
-                        : station.pressedKeys.contains(key.id) ? .green : Color(nsColor: .controlBackgroundColor)
-                    context.fill(outline, with: .color(fill))
-                    context.stroke(outline, with: .color(station.targets.contains(key.id) ? .orange : .secondary), lineWidth: station.targets.contains(key.id) ? 3 : 1)
-                    let label = station.targetLabels[key.id] ?? station.label(row: key.row, col: key.col)
-                    if !label.isEmpty {
-                        context.draw(Text(label).font(.system(size: max(8, 4 * scale))).foregroundStyle(.primary), at: at(key.center))
-                    }
-                }
-            }
-            .overlay(alignment: .topLeading) {
-                Text(layerName).font(.headline).padding(6)
-            }
-            .frame(minHeight: 240)
+            KeyboardPictureView(drawing: drawing, screen: station.screen).frame(minHeight: 240)
         } else {
             Text("No keyboard drawing: start the Mac app with -firmware <keyfit-coach checkout>.").foregroundStyle(.secondary)
         }
-    }
-
-    private var layerName: String {
-        ["Base", "Nav", "Sym", "Mouse"].indices.contains(station.currentLayer)
-            ? ["Base", "Nav", "Sym", "Mouse"][station.currentLayer] + " layer" : "Layer \(station.currentLayer)"
     }
 }
 

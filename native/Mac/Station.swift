@@ -121,6 +121,8 @@ final class Station {
     var thumbInfo: ThumbRunInfo?
     var thumbWait = 1.0
     var thumbStep = ""
+    /// The tutor screen last sent to the headsets (HeadsetTutor.swift).
+    var mirroredScreen: TutorScreen?
     /// A second set of keys an instruction mentions, lit blue, for "this one, or that one".
     private(set) var otherTargets: Set<String> = []
     /// Words shown on lit keys in place of their keymap label, such as "slower".
@@ -184,6 +186,7 @@ final class Station {
         Task { await watch() }
         watchKeyboard()
         loadDrawing()
+        mirrorScreen()
         loadLEDMap()
         Task { await compareKeymap() }
     }
@@ -221,6 +224,7 @@ final class Station {
 
     /// Tells each camera tracking press windows about a key press, on that camera's own clock.
     func relayPress(_ label: String, macMs: Double) {
+        relayToHeadsets(label, macMs: macMs)
         for row in rows where row.connected {
             guard let window = row.wanted.pressWindow, window.count == 2, let clock = row.clock else { continue }
             // The clock offset is the device's time minus the Mac's.
@@ -325,6 +329,10 @@ final class Station {
                     row?.pictureDelayMs = delay
                     row?.pictureSharpness = sharpness
                 }
+            case let .command(text):
+                Task { @MainActor [weak row, weak self] in
+                    if let row { self?.runHeadsetCommand(text, from: row) }
+                }
             default:
                 Task { @MainActor [weak row] in row?.take(message) }
             }
@@ -335,6 +343,7 @@ final class Station {
                 row?.linked(connected, note: note)
                 // Pictures flow only while this window is showing them.
                 if connected, let row, self?.showPictures == true { row.link.send(.pictures(true)) }
+                if connected, let row { self?.greet(row) }
                 if !connected { row?.picture = nil }
             }
         }
@@ -380,6 +389,7 @@ final class Station {
             let next = try SessionRecorder(root: sessionsRoot)
             recorder = next
             recording.current = next
+            startHeadsets()
             next.note("session", [
                 "devices": rows.map(\.key.name),
                 "handSides": Dictionary(rows.compactMap { row in

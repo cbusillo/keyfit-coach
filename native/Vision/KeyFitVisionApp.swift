@@ -1,20 +1,27 @@
+import KeyFitKit
+import RealityKit
 import SwiftUI
 
 @main
 struct KeyFitVisionApp: App {
     @State private var model = HandModel()
 
-    var body: some Scene {
+    var body: some SwiftUI.Scene {
         WindowGroup {
             StatusView(model: model)
         }
-        .defaultSize(width: 520, height: 260)
+        .defaultSize(width: 1000, height: 640)
 
-        // Hand data arrives only while the app has an immersive space open. It shows nothing: the room stays as it is.
+        // Hand data arrives only while the app has an immersive space open. The room stays as it is; the only thing
+        // drawn in it is the lit key, on the real keyboard once each half is placed.
         ImmersiveSpace(id: HandModel.spaceID) {
-            Color.clear
-                .onAppear { model.spaceOpened() }
-                .onDisappear { model.spaceClosed() }
+            RealityView { content in
+                content.add(model.overlay.root)
+            } update: { _ in
+                model.overlay.update(drawing: model.drawing, screen: model.screen, poses: model.poses)
+            }
+            .onAppear { model.spaceOpened() }
+            .onDisappear { model.spaceClosed() }
         }
         .immersionStyle(selection: .constant(.mixed), in: .mixed)
     }
@@ -27,11 +34,39 @@ struct StatusView: View {
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("KeyFit Vision").font(.title2.bold())
-            Text(model.status).font(.body.monospacedDigit())
-            Text(model.linkNote).font(.footnote).foregroundStyle(.secondary)
-            Button(model.wantsTracking ? "Stop" : "Start") { model.wantsTracking.toggle() }
+        VStack(alignment: .leading, spacing: 16) {
+            if let drawing = model.drawing {
+                Text(model.screen.instruction.isEmpty ? "Start the thumb test when you are ready." : model.screen.instruction)
+                    .font(.largeTitle).fixedSize(horizontal: false, vertical: true)
+                KeyboardPictureView(drawing: drawing, screen: model.screen).frame(minHeight: 300)
+                HStack(spacing: 16) {
+                    if model.screen.running {
+                        // The Mac stops the test, then the recording.
+                        Button("Stop") {
+                            model.ask("keyfit://thumb/stop")
+                            model.ask("keyfit://session/stop")
+                        }
+                    } else {
+                        // A recorded session first, so the headset's hands are in it beside the cameras.
+                        Button("Start the thumb test") {
+                            model.ask("keyfit://session/start")
+                            model.ask("keyfit://thumb/start?rounds=4&purpose=measure&note=Vision%20Pro")
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    Spacer()
+                    Text(model.placementNote).font(.footnote).foregroundStyle(.secondary)
+                }
+            } else {
+                Text("KeyFit Vision").font(.title2.bold())
+                Text("Waiting for the KeyFit app on the Mac.").font(.title3)
+            }
+            HStack {
+                Text(model.status).font(.footnote.monospacedDigit())
+                Text(model.linkNote).font(.footnote).foregroundStyle(.secondary)
+                Spacer()
+                Button(model.wantsTracking ? "Pause hand tracking" : "Track hands") { model.wantsTracking.toggle() }.font(.footnote)
+            }
         }
         .padding(32)
         // The Mac asks for tracking over the link; the space is opened or closed here, where SwiftUI allows it. The
