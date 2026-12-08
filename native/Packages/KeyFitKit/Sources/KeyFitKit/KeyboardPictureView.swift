@@ -1,11 +1,15 @@
-import KeyFitKit
 import SwiftUI
 
 /// Both halves to scale, as the tutor shows them on the Mac and in the headset: each key labelled for the current
 /// layer, held keys green, the instruction's target orange (dim before it is due), and a second set blue.
-struct KeyboardPictureView: View {
+public struct KeyboardPictureView: View {
     let drawing: KeyboardDrawing
     let screen: TutorScreen
+
+    public init(drawing: KeyboardDrawing, screen: TutorScreen) {
+        self.drawing = drawing
+        self.screen = screen
+    }
 
     private static var keyColor: Color {
         #if os(macOS)
@@ -15,7 +19,7 @@ struct KeyboardPictureView: View {
         #endif
     }
 
-    var body: some View {
+    public var body: some View {
         Canvas { context, size in
             let points = drawing.keys.flatMap(\.points) + drawing.balls.flatMap { ball in
                 [[ball.center[0] - ball.radius, ball.center[1] - ball.radius], [ball.center[0] + ball.radius, ball.center[1] + ball.radius]]
@@ -48,6 +52,51 @@ struct KeyboardPictureView: View {
         }
         .overlay(alignment: .topLeading) {
             Text(screen.layer).font(.headline).padding(6)
+        }
+    }
+}
+
+/// The tutor's panel in the headset: the instruction in a band of its own, the drawing below it, and the controls in
+/// a band at the bottom. Only the window's size sets the drawing's size: a longer instruction shrinks its own text,
+/// and nothing that changes during a test moves the drawing.
+public struct TutorPanel<Controls: View>: View {
+    let drawing: KeyboardDrawing
+    let screen: TutorScreen
+    let controls: Controls
+    /// Where the drawing is laid out, for the test that it never moves.
+    var drawingFrame: ((CGRect) -> Void)?
+
+    public static var instructionHeight: CGFloat { 150 }
+    public static var controlsHeight: CGFloat { 100 }
+
+    public init(drawing: KeyboardDrawing, screen: TutorScreen, @ViewBuilder controls: () -> Controls) {
+        self.drawing = drawing
+        self.screen = screen
+        self.controls = controls()
+    }
+
+    init(drawing: KeyboardDrawing, screen: TutorScreen, controls: Controls, drawingFrame: @escaping (CGRect) -> Void) {
+        self.drawing = drawing
+        self.screen = screen
+        self.controls = controls
+        self.drawingFrame = drawingFrame
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(screen.instruction.isEmpty ? "Start the thumb test when you are ready." : screen.instruction)
+                    .font(.largeTitle).lineLimit(3).minimumScaleFactor(0.4)
+                Label("Practice mode: keys go only to the tutor", systemImage: "lock.fill")
+                    .foregroundStyle(.orange).lineLimit(1).opacity(screen.keysHeld ? 1 : 0)
+            }
+            .frame(maxWidth: .infinity, minHeight: Self.instructionHeight, maxHeight: Self.instructionHeight, alignment: .topLeading)
+            KeyboardPictureView(drawing: drawing, screen: screen)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { drawingFrame?($0) }
+            controls
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: Self.controlsHeight, maxHeight: Self.controlsHeight, alignment: .leading)
         }
     }
 }

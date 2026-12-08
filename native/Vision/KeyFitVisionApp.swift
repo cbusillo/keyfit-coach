@@ -33,42 +33,46 @@ struct StatusView: View {
     @Environment(\.dismissImmersiveSpace) private var dismissSpace
     @Environment(\.scenePhase) private var phase
 
+    private var statusRow: some View {
+        HStack {
+            Text(model.status).font(.footnote.monospacedDigit())
+            Text(model.linkNote).font(.footnote).foregroundStyle(.secondary)
+            Spacer()
+            Button(model.wantsTracking ? "Pause hand tracking" : "Track hands") { model.wantsTracking.toggle() }.font(.footnote)
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let drawing = model.drawing {
-                Text(model.screen.instruction.isEmpty ? "Start the thumb test when you are ready." : model.screen.instruction)
-                    .font(.largeTitle).fixedSize(horizontal: false, vertical: true)
-                if model.screen.keysHeld {
-                    Label("Practice mode: keys go only to the tutor", systemImage: "lock.fill").foregroundStyle(.orange)
-                }
-                KeyboardPictureView(drawing: drawing, screen: model.screen).frame(minHeight: 300)
-                HStack(spacing: 16) {
-                    if model.screen.running {
-                        // The Mac stops the test, then the recording.
-                        Button("Stop") {
-                            model.ask("keyfit://thumb/stop")
-                            model.ask("keyfit://session/stop")
+                // Everything that changes during a test sits in the panel's fixed bands, so the drawing keeps its size.
+                TutorPanel(drawing: drawing, screen: model.screen) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 16) {
+                            if model.screen.running {
+                                // The Mac stops the test, then the recording.
+                                Button("Stop") {
+                                    model.ask("keyfit://thumb/stop")
+                                    model.ask("keyfit://session/stop")
+                                }
+                            } else {
+                                // A recorded session first, so the headset's hands are in it beside the cameras.
+                                Button("Start the thumb test") {
+                                    model.ask("keyfit://session/start")
+                                    model.ask("keyfit://thumb/start?rounds=4&purpose=measure&note=Vision%20Pro")
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
+                            Spacer()
+                            Text(model.placementNote).font(.footnote).foregroundStyle(.secondary)
                         }
-                    } else {
-                        // A recorded session first, so the headset's hands are in it beside the cameras.
-                        Button("Start the thumb test") {
-                            model.ask("keyfit://session/start")
-                            model.ask("keyfit://thumb/start?rounds=4&purpose=measure&note=Vision%20Pro")
-                        }
-                        .buttonStyle(.borderedProminent)
+                        statusRow
                     }
-                    Spacer()
-                    Text(model.placementNote).font(.footnote).foregroundStyle(.secondary)
                 }
             } else {
                 Text("KeyFit Vision").font(.title2.bold())
                 Text("Waiting for the KeyFit app on the Mac.").font(.title3)
-            }
-            HStack {
-                Text(model.status).font(.footnote.monospacedDigit())
-                Text(model.linkNote).font(.footnote).foregroundStyle(.secondary)
-                Spacer()
-                Button(model.wantsTracking ? "Pause hand tracking" : "Track hands") { model.wantsTracking.toggle() }.font(.footnote)
+                statusRow
             }
         }
         .padding(32)
