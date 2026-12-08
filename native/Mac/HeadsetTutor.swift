@@ -15,8 +15,7 @@ extension Station {
         }
         let layers = ["Base", "Nav", "Sym", "Mouse"]
         return TutorScreen(
-            // The last instruction stays in thumbStep after a run stops; only a running test has one to show.
-            instruction: thumbRun != nil ? thumbStep : "",
+            instruction: thumbStep,
             layer: layers.indices.contains(currentLayer) ? layers[currentLayer] + " layer" : "Layer \(currentLayer)",
             targets: targets.sorted(), dimTargets: dimTargets.sorted(), otherTargets: otherTargets.sorted(),
             pressed: pressedKeys.sorted(), labels: labels, running: thumbRun != nil
