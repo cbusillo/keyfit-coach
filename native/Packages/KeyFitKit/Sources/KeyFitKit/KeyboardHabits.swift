@@ -107,7 +107,7 @@ public enum TapHold {
 public enum BallBrush {
     public struct Burst: Equatable, Sendable {
         /// "L" or "R".
-        public var side: String
+        public var side: HandSides.Side
         public var startMs: Double
         public var endMs: Double
         /// Summed |x| + |y| ball counts.
@@ -129,7 +129,7 @@ public enum BallBrush {
     /// Bursts of motion per ball: MOVE lines no more than `gapMs` apart.
     public static func bursts(_ lines: [KeyboardLine], limits: Limits = Limits()) -> [Burst] {
         var bursts: [Burst] = []
-        var current: [String: Burst] = [:]
+        var current: [HandSides.Side: Burst] = [:]
         for line in lines {
             guard case let .move(side, x, y, at) = line else { continue }
             if var burst = current[side], at - burst.endMs <= limits.gapMs {
