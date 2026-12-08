@@ -23,14 +23,14 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
     {KC_LGUI , KC_A    , KC_S    , KC_D    , KC_F    , KC_G    , XXXX    },
     {KC_TAB  , KC_Q    , KC_W    , KC_E    , KC_R    , KC_T    , XXXX    },
     {KC_ESC  , KC_1    , KC_2    , KC_3    , KC_4    , KC_5    , LT(_NAV, KC_SPC)},
-    {KC_LSFT , KC_LGUI , MO(_NAV), KC_TAB  , KC_ESC  , XXXX    , XXXX    },
+    {KC_ESC  , KC_LGUI , MO(_NAV), KC_LSFT , KC_TAB  , XXXX    , XXXX    },
     {XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    },
     {XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    },
     {XXXX    , KC_N    , KC_M    , KC_COMM , KC_DOT  , KC_SLSH , KC_RSFT },
     {XXXX    , KC_H    , KC_J    , KC_K    , KC_L    , KC_SCLN , KC_ENT  },
     {XXXX    , KC_Y    , KC_U    , KC_I    , KC_O    , KC_P    , KC_QUOT },
     {XXXX    , KC_6    , KC_7    , KC_8    , KC_9    , KC_0    , KC_MINS },
-    {LT(_SYM, KC_BSPC), KC_DEL  , KC_LCTL , MO(_SYM), KC_RALT , KC_ENT  , XXXX    }
+    {LT(_SYM, KC_BSPC), KC_ENT  , KC_LCTL , MO(_SYM), KC_RALT , KC_DEL  , XXXX    }
   },
   [_NAV] = { // hold left thumb 210 deg or Space: arrows on HJKL, page keys on YUIO; B = flashing mode (left)
     {____    , ____    , ____    , ____    , ____    , ____    , ____    },
