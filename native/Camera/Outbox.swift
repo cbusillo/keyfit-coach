@@ -8,7 +8,7 @@ final class Outbox: @unchecked Sendable {
     private let lock = NSLock()
     private var link: DeviceLink?
     private var waiting: [String: DeviceMessage] = [:]
-    private let log = Logger(subsystem: "com.shinycomputers.keyfit.camera", category: "link")
+    private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "keyfit", category: "link")
 
     func send(_ message: DeviceMessage) {
         if case let .state(state) = message {

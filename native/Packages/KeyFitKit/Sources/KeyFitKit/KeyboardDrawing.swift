@@ -11,26 +11,28 @@ public struct KeyOutlines: Decodable, Sendable {
         public var corners: [[Double]]
     }
 
-    public var side: String
+    public var side: HandSides.Side
     public var keys: [Key]
 }
 
 /// Both halves laid out to draw, each key tied to its matrix position. Ported from the web coach's layout.js.
-public struct KeyboardDrawing: Sendable {
-    public struct DrawnKey: Sendable, Identifiable {
+public struct KeyboardDrawing: Codable, Equatable, Sendable {
+    public struct DrawnKey: Codable, Equatable, Sendable, Identifiable {
         public var id: String { "\(row),\(col)" }
-        public var side: String
+        public var side: HandSides.Side
         public var row: Int
         public var col: Int
         /// Millimetres, the two balls 96 mm apart; y toward the number row.
         public var center: [Double]
+        /// Height of the key's top above the desk in millimetres, from the layout; 0 if the export has none.
+        public var height: Double = 0
         public var points: [[Double]]
         /// The thumb key's direction around the ball, nil for finger keys.
         public var angle: Int?
     }
 
-    public struct DrawnBall: Sendable {
-        public var side: String
+    public struct DrawnBall: Codable, Equatable, Sendable {
+        public var side: HandSides.Side
         public var center: [Double]
         public var radius: Double
     }
@@ -49,13 +51,13 @@ public struct KeyboardDrawing: Sendable {
         var keys: [DrawnKey] = []
         var balls: [DrawnBall] = []
         for half in halves {
-            let wired = half.side == "left" ? wiring.left : wiring.right
+            let wired = half.side == .left ? wiring.left : wiring.right
             guard let ball = half.keys.first(where: \.ball) else { throw Mismatch(description: "\(half.side) half has no ball") }
-            let shift = (half.side == "left" ? -Self.ballX : Self.ballX) - ball.center[0]
+            let shift = (half.side == .left ? -Self.ballX : Self.ballX) - ball.center[0]
             func place(_ point: [Double]) -> [Double] { [point[0] + shift, point[1]] }
             balls.append(DrawnBall(side: half.side, center: place(ball.center), radius: Self.ballRadius))
             func inward(_ key: KeyOutlines.Key) -> Double {
-                half.side == "left" ? ball.center[0] - key.center[0] : key.center[0] - ball.center[0]
+                half.side == .left ? ball.center[0] - key.center[0] : key.center[0] - ball.center[0]
             }
             let fingers = half.keys.filter { $0.cluster == "fingers" }.sorted { inward($0) < inward($1) }
             var column = 0
@@ -66,19 +68,20 @@ public struct KeyboardDrawing: Sendable {
                 else { throw Mismatch(description: "a \(half.side) finger key has no matrix position") }
                 keys.append(DrawnKey(
                     side: half.side, row: wired.fingerRows[designRow - 1], col: wired.fingerCols[column],
-                    center: place(key.center), points: key.corners.map(place), angle: nil
+                    center: place(key.center), height: key.center.count > 2 ? key.center[2] : 0,
+                    points: key.corners.map(place), angle: nil
                 ))
             }
             for key in half.keys where key.cluster == "thumbs" && !key.ball {
                 let dx = key.center[0] - ball.center[0], dy = key.center[1] - ball.center[1]
                 let drawn = atan2(dy, dx) * 180 / .pi
-                let angle = Self.normalized(half.side == "right" ? drawn : 180 - drawn)
+                let angle = Self.normalized(half.side == .right ? drawn : 180 - drawn)
                 guard let thumb = wired.thumbs.min(by: { Self.apart($0.angle, angle) < Self.apart($1.angle, angle) }) else {
                     throw Mismatch(description: "\(half.side) half has no thumb wiring")
                 }
                 keys.append(DrawnKey(
                     side: half.side, row: thumb.row, col: thumb.col, center: place(key.center),
-                    points: key.corners.map(place), angle: thumb.angle
+                    height: key.center.count > 2 ? key.center[2] : 0, points: key.corners.map(place), angle: thumb.angle
                 ))
             }
         }

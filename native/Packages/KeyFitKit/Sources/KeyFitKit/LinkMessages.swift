@@ -45,11 +45,127 @@ public struct CameraPicture: Codable, Equatable, Sendable {
     public var jpeg: Data
     public var captureS: Double
     public var wallMs: Double
+    /// The hands found in this very frame, in the picture's own coordinates, so the drawing matches the picture.
+    public var hands: [TrackedHand]?
 
-    public init(jpeg: Data, captureS: Double, wallMs: Double) {
+    public init(jpeg: Data, captureS: Double, wallMs: Double, hands: [TrackedHand]? = nil) {
         self.jpeg = jpeg
         self.captureS = captureS
         self.wallMs = wallMs
+        self.hands = hands
+    }
+}
+
+/// What the Mac asks a camera to measure for the LED flicker test: the mean colour inside small regions every frame,
+/// and, while finding those regions, a coarse colour grid a few times a second. Only numbers are sent.
+public struct WatchRequest: Codable, Equatable, Sendable {
+    /// Region centres and half-widths in picture coordinates (0 to 1): [x, y, halfWidth].
+    public var regions: [[Double]]
+    /// Seconds between coarse grids, or nil for none.
+    public var gridEvery: Double?
+
+    public init(regions: [[Double]], gridEvery: Double?) {
+        self.regions = regions
+        self.gridEvery = gridEvery
+    }
+}
+
+/// One frame's mean colour in each watched region, red, green and blue from 0 to 255.
+public struct RegionSample: Codable, Equatable, Sendable {
+    public var captureS: Double
+    public var wallMs: Double
+    public var values: [[Double]]
+
+    public init(captureS: Double, wallMs: Double, values: [[Double]]) {
+        self.captureS = captureS
+        self.wallMs = wallMs
+        self.values = values
+    }
+}
+
+/// A coarse colour grid of the whole picture, for finding where an LED is. Used in memory on the Mac and never stored.
+public struct ColorGrid: Codable, Equatable, Sendable {
+    public static let columns = 64, rows = 36
+    public var captureS: Double
+    /// Red, green, blue per cell, row by row.
+    public var rgb: [UInt8]
+
+    public init(captureS: Double, rgb: [UInt8]) {
+        self.captureS = captureS
+        self.rgb = rgb
+    }
+}
+
+/// A key press the Mac saw, on the device's own clock, and how much of the device's buffered frames around it to
+/// track at full rate.
+public struct PressWindow: Codable, Equatable, Sendable {
+    /// The press on the device's wall clock, in milliseconds.
+    public var wallMs: Double
+    public var beforeMs: Double
+    public var afterMs: Double
+    /// What it was for, such as the key's "row,col"; copied onto every frame tracked for it.
+    public var label: String
+
+    public init(wallMs: Double, beforeMs: Double, afterMs: Double, label: String) {
+        self.wallMs = wallMs
+        self.beforeMs = beforeMs
+        self.afterMs = afterMs
+        self.label = label
+    }
+}
+
+/// What the tutor shows right now, the same on the Mac and in the headset: the instruction, and each key's state by
+/// "row,col". The Mac builds it from whatever is running (the thumb test now, lessons later) and sends it on change.
+public struct TutorScreen: Codable, Equatable, Sendable {
+    public var instruction: String
+    public var layer: String
+    /// Lit orange: the key or keys to press.
+    public var targets: [String]
+    /// Lit dim orange: a target named but not yet due.
+    public var dimTargets: [String]
+    /// Lit blue: a second set an instruction mentions.
+    public var otherTargets: [String]
+    /// Held down right now.
+    public var pressed: [String]
+    /// What each key says on screen for the current layer, including words an instruction puts on lit keys.
+    public var labels: [String: String]
+    /// Whether a run is going, so the headset knows which controls to offer.
+    public var running: Bool
+    /// The keyboard is in practice mode: presses go only to the tutor.
+    public var keysHeld: Bool
+    /// The colour a lit target shows in, 0xRRGGBB, such as the finger that should press it; nil or absent is orange.
+    public var targetColors: [String: UInt32]?
+
+    public init(
+        instruction: String, layer: String, targets: [String], dimTargets: [String], otherTargets: [String], pressed: [String],
+        labels: [String: String], running: Bool, keysHeld: Bool = false, targetColors: [String: UInt32]? = nil
+    ) {
+        self.targetColors = targetColors
+        self.instruction = instruction
+        self.layer = layer
+        self.targets = targets
+        self.dimTargets = dimTargets
+        self.otherTargets = otherTargets
+        self.pressed = pressed
+        self.labels = labels
+        self.running = running
+        self.keysHeld = keysHeld
+    }
+
+    public static let blank = TutorScreen(
+        instruction: "", layer: "", targets: [], dimTargets: [], otherTargets: [], pressed: [], labels: [:], running: false
+    )
+}
+
+/// A key press the Mac saw, for the headset to match against the fingertip that made it: the key as "row,col" and the
+/// moment on the headset's own wall clock.
+public struct KeyPress: Codable, Equatable, Sendable {
+    public var key: String
+    public var deviceMs: Double
+
+    public init(key: String, deviceMs: Double) {
+        self.key = key
+        self.deviceMs = deviceMs
     }
 }
 
@@ -64,7 +180,13 @@ public enum DeviceMessage: Codable, Equatable, Sendable {
     case mark(MarkRecord)
     case sound(SoundOnset)
     case picture(CameraPicture)
+    case regions(RegionSample)
+    case grid(ColorGrid)
     case clock(ClockReply)
+    /// A keyfit:// link for the Mac to run, from a device's own controls (the headset's Start and Stop).
+    case command(String)
+    /// The finger the headset saw press a key.
+    case finger(FingerCall)
 
     /// The name written in session files.
     public var kind: String {
@@ -78,7 +200,11 @@ public enum DeviceMessage: Codable, Equatable, Sendable {
         case .mark: "mark"
         case .sound: "sound"
         case .picture: "picture"
+        case .regions: "regions"
+        case .grid: "grid"
         case .clock: "clock"
+        case .command: "command"
+        case .finger: "finger"
         }
     }
 
@@ -98,4 +224,14 @@ public enum MacMessage: Codable, Equatable, Sendable {
     case clock(macSentMs: Double)
     /// Send live pictures (true) or stop (false). The device also stops when the Mac disconnects.
     case pictures(Bool)
+    /// Measure regions and grids for the LED flicker test, or stop with nil.
+    case watch(WatchRequest?)
+    /// Track the buffered frames around a key press at full rate.
+    case trackWindow(PressWindow)
+    /// The keyboard to draw, sent once per connection: both halves' key outlines in millimetres.
+    case keyboard(KeyboardDrawing)
+    /// What the tutor shows, sent on every change.
+    case screen(TutorScreen)
+    /// A key press, for placing the keyboard under the headset's view of the hands.
+    case press(KeyPress)
 }

@@ -92,7 +92,7 @@ struct BallBrushTests {
 
     @Test func burstsSplitOnAGap() {
         let bursts = BallBrush.bursts(lines("MOVE R 1 0 0\nMOVE R 1 0 50\nMOVE R 1 0 400\nMOVE L 1 1 60"))
-        #expect(bursts.map(\.side) == ["R", "L", "R"])
+        #expect(bursts.map(\.side) == [.right, .left, .right])
         #expect(bursts.map(\.counts) == [2, 2, 1])
     }
 }

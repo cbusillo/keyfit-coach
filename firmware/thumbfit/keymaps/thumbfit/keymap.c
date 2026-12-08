@@ -164,6 +164,7 @@ report_mouse_t pointing_device_task_combined_user(report_mouse_t left, report_mo
 //   SCROLL <v> <h> <ms>                 wheel steps sent to the computer over the last 50 ms (right-ball drag scroll)
 //   SPEED <n>%                          pointer speed after U/I on the mouse layer
 //   TICK <ms>                           once a second, so the coach knows the board is there and can sync clocks
+//   PRACTICE <0|1> <ms>                 practice mode turning off or on (see KEYFIT_PRACTICE)
 #define MOTION_LINE_MS 50
 #define TICK_LINE_MS 1000
 
@@ -188,6 +189,14 @@ static void print_ball_motion(char side, float *x, float *y) {
 #define KEYFIT_LEDS_STATUS 0x62
 #define KEYFIT_LEDS_POWER_LEVEL 0x63
 #define LEDS_PER_BATCH 7
+// Practice mode: [0x64, 1] turns it on and must be repeated at least every PRACTICE_TIMEOUT_MS; [0x64, 0] turns it
+// off. While it is on, the keyboard sends the computer no key or pointer reports, so drills can use real chords
+// (Cmd+Tab, Cmd+Q) without them reaching macOS, while every console line (KEY, LAYER, MOVE, ...) still goes out as
+// usual. With no word from the Mac for PRACTICE_TIMEOUT_MS (KeyFit hung or quit, cable out), and at power-up, it is
+// off: the default is always normal typing. Only the USB half talks to the computer, so the other half needs no
+// copy of the mode. The reply is [0x64, mode now].
+#define KEYFIT_PRACTICE 0x64
+#define PRACTICE_TIMEOUT_MS 2000
 
 typedef struct {
     uint8_t count;
@@ -228,8 +237,50 @@ static void share_leds(void) {
     if (batch.count) transaction_rpc_send(USER_SYNC_LEDS, sizeof(batch), &batch);
 }
 
+static bool           practice;
+static uint32_t       practice_heard;
+static host_driver_t *usb_driver;
+static host_driver_t  quiet_driver;
+
+static void quiet_keyboard(report_keyboard_t *report) { if (!practice) usb_driver->send_keyboard(report); }
+static void quiet_nkro(report_nkro_t *report) { if (!practice) usb_driver->send_nkro(report); }
+static void quiet_mouse(report_mouse_t *report) { if (!practice) usb_driver->send_mouse(report); }
+static void quiet_extra(report_extra_t *report) { if (!practice) usb_driver->send_extra(report); }
+
+// The USB driver is installed after keyboard_post_init_user, so it is wrapped on the first housekeeping pass.
+static void wrap_usb_driver(void) {
+    host_driver_t *driver = host_get_driver();
+    if (!driver || driver == &quiet_driver) return;
+    usb_driver = driver;
+    quiet_driver = *driver;
+    quiet_driver.send_keyboard = quiet_keyboard;
+    quiet_driver.send_nkro = quiet_nkro;
+    quiet_driver.send_mouse = quiet_mouse;
+    quiet_driver.send_extra = quiet_extra;
+    host_set_driver(&quiet_driver);
+}
+
+static void set_practice(bool on) {
+    if (on) practice_heard = timer_read32();
+    if (on == practice) return;
+    // Going quiet: the computer first sees every key up. Back to typing: whatever was held during practice is
+    // dropped from the reports, so a key or button still down never reaches the computer as a press, and its
+    // release changes nothing.
+    if (!on) practice = false;
+    clear_keyboard();
+    report_mouse_t mouse = pointing_device_get_report();
+    mouse.buttons = 0;
+    pointing_device_set_report(mouse);
+    practice = on;
+    uprintf("PRACTICE %u %lu\n", on, timer_read32());
+}
+
 bool via_command_kb(uint8_t *data, uint8_t length) {
     switch (data[0]) {
+        case KEYFIT_PRACTICE:
+            set_practice(data[1] == 1);
+            data[1] = practice;
+            break;
         case KEYFIT_LEDS_SET:
             for (uint8_t i = 0; i < data[1] && i < LEDS_PER_BATCH && 2 + i * 4 + 3 < length; i++) {
                 const uint8_t *led = &data[2 + i * 4];
@@ -275,6 +326,8 @@ static void keep_led_power(void) {
 }
 
 void housekeeping_task_user(void) {
+    wrap_usb_driver();
+    if (practice && timer_elapsed32(practice_heard) >= PRACTICE_TIMEOUT_MS) set_practice(false);
     keep_led_power();
     share_leds();
     static uint32_t last_motion = 0, last_tick = 0;

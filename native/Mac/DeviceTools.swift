@@ -1,25 +1,32 @@
 import Foundation
 import KeyFitKit
 
-/// What the Mac learns about devices through Xcode's `devicectl`: which iPhones and iPads it is paired with, whether
+/// What the Mac learns about devices through Xcode's `devicectl`: which iPhones, iPads and Vision Pros it is paired with, whether
 /// one is locked, and how to hand a camera app its link key. This rides on the device's existing pairing with the
 /// Mac, which is why approving a device needs nothing on the device.
 enum DeviceTools {
     static let cameraApp = "com.shinycomputers.keyfit.camera"
+    static let visionApp = "com.shinycomputers.keyfit.vision"
+
+    /// The KeyFit app on a device: the hand-tracking app on a Vision Pro, the camera app on anything else.
+    static func app(forModel model: String?) -> String {
+        model?.contains("Vision") == true ? visionApp : cameraApp
+    }
 
     struct Candidate: Identifiable, Hashable, Sendable {
         var id: String { udid }
         var udid: String
-        /// iPhone or iPad.
+        /// iPhone, iPad or Vision Pro.
         var kind: String
         var model: String
+        var app: String { DeviceTools.app(forModel: model) }
     }
 
     struct Failure: Error, CustomStringConvertible {
         var description: String
     }
 
-    /// Physical iPhones and iPads paired with this Mac.
+    /// Physical iPhones, iPads and Vision Pros paired with this Mac.
     static func candidates() async throws -> [Candidate] {
         let output = FileManager.default.temporaryDirectory.appendingPathComponent("keyfit-devices-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: output) }
@@ -40,21 +47,22 @@ enum DeviceTools {
         let listing = try JSONDecoder().decode(Listing.self, from: Data(contentsOf: output))
         return listing.result.devices.compactMap { device in
             let hardware = device.hardwareProperties
+            let kinds = ["iPhone": "iPhone", "iPad": "iPad", "realityDevice": "Vision Pro"]
             guard hardware.reality == "physical", let udid = hardware.udid,
-                  let kind = hardware.deviceType, ["iPhone", "iPad"].contains(kind)
+                  let kind = hardware.deviceType.flatMap({ kinds[$0] })
             else { return nil }
             return Candidate(udid: udid, kind: kind, model: hardware.marketingName ?? kind)
         }
     }
 
-    /// Puts the key in the camera app's Documents folder. The device must be unlocked and the app installed.
-    static func deliver(_ key: LinkKey) async throws {
+    /// Puts the key in the KeyFit app's Documents folder. The device must be unlocked and the app installed.
+    static func deliver(_ key: LinkKey, app: String) async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("keyfit-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: file) }
         try JSONEncoder().encode(key).write(to: file, options: [.atomic])
         _ = try await devicectl([
             "device", "copy", "to", "--device", key.deviceID, "--domain-type", "appDataContainer",
-            "--domain-identifier", cameraApp, "--source", file.path, "--destination", "Documents/\(LinkKey.fileName)",
+            "--domain-identifier", app, "--source", file.path, "--destination", "Documents/\(LinkKey.fileName)",
         ])
     }
 
@@ -66,9 +74,9 @@ enum DeviceTools {
         return nil
     }
 
-    /// Brings the camera app to the front without restarting it.
-    static func bringToFront(_ udid: String) async throws {
-        _ = try await devicectl(["device", "process", "launch", "--device", udid, cameraApp])
+    /// Brings the KeyFit app to the front without restarting it.
+    static func bringToFront(_ udid: String, app: String) async throws {
+        _ = try await devicectl(["device", "process", "launch", "--device", udid, app])
     }
 
     private static func devicectl(_ arguments: [String]) async throws -> String {

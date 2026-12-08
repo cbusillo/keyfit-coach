@@ -1,8 +1,9 @@
 import Foundation
 
 /// Where a camera looks from. The front camera sees the thumb tip go down to the key; the one above sees it stop.
+/// The headset sees the hands in 3D and times a press by the tip's lowest height.
 public enum CameraRole: String, Codable, CaseIterable, Sendable {
-    case front, above
+    case front, above, headset
 }
 
 /// A summary of some measurements: the middle value and the middle half, or the mean and its spread.
@@ -129,11 +130,29 @@ public struct SessionReport: Codable, Equatable, Sendable {
 /// The parts of the session files the report reads.
 public struct SessionFrame: Sendable {
     public var macMs: Double
+    /// From sessions before two-hand tracking: the one hand found, whichever it was.
     public var thumb: ThumbPosture?
+    /// Every hand found; which is which comes from the camera's `HandSides`.
+    public var hands: [TrackedHand]
 
-    public init(macMs: Double, thumb: ThumbPosture?) {
+    public init(macMs: Double, thumb: ThumbPosture?, hands: [TrackedHand] = []) {
         self.macMs = macMs
         self.thumb = thumb
+        self.hands = hands
+    }
+
+    /// The thumb of the hand on `side`: from `hands` when the frame has them (nil unless exactly one hand is on that
+    /// side), else the single-hand `thumb` of older sessions.
+    /// Hands that know their own side (the headset's) need no `HandSides`.
+    func thumb(on side: HandSides.Side?, sides: HandSides?) -> ThumbPosture? {
+        guard !hands.isEmpty else { return thumb }
+        guard let side else { return nil }
+        if hands.allSatisfy({ $0.side != nil }) {
+            let matching = hands.filter { $0.side == side }
+            return matching.count == 1 ? matching[0].thumb : nil
+        }
+        guard let sides else { return nil }
+        return sides.pick(side, from: hands)?.thumb
     }
 }
 
@@ -160,12 +179,14 @@ public struct SessionPress: Sendable {
 extension SessionReport {
     /// Reads `keyboard.jsonl`, one file per camera, and the roles recorded in `session.jsonl`; `roles` overrides
     /// them, for sessions recorded before roles existed.
-    public static func read(folder: URL, roles: [String: CameraRole] = [:]) throws -> SessionReport {
+    /// `wiring` says which half each key is on, so each press's posture comes from that hand only.
+    public static func read(folder: URL, roles: [String: CameraRole] = [:], wiring: KeyboardWiring? = nil) throws -> SessionReport {
         let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
         var presses: [SessionPress] = []
         var cameras: [String: [SessionFrame]] = [:]
         var sounds: [SessionSound] = []
         var recordedRoles: [String: CameraRole] = [:]
+        var recordedSides: [String: HandSides] = [:]
         var typingPosture: Bool?
         for file in files where file.pathExtension == "jsonl" {
             let name = file.deletingPathExtension().lastPathComponent
@@ -181,6 +202,11 @@ extension SessionReport {
                     for (camera, role) in object["roles"] as? [String: String] ?? [:] {
                         recordedRoles[camera] = CameraRole(rawValue: role)
                     }
+                    for (camera, setup) in object["handSides"] as? [String: [String: Any]] ?? [:] {
+                        if let side = (setup["rightHandOn"] as? String).flatMap(HandSides.Side.init(rawValue:)) {
+                            recordedSides[camera] = HandSides(rightHandOn: side, divide: setup["divide"] as? Double ?? 0.5)
+                        }
+                    }
                 case ("session", "posture"?):
                     typingPosture = object["typing"] as? Bool
                 case (_, "sound"?):
@@ -191,7 +217,9 @@ extension SessionReport {
                     guard let macMs = object["macMs"] as? Double else { continue }
                     let thumb = (object["thumb"] as? [String: Any]).flatMap { try? JSONSerialization.data(withJSONObject: $0) }
                         .flatMap { try? JSONDecoder().decode(ThumbPosture.self, from: $0) }
-                    cameras[name, default: []].append(SessionFrame(macMs: macMs, thumb: thumb))
+                    let hands = (object["hands"] as? [Any]).flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+                        .flatMap { try? JSONDecoder().decode([TrackedHand].self, from: $0) } ?? []
+                    cameras[name, default: []].append(SessionFrame(macMs: macMs, thumb: thumb, hands: hands))
                 default:
                     break
                 }
@@ -199,7 +227,8 @@ extension SessionReport {
         }
         var report = SessionReport(
             session: folder.lastPathComponent, presses: presses, cameras: cameras,
-            roles: recordedRoles.merging(roles) { $1 }, sounds: sounds
+            roles: recordedRoles.merging(roles) { $1 }, sounds: sounds, sides: recordedSides,
+            keySide: { key in wiring?.side(row: key.row, col: key.col) }
         )
         report.typingPosture = typingPosture
         return report
@@ -208,17 +237,22 @@ extension SessionReport {
     /// `sounds` are switch-sound onsets in Mac time, from whichever camera listened.
     public init(
         session: String, presses: [SessionPress], cameras: [String: [SessionFrame]], roles: [String: CameraRole],
-        sounds: [SessionSound] = []
+        sounds: [SessionSound] = [], sides: [String: HandSides] = [:], keySide: (Key) -> HandSides.Side? = { _ in nil }
     ) {
         self.session = session
-        let sortedCameras = cameras.mapValues { $0.filter { $0.thumb != nil }.sorted { $0.macMs < $1.macMs } }
+        let sortedCameras = cameras.mapValues { $0.sorted { $0.macMs < $1.macMs } }
         let sortedSounds = sounds.sorted { $0.macMs < $1.macMs }
         let byKey = Dictionary(grouping: presses, by: \.key)
         keys = byKey.keys.sorted().map { key in
             let times = byKey[key]!.map(\.macMs)
             let heard = Self.clicks(after: times, in: sortedSounds)
+            let side = keySide(key)
             let views = sortedCameras.keys.sorted().map { camera in
-                Self.view(of: times, clicks: heard.map { $0?.click }, in: sortedCameras[camera]!, camera: camera, role: roles[camera])
+                // Only this key's hand: frames where it cannot be told apart give no posture.
+                let frames = sortedCameras[camera]!.compactMap { frame in
+                    frame.thumb(on: side, sides: sides[camera]).map { SessionFrame(macMs: frame.macMs, thumb: $0) }
+                }
+                return Self.view(of: times, clicks: heard.map { $0?.click }, in: frames, camera: camera, role: roles[camera])
             }
             let clicks = sortedSounds.isEmpty ? nil : Clicks(
                 heard: heard.compactMap { $0 }.count,
@@ -281,6 +315,11 @@ extension SessionReport {
             switch role {
             case .front:
                 if let lowest = window.max(by: { $0.thumb!.tip[1] < $1.thumb!.tip[1] }) { timings.append(lowest.macMs - press) }
+            case .headset:
+                // The tip's third coordinate is its height in the headset's world.
+                if let lowest = window.filter({ $0.thumb!.tip.count > 2 }).min(by: { $0.thumb!.tip[2] < $1.thumb!.tip[2] }) {
+                    timings.append(lowest.macMs - press)
+                }
             case .above:
                 let speeds = zip(window, window.dropFirst()).compactMap { a, b -> (Double, Double)? in
                     let dt = b.macMs - a.macMs
@@ -294,10 +333,10 @@ extension SessionReport {
         var view = View(camera: camera, role: role, seen: seen, timingMs: Spread(timings))
         view.atClick = posture(atClick)
         view.cueMinusClickMs = Spread(cueMinusClick)
-        if role != nil {
-            view.timingWarning = role == .above
-                ? "unreliable: the slowest moment near the press is often the thumb resting before it"
-                : "unreliable until checked against the switch click"
+        switch role {
+        case .above?: view.timingWarning = "unreliable: the slowest moment near the press is often the thumb resting before it"
+        case .front?, .headset?: view.timingWarning = "unreliable until checked against the switch click"
+        case nil: break
         }
         view.base = Spread(postures.map(\.flexion.base))
         view.middle = Spread(postures.map(\.flexion.middle))
@@ -305,9 +344,16 @@ extension SessionReport {
         view.spread = Spread(postures.map(\.spread))
         if !postures.isEmpty {
             let tips = postures.map(\.tip)
-            let mean = [tips.map { $0[0] }.reduce(0, +) / Double(tips.count), tips.map { $0[1] }.reduce(0, +) / Double(tips.count)]
+            // Split up: CI's compiler gave up type-checking this as one expression.
+            let dimensions = tips.map(\.count).min() ?? 0
+            let count = Double(tips.count)
+            var mean: [Double] = []
+            for axis in 0 ..< dimensions {
+                let total: Double = tips.reduce(0) { $0 + $1[axis] }
+                mean.append(total / count)
+            }
             view.tip = mean
-            view.tipScatter = tips.map { hypot($0[0] - mean[0], $0[1] - mean[1]) }.reduce(0, +) / Double(tips.count)
+            view.tipScatter = tips.map { distance($0, mean) }.reduce(0, +) / Double(tips.count)
         }
         return view
     }
@@ -322,7 +368,7 @@ extension SessionReport {
                           let tipA = a.tip, let tipB = b.tip, let scatterA = a.tipScatter, let scatterB = b.tipScatter,
                           (a.base?.count ?? 0) >= 3, (b.base?.count ?? 0) >= 3
                     else { continue }
-                    let distance = hypot(tipA[0] - tipB[0], tipA[1] - tipB[1])
+                    let distance = Self.distance(tipA, tipB)
                     let scatter = (scatterA + scatterB) / 2
                     comparisons.append(Comparison(
                         first: first.key, second: second.key, camera: a.camera, tipDistance: distance,
@@ -332,5 +378,10 @@ extension SessionReport {
             }
         }
         return comparisons
+    }
+
+    /// Straight-line distance over the axes both tips have: two in a picture, three in the headset's world.
+    static func distance(_ a: [Double], _ b: [Double]) -> Double {
+        zip(a, b).map { ($0 - $1) * ($0 - $1) }.reduce(0, +).squareRoot()
     }
 }
