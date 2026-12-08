@@ -131,10 +131,12 @@ public struct TutorScreen: Codable, Equatable, Sendable {
     public var labels: [String: String]
     /// Whether a run is going, so the headset knows which controls to offer.
     public var running: Bool
+    /// The keyboard is held from macOS: presses go only to the test.
+    public var keysHeld: Bool
 
     public init(
         instruction: String, layer: String, targets: [String], dimTargets: [String], otherTargets: [String], pressed: [String],
-        labels: [String: String], running: Bool
+        labels: [String: String], running: Bool, keysHeld: Bool = false
     ) {
         self.instruction = instruction
         self.layer = layer
@@ -144,6 +146,7 @@ public struct TutorScreen: Codable, Equatable, Sendable {
         self.pressed = pressed
         self.labels = labels
         self.running = running
+        self.keysHeld = keysHeld
     }
 
     public static let blank = TutorScreen(

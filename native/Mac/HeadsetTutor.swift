@@ -18,7 +18,7 @@ extension Station {
             instruction: thumbStep,
             layer: layers.indices.contains(currentLayer) ? layers[currentLayer] + " layer" : "Layer \(currentLayer)",
             targets: targets.sorted(), dimTargets: dimTargets.sorted(), otherTargets: otherTargets.sorted(),
-            pressed: pressedKeys.sorted(), labels: labels, running: thumbRun != nil
+            pressed: pressedKeys.sorted(), labels: labels, running: thumbRun != nil, keysHeld: keysHeld
         )
     }
 
