@@ -21,7 +21,7 @@ final class HandModel {
     private(set) var spaceOpen = false
     private(set) var status = "Waiting to start."
     private(set) var linkNote = "Not approved on the Mac yet."
-    private let outbox = Outbox()
+    let outbox = Outbox()
     private var session: ARKitSession?
     private var authorization = "notDetermined"
     private var sender: Task<Void, Never>?

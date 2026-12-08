@@ -111,6 +111,7 @@ final class SessionRecorder: @unchecked Sendable {
         case let .sound(value): try? encoder.encode(value)
         case .picture, .grid, .command: nil
         case let .regions(value): try? encoder.encode(value)
+        case .finger: nil  // noted by the Station with the column's finger beside it
         case let .clock(value): try? encoder.encode(value)
         }
         return data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }

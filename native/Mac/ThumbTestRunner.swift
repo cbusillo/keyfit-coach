@@ -147,7 +147,7 @@ extension Station {
         append(fields, to: "thumb-hands.jsonl")
     }
 
-    private func append(_ fields: [String: Any], to name: String) {
+    func append(_ fields: [String: Any], to name: String) {
         guard let line = try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys]) else { return }
         let url = sessionsRoot.appendingPathComponent(name)
         if !FileManager.default.fileExists(atPath: url.path) { FileManager.default.createFile(atPath: url.path, contents: nil) }

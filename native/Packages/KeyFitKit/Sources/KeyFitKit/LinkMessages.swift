@@ -185,6 +185,8 @@ public enum DeviceMessage: Codable, Equatable, Sendable {
     case clock(ClockReply)
     /// A keyfit:// link for the Mac to run, from a device's own controls (the headset's Start and Stop).
     case command(String)
+    /// The finger the headset saw press a key.
+    case finger(FingerCall)
 
     /// The name written in session files.
     public var kind: String {
@@ -202,6 +204,7 @@ public enum DeviceMessage: Codable, Equatable, Sendable {
         case .grid: "grid"
         case .clock: "clock"
         case .command: "command"
+        case .finger: "finger"
         }
     }
 

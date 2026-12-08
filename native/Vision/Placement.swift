@@ -40,6 +40,12 @@ extension HandModel {
               )
         else { return }
         let pair = KeyboardPlacement.Pair(key: KeyboardPlacement.layoutPoint(key), tip: tip)
+        // Which finger pressed it, judged on the placement from earlier presses, before this one moves it.
+        let at = press.deviceMs + KeyboardPlacement.handLagMs
+        if let pose = poses[key.side],
+           let now = history.recent(side: key.side).min(by: { abs($0.ms - at) < abs($1.ms - at) }), abs(now.ms - at) <= 40 {
+            outbox.send(.finger(FingerCall.call(key: key.id, wallMs: press.deviceMs, points: now.points, spot: pose.apply(pair.key))))
+        }
         // Two presses in a row far from their keys: the half was moved, so it is placed again from here on. One such
         // press may just be a wrong finger.
         if let pose = poses[key.side], KeyboardPlacement.moved(pose, pair) {

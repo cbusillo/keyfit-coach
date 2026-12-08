@@ -121,6 +121,17 @@ final class Station {
     var thumbInfo: ThumbRunInfo?
     var thumbWait = 1.0
     var thumbStep = ""
+    /// The typing baseline while it runs (TypingBaselineRunner.swift).
+    var baselineStartMs: Double?
+    var baselineFirstKeyMs: Double?
+    var baselineTyped = ""
+    var baselineCorrections = 0
+    var baselineKeys = 0
+    var baselineScore: TypingBaseline.Score?
+    @ObservationIgnored let otherKeyboard = OtherKeyboardReader()
+    /// The finger the headset saw press the last key, with the finger its column expects (FingerCall). Lessons show
+    /// a difference as a note only, until a wrong-finger press has been seen and called right.
+    private(set) var lastFinger: (call: FingerCall, macMs: Double, expected: Finger?)?
     /// The headset's hands over the last few seconds while the test runs, per side, in Mac time (ThumbHands).
     @ObservationIgnored var thumbFrames: [HandSides.Side: [ThumbHands.Frame]] = [:]
     /// Practice mode while a test runs (PracticeMode.swift): whether the keyboard says it is on, the task that keeps
@@ -361,6 +372,9 @@ final class Station {
                     row?.pictureDelayMs = delay
                     row?.pictureSharpness = sharpness
                 }
+            case let .finger(call):
+                let macMs = clock.map { call.wallMs - $0.offsetMs } ?? received
+                Task { @MainActor [weak self] in self?.fingerSeen(call, macMs: macMs) }
             case let .command(text):
                 Task { @MainActor [weak row, weak self] in
                     if let row { self?.runHeadsetCommand(text, from: row) }
@@ -626,6 +640,10 @@ final class Station {
                                      save: query["save"] != "0")
                 }
             }
+        case "baseline/start":
+            startBaseline()
+        case "baseline/stop":
+            stopBaseline()
         case "lesson/start":
             startLesson()
         case "lesson/stop":
@@ -813,5 +831,19 @@ final class RecorderBox: @unchecked Sendable {
     var current: SessionRecorder? {
         get { lock.withLock { recorder } }
         set { lock.withLock { recorder = newValue } }
+    }
+}
+
+extension Station {
+    func fingerSeen(_ call: FingerCall, macMs: Double) {
+        let parts = call.key.split(separator: ",").compactMap { Int($0) }
+        let expected = parts.count == 2 ? wiring?.finger(row: parts[0], col: parts[1]) : nil
+        lastFinger = (call, macMs, expected)
+        guard let data = try? JSONEncoder().encode(call), var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return }
+        fields["pressMacMs"] = macMs
+        fields["expected"] = expected.map { $0.rawValue } ?? NSNull()
+        fields["clear"] = call.clear
+        recorder?.note("finger", fields)
     }
 }
