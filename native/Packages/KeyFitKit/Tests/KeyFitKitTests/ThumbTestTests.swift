@@ -78,4 +78,19 @@ struct ThumbTestTests {
         #expect(ranks[.right]?.last?.enough == true)
         #expect(ranks[.right]?.first?.middleHalf == 210 ... 230)
     }
+
+    /// Breaks when a finished run's line stops giving the numbers the Director reads in the headset, or miscounts how
+    /// many more runs until the keys rank (December 7: a full run looked like it had no results at all).
+    @Test func aFinishedRunSaysItsNumbersAndHowManyRunsUntilRanking() {
+        func trial(_ target: Target, _ ms: Double, wrong: [String] = []) -> ThumbTest.Trial {
+            ThumbTest.Trial(target: target, goMacMs: 0, pressMacMs: ms, reactionMs: ms, wrong: wrong, tooSoon: 0)
+        }
+        let run = [trial(right[0], 500), trial(right[1], 600), trial(left[0], 700), trial(left[1], 800, wrong: ["6,0"])]
+        let line = ThumbTest.summary(of: run, all: run)
+        #expect(line.contains("Done: 4 presses. Median right 550 ms, left 750 ms; first try 3 of 4."))
+        #expect(line.contains("Fastest right 0° key (500 ms), slowest left 80° key (800 ms)."))
+        #expect(line.contains("11 more runs like this"))
+        let many = Array(repeating: run, count: 12).flatMap { $0 }
+        #expect(ThumbTest.summary(of: run, all: many).contains("Every key has enough presses to rank"))
+    }
 }

@@ -94,7 +94,7 @@ extension Station {
         guard let target = run.target else {
             dimTargets = []
             setTargets([])
-            thumbStep = "Done: \(run.trials.count) presses. See Results."
+            thumbStep = ThumbTest.summary(of: run.trials, all: thumbResults())
             return
         }
         let start = "Rest your \(target.side.rawValue) thumb on the ball, and nudge it to start."

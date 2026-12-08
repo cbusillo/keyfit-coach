@@ -133,6 +133,32 @@ public enum ThumbTest {
         public var enough: Bool
     }
 
+    /// One line on a finished run: its median per half, first tries, its fastest and slowest key, and how many more
+    /// runs like it until every key has enough presses to rank. `all` is every measured trial on this layout, this
+    /// run's included.
+    public static func summary(of run: [Trial], all: [Trial]) -> String {
+        guard !run.isEmpty else { return "Done: no presses." }
+        let halves = [HandSides.Side.right, .left].compactMap { side -> String? in
+            let times = run.filter { $0.target.side == side }.map(\.reactionMs).sorted()
+            return times.isEmpty ? nil : "\(side.rawValue) \(Int(quantile(times, 0.5).rounded())) ms"
+        }
+        let byKey = ranks(run).values.flatMap { $0 }
+        func name(_ rank: Rank) -> String { "\(rank.target.side.rawValue) \(rank.target.angle)° key (\(Int(rank.medianMs.rounded())) ms)" }
+        var line = "Done: \(run.count) presses. Median \(halves.joined(separator: ", ")); first try \(run.filter { $0.wrong.isEmpty }.count) of \(run.count)."
+        if let fastest = byKey.min(by: { $0.medianMs < $1.medianMs }), let slowest = byKey.max(by: { $0.medianMs < $1.medianMs }), byKey.count > 1 {
+            line += " Fastest \(name(fastest)), slowest \(name(slowest))."
+        }
+        let fewest = ranks(all).values.flatMap { $0 }.map(\.presses).min() ?? 0
+        let perRun = Dictionary(grouping: run, by: \.target).values.map(\.count).min() ?? 0
+        if fewest >= enoughPresses {
+            line += " Every key has enough presses to rank: see the ranking on the Mac."
+        } else if perRun > 0 {
+            let runs = (enoughPresses - fewest + perRun - 1) / perRun
+            line += " Keys rank at \(enoughPresses) presses each: \(runs) more run\(runs == 1 ? "" : "s") like this."
+        }
+        return line
+    }
+
     /// Thumb keys ranked per half, fastest median first; a key with fewer than `enoughPresses` is kept but marked.
     public static func ranks(_ trials: [Trial]) -> [HandSides.Side: [Rank]] {
         let grouped = Dictionary(grouping: trials, by: \.target)
