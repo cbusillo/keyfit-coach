@@ -5,12 +5,36 @@
 #   scripts/device.sh install <device>
 #   scripts/device.sh start <device> [app arguments]   (launches it in front and returns; it keeps running)
 #   scripts/device.sh status <device>   (locked or not, app installed, app running; changes nothing)
-#   scripts/device.sh mac [app arguments, e.g. -sessions <folder>]   (builds the KeyFit Mac app and opens it)
+#   scripts/device.sh mac-install   (builds the KeyFit Mac app and puts it at $KEYFIT_MAC_APP; restart it to use it)
+#   scripts/device.sh mac [app arguments, e.g. -sessions <folder>]   (mac-install, then opens the installed app)
+#   scripts/device.sh check   (builds all three apps unsigned, to check a change; installs nothing)
 # <device> is the device's identifier (UDID) from `xcrun devicectl list devices`. Building for a device registers it
 # with the team, so its first build needs Xcode signed in to the paid team's account.
+# Only the installed Mac app ($KEYFIT_MAC_APP, default ~/Applications/KeyFit.app) stays known to macOS: every other
+# Mac build is taken out of Launch Services when it finishes, because a second copy with the same identity made macOS
+# drop KeyFit's Input Monitoring request on December 7.
 set -eu
 native="$(cd "$(dirname "$0")/.." && pwd)"
 derived="${KEYFIT_DERIVED_DATA:-$native/build}"
+installed="${KEYFIT_MAC_APP:-$HOME/Applications/KeyFit.app}"
+lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+
+# Builds a Mac app into $derived and takes it out of Launch Services at once, whatever happens to the build after.
+build_mac() {
+    trap '"$lsregister" -u "$derived/Build/Products/Debug/KeyFit.app" 2>/dev/null || true' EXIT
+    (cd "$native" && xcodegen generate --quiet)
+    xcodebuild -project "$native/KeyFit.xcodeproj" -scheme KeyFit -configuration Debug \
+        -destination "generic/platform=macOS" -derivedDataPath "$derived" "$@" build -quiet
+}
+
+# Copies the built Mac app over the installed one and registers only that copy.
+install_mac() {
+    build_mac -allowProvisioningUpdates DEVELOPMENT_TEAM="$(team)"
+    mkdir -p "$(dirname "$installed")"
+    rsync -a --delete "$derived/Build/Products/Debug/KeyFit.app/" "$installed/"
+    "$lsregister" -f "$installed"
+    echo "installed $installed"
+}
 
 # Which app a device runs: KeyFit Vision on a Vision Pro, KeyFit Camera on an iPhone or iPad.
 pick_app() {
@@ -78,16 +102,25 @@ status)
         echo "app running: no"
     fi
     ;;
+mac-install)
+    install_mac
+    ;;
 mac)
     shift
-    (cd "$native" && xcodegen generate --quiet)
-    xcodebuild -project "$native/KeyFit.xcodeproj" -scheme KeyFit -configuration Debug \
-        -destination "platform=macOS" -derivedDataPath "$derived" -allowProvisioningUpdates \
-        DEVELOPMENT_TEAM="$(team)" build -quiet
-    open -n "$derived/Build/Products/Debug/KeyFit.app" --args "$@"
+    install_mac
+    open -n "$installed" --args "$@"
+    ;;
+check)
+    "$native/scripts/fetch-models.sh"
+    build_mac CODE_SIGNING_ALLOWED=NO
+    for scheme in KeyFitCamera:iOS KeyFitVision:visionOS; do
+        xcodebuild -project "$native/KeyFit.xcodeproj" -scheme "${scheme%%:*}" -configuration Debug \
+            -destination "generic/platform=${scheme#*:}" -derivedDataPath "$derived" CODE_SIGNING_ALLOWED=NO build -quiet
+    done
+    echo "built all three apps"
     ;;
 *)
-    sed -n '2,12p' "$0"
+    sed -n '2,15p' "$0"
     exit 2
     ;;
 esac
