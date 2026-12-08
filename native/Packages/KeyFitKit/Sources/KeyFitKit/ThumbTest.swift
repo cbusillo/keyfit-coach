@@ -2,8 +2,7 @@ import Foundation
 
 /// The thumb test: each trial lights one thumb key dim, waits for the hand to be in its start position, then lights
 /// it bright for Go after a random 0.7 to 1.5 s, and times the press. Rounds alternate right and left, each with its
-/// keys shuffled. On the right the thumb starts on the ball (nudging it arms the trial); on the left it starts
-/// holding the 10° key, and its move time runs from letting that key go.
+/// keys shuffled. Both thumbs start the same way, resting on their own ball: nudging it arms the trial.
 public enum ThumbTest {
     public struct Target: Codable, Equatable, Hashable, Sendable {
         public var side: HandSides.Side
@@ -21,8 +20,6 @@ public enum ThumbTest {
     /// Presses per key before its rank means anything.
     public static let enoughPresses = 12
     public static let waitRange = 0.7 ... 1.5
-    /// The left thumb's resting key: the 10° key on the main web.
-    public static let leftRestAngle = 10
 
     /// `rounds` rounds per side, alternating right and left, each round every key once in a new order, never the same
     /// key twice in a row.
@@ -45,19 +42,16 @@ public enum ThumbTest {
         public var pressMacMs: Double
         /// Go to the press of the target key.
         public var reactionMs: Double
-        /// Left only: from releasing the 10° key to pressing the target.
-        public var moveMs: Double?
         /// Keys pressed after Go before the target, in order.
         public var wrong: [String]
         /// Presses before Go on this trial, each of which restarted it.
         public var tooSoon: Int
 
-        public init(target: Target, goMacMs: Double, pressMacMs: Double, reactionMs: Double, moveMs: Double?, wrong: [String], tooSoon: Int) {
+        public init(target: Target, goMacMs: Double, pressMacMs: Double, reactionMs: Double, wrong: [String], tooSoon: Int) {
             self.target = target
             self.goMacMs = goMacMs
             self.pressMacMs = pressMacMs
             self.reactionMs = reactionMs
-            self.moveMs = moveMs
             self.wrong = wrong
             self.tooSoon = tooSoon
         }
@@ -82,21 +76,17 @@ public enum ThumbTest {
         public private(set) var trials: [Trial] = []
         private var wrong: [String] = []
         private var tooSoon = 0
-        private var restReleasedAt: Double?
-        /// The left thumb's resting key, "row,col".
-        public let leftRest: String
 
-        public init(plan: [Target], leftRest: String) {
+        public init(plan: [Target]) {
             self.plan = plan
-            self.leftRest = leftRest
             if plan.isEmpty { phase = .done }
         }
 
         public var target: Target? { plan.indices.contains(index) ? plan[index] : nil }
 
-        /// The right thumb nudged the ball. Arms a right-hand trial.
+        /// A thumb nudged its ball: arms the trial when it is that hand's turn.
         public mutating func ballMoved(side: HandSides.Side, at: Double, wait: Double) {
-            guard case .arm = phase, let target, target.side == .right, side == .right else { return }
+            guard case .arm = phase, let target, target.side == side else { return }
             phase = .wait(goAt: at + wait * 1000)
         }
 
@@ -105,28 +95,20 @@ public enum ThumbTest {
             guard let target else { return }
             switch phase {
             case .arm:
-                // The left hand is in position when its thumb holds the 10° key.
-                if target.side == .left, key == leftRest, pressed { phase = .wait(goAt: at + wait * 1000) }
+                break
             case .wait:
-                if key == leftRest, !pressed, target.side == .left {
-                    tooSoon += 1
-                    phase = .arm(tooSoon: true)
-                } else if pressed, key != leftRest {
-                    tooSoon += 1
-                    phase = .arm(tooSoon: true)
-                }
+                guard pressed else { return }
+                tooSoon += 1
+                phase = .arm(tooSoon: true)
             case let .go(goAt):
-                if key == leftRest, !pressed { restReleasedAt = at; return }
-                guard pressed, key != leftRest else { return }
+                guard pressed else { return }
                 guard key == target.key else { wrong.append(key); return }
                 trials.append(Trial(
-                    target: target, goMacMs: goAt, pressMacMs: at, reactionMs: at - goAt,
-                    moveMs: target.side == .left ? restReleasedAt.map { at - $0 } : nil, wrong: wrong, tooSoon: tooSoon
+                    target: target, goMacMs: goAt, pressMacMs: at, reactionMs: at - goAt, wrong: wrong, tooSoon: tooSoon
                 ))
                 index += 1
                 wrong = []
                 tooSoon = 0
-                restReleasedAt = nil
                 phase = index < plan.count ? .arm(tooSoon: false) : .done
             case .done:
                 break

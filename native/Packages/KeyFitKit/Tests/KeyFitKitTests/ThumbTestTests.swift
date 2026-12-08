@@ -25,39 +25,39 @@ struct ThumbTestTests {
         for (a, b) in zip(plan, plan.dropFirst()) { #expect(a != b) }
     }
 
-    @Test func aLeftTrialTimesFromGoAndFromLettingTheRestKeyGo() {
-        var run = ThumbTest.Run(plan: [left[0]], leftRest: "5,6")
-        run.key("5,6", pressed: true, at: 1000, wait: 1)
+    @Test func aLeftTrialStartsFromItsBallAndTimesFromGo() {
+        var run = ThumbTest.Run(plan: [left[0]])
+        run.ballMoved(side: .left, at: 1000, wait: 1)
         run.tick(at: 2000)
         #expect(run.phase == .go(at: 2000))
-        run.key("5,6", pressed: false, at: 2250)
         run.key("6,1", pressed: true, at: 2350)
         run.key("6,0", pressed: true, at: 2400)
         #expect(run.phase == .done)
         let trial = run.trials[0]
         #expect(trial.reactionMs == 400)
-        #expect(trial.moveMs == 150)
         #expect(trial.wrong == ["6,1"])
     }
 
-    /// Breaks when the balls, as the keyboard's console prints them, stop reaching the thumb test as their halves:
-    /// on December 7 the console's "R" was passed on as text and compared with "right", so no right-hand trial could
-    /// start. The lines are the Director's own, recorded that evening (session 2026-12-08T02-12-47Z). The right ball
-    /// arms a right-hand trial; the left ball does not, since the left hand arms by holding its 10° key.
-    @Test func recordedBallLinesReachTheThumbTestAsTheirHalves() throws {
-        for (line, arms) in [("MOVE R -12 -4 122648853", true), ("MOVE L 57 -65 122648803", false)] {
-            var run = ThumbTest.Run(plan: [right[0]], leftRest: "5,6")
+    /// Breaks when the balls, as the keyboard's console prints them, stop reaching the thumb test as their halves, or
+    /// when one hand's ball can start the other hand's trial: on December 7 the console's "R" was passed on as text and
+    /// compared with "right", so no right-hand trial could start. The lines are the Director's own, recorded that
+    /// evening (session 2026-12-08T02-12-47Z). Each ball starts its own hand's trial and only that.
+    @Test func recordedBallLinesStartTheirOwnHandsTrial() throws {
+        for (line, own) in [("MOVE R -12 -4 122648853", right[0]), ("MOVE L 57 -65 122648803", left[0])] {
             guard case let .move(side, _, _, boardMs)? = KeyboardLine(line) else {
                 Issue.record("\(line) did not parse")
                 continue
             }
-            run.ballMoved(side: side, at: boardMs, wait: 1)
-            #expect((run.phase == .wait(goAt: boardMs + 1000)) == arms, "\(line)")
+            for target in [right[0], left[0]] {
+                var run = ThumbTest.Run(plan: [target])
+                run.ballMoved(side: side, at: boardMs, wait: 1)
+                #expect((run.phase == .wait(goAt: boardMs + 1000)) == (target == own), "\(line) on a \(target.side) trial")
+            }
         }
     }
 
     @Test func pressingBeforeGoRestartsTheTrial() {
-        var run = ThumbTest.Run(plan: [right[0]], leftRest: "5,6")
+        var run = ThumbTest.Run(plan: [right[0]])
         run.ballMoved(side: .right, at: 0, wait: 1)
         run.key("13,0", pressed: true, at: 500, wait: 1)
         #expect(run.phase == .arm(tooSoon: true))
@@ -70,7 +70,7 @@ struct ThumbTestTests {
 
     @Test func ranksNeedTwelvePressesAndOrderByMedian() {
         func trials(_ target: Target, _ times: [Double]) -> [ThumbTest.Trial] {
-            times.map { ThumbTest.Trial(target: target, goMacMs: 0, pressMacMs: $0, reactionMs: $0, moveMs: nil, wrong: [], tooSoon: 0) }
+            times.map { ThumbTest.Trial(target: target, goMacMs: 0, pressMacMs: $0, reactionMs: $0, wrong: [], tooSoon: 0) }
         }
         let ranks = ThumbTest.ranks(trials(right[0], Array(repeating: 300, count: 12)) + trials(right[1], [200, 220, 240]))
         #expect(ranks[.right]?.map(\.target) == [right[1], right[0]])

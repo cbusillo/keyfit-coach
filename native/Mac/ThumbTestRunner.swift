@@ -15,21 +15,14 @@ extension Station {
         var layout: String
     }
 
-    /// The thumb keys under test: every right thumb key, and the left ones except the 10° key the thumb holds.
+    /// The thumb keys under test: every thumb key on both halves.
     var thumbTargets: [ThumbTest.Target] {
-        (drawing?.keys ?? []).compactMap { key in
-            guard let angle = key.angle, !(key.side == .left && angle == ThumbTest.leftRestAngle) else { return nil }
-            return ThumbTest.Target(side: key.side, key: key.id, angle: angle)
-        }
-    }
-
-    var leftRestKey: String? {
-        drawing?.keys.first { $0.side == .left && $0.angle == ThumbTest.leftRestAngle }?.id
+        (drawing?.keys ?? []).compactMap { key in key.angle.map { ThumbTest.Target(side: key.side, key: key.id, angle: $0) } }
     }
 
     /// keyfit://thumb/start?rounds=4&purpose=measure&note=...
     func startThumbTest(rounds: Int, purpose: String, note: String) {
-        guard let leftRest = leftRestKey, !thumbTargets.isEmpty else {
+        guard !thumbTargets.isEmpty else {
             notice = "The thumb test needs the keyboard drawing (start the Mac app with -firmware)."
             return
         }
@@ -40,7 +33,7 @@ extension Station {
                 .prefix(6).map { String(format: "%02x", $0) }.joined()
         } ?? "unknown"
         thumbInfo = ThumbRunInfo(run: ISO8601DateFormatter().string(from: Date()), purpose: purpose, note: note, layout: layout)
-        thumbRun = ThumbTest.Run(plan: plan, leftRest: leftRest)
+        thumbRun = ThumbTest.Run(plan: plan)
         thumbWait = Double.random(in: ThumbTest.waitRange)
         recorder?.note("thumbStart", ["run": thumbInfo?.run ?? "", "purpose": purpose, "note": note, "layout": layout, "trials": plan.count])
         showThumbStep()
@@ -104,16 +97,14 @@ extension Station {
             thumbStep = "Done: \(run.trials.count) presses. See Results."
             return
         }
-        let start = target.side == .right
-            ? "Rest your right thumb on the ball, and nudge it to start."
-            : "Hold the blue key with your left thumb to start."
+        let start = "Rest your \(target.side.rawValue) thumb on the ball, and nudge it to start."
         switch run.phase {
         case let .arm(tooSoon):
-            setTargets([], others: target.side == .left ? [leftRestKey ?? ""] : [])
+            setTargets([])
             dimTargets = [target.key]
             thumbStep = (tooSoon ? "Too soon: wait for the key to turn bright. " : "") + start
         case .wait:
-            setTargets([], others: target.side == .left ? [leftRestKey ?? ""] : [])
+            setTargets([])
             dimTargets = [target.key]
             thumbStep = "Get ready: press the orange key when it turns bright."
         case .go:
