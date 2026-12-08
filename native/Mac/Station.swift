@@ -121,6 +121,8 @@ final class Station {
     var thumbInfo: ThumbRunInfo?
     var thumbWait = 1.0
     var thumbStep = ""
+    /// The headset's hands over the last few seconds while the test runs, per side, in Mac time (ThumbHands).
+    @ObservationIgnored var thumbFrames: [HandSides.Side: [ThumbHands.Frame]] = [:]
     /// Practice mode while a test runs (PracticeMode.swift): whether the keyboard says it is on, the task that keeps
     /// asking for it, and why it is not on when it should be.
     var keysHeld = false
@@ -337,9 +339,10 @@ final class Station {
             recording.current?.record(message, from: name, receivedMacMs: received, offsetMs: clock?.offsetMs)
             switch message {
             case let .frame(frame):
-                Task { @MainActor [weak row] in
+                Task { @MainActor [weak row, weak self] in
                     row?.hand = frame.landmarks ?? frame.hands?.first?.landmarks
                     row?.hands = frame.hands ?? []
+                    if let clock { self?.keepThumbFrames(frame, offsetMs: clock.offsetMs) }
                 }
             case let .grid(grid):
                 Task { @MainActor [weak self] in
