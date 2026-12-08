@@ -259,7 +259,7 @@ final class Station {
                 currentLayer = highest
                 updateLEDs()
             case let .move(side, _, _, boardMs):
-                thumbBall(side: side, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
+                thumbBall(side: KeyboardLine.half(ofBall: side), at: macTime(boardMs: boardMs, receivedMacMs: macMs))
             default:
                 break
             }

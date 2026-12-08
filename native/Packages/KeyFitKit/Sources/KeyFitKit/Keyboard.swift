@@ -10,6 +10,11 @@ public enum KeyboardLine: Equatable, Sendable {
     case speed(percent: Int)
     case tick(boardMs: Double)
 
+    /// The half a ball belongs to, "left" or "right", from the console's "L" or "R" in a MOVE line.
+    public static func half(ofBall side: String) -> String {
+        side == "R" ? "right" : "left"
+    }
+
     public init?(_ line: String) {
         let parts = line.split(separator: " ").map(String.init)
         func int(_ index: Int) -> Int? { parts.indices.contains(index) ? Int(parts[index]) : nil }

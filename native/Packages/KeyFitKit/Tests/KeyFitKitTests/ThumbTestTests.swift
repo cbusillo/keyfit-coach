@@ -40,6 +40,15 @@ struct ThumbTestTests {
         #expect(trial.wrong == ["6,1"])
     }
 
+    /// Breaks when a nudge of the right ball, as the keyboard's console reports it, does not start a right-hand trial:
+    /// the console says "R", and on December 7 the trial waited for "right" and never started.
+    @Test func aConsoleBallNudgeStartsARightHandTrial() throws {
+        var run = ThumbTest.Run(plan: [right[0]], leftRest: "5,6")
+        guard case let .move(side, _, _, boardMs)? = KeyboardLine("MOVE R 3 -2 1000") else { throw CancellationError() }
+        run.ballMoved(side: KeyboardLine.half(ofBall: side), at: boardMs, wait: 1)
+        #expect(run.phase == .wait(goAt: 2000))
+    }
+
     @Test func pressingBeforeGoRestartsTheTrial() {
         var run = ThumbTest.Run(plan: [right[0]], leftRest: "5,6")
         run.ballMoved(side: "right", at: 0, wait: 1)
