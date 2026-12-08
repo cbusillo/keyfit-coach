@@ -17,8 +17,11 @@ public struct FingerCall: Codable, Equatable, Sendable {
     public var distanceMm: Double
     public var nextMm: Double
 
-    /// The fingertip was on the key, and the next one clearly farther.
-    public var clear: Bool { distanceMm <= 20 && nextMm - distanceMm >= 8 }
+    /// From 0 to 1: 0 when no fingertip was on the key (within 20 mm), rising with how much farther the next
+    /// fingertip was, 1 at 10 mm or more.
+    public var confidence: Double { distanceMm <= 20 ? min(1, max(0, nextMm - distanceMm) / 10) : 0 }
+    /// The fingertip was on the key, and the next one at least 8 mm farther.
+    public var clear: Bool { confidence >= 0.8 }
 
     public init(key: String, wallMs: Double, finger: Finger, distanceMm: Double, nextMm: Double) {
         self.key = key

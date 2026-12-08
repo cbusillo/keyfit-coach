@@ -129,9 +129,8 @@ final class Station {
     var baselineKeys = 0
     var baselineScore: TypingBaseline.Score?
     @ObservationIgnored let otherKeyboard = OtherKeyboardReader()
-    /// The finger the headset saw press the last key, with the finger its column expects (FingerCall). Lessons show
-    /// a difference as a note only, until a wrong-finger press has been seen and called right.
-    private(set) var lastFinger: (call: FingerCall, macMs: Double, expected: Finger?)?
+    /// The fingers the headset saw press the last few keys (FingerCall), with each press's Mac time.
+    @ObservationIgnored private(set) var recentFingers: [(call: FingerCall, macMs: Double)] = []
     /// The headset's hands over the last few seconds while the test runs, per side, in Mac time (ThumbHands).
     @ObservationIgnored var thumbFrames: [HandSides.Side: [ThumbHands.Frame]] = [:]
     /// Practice mode while a test runs (PracticeMode.swift): whether the keyboard says it is on, the task that keeps
@@ -843,12 +842,14 @@ extension Station {
     func fingerSeen(_ call: FingerCall, macMs: Double) {
         let parts = call.key.split(separator: ",").compactMap { Int($0) }
         let expected = parts.count == 2 ? wiring?.finger(row: parts[0], col: parts[1]) : nil
-        lastFinger = (call, macMs, expected)
+        recentFingers.append((call, macMs))
+        if recentFingers.count > 20 { recentFingers.removeFirst(recentFingers.count - 20) }
         guard let data = try? JSONEncoder().encode(call), var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return }
         fields["pressMacMs"] = macMs
         fields["expected"] = expected.map { $0.rawValue } ?? NSNull()
         fields["clear"] = call.clear
+        fields["confidence"] = call.confidence
         recorder?.note("finger", fields)
     }
 }

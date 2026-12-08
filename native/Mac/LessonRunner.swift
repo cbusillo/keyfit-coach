@@ -103,7 +103,11 @@ extension Station {
                 let parts = first.split(separator: ",").compactMap { Int($0) }
                 trial.finger = parts.count == 2 ? wiring?.finger(row: parts[0], col: parts[1]).map { "\($0)" } : nil
             }
-            saveLessonTrial(trial)
+            // The headset's call for the first key comes a little after the press; save the try once it can have.
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(KeyboardPlacement.handLagMs + 500))
+                self?.saveWithFinger(trial)
+            }
             if let best = lessonRun!.newBests.last, best.id == trial.item {
                 lessonCallout = "New best: \(prompt(trial.item)) in \(Int(best.ms)) ms"
             } else {
@@ -183,6 +187,24 @@ extension Station {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try? encoder.encode(progress).write(to: lessonProgressURL, options: [.atomic])
+    }
+
+    /// Fills in the finger the headset saw press the try's first key, then saves the try. A confident mismatch
+    /// becomes a gentle note (Lessons.fingerNote), never a miss.
+    private func saveWithFinger(_ trial: Lessons.Trial) {
+        var trial = trial
+        let first = trial.pressed?.first ?? lessonRun?.items.first(where: { $0.id == trial.item })?.keys.first
+        if let first, let seen = recentFingers.last(where: {
+            $0.call.key == first && $0.macMs >= trial.shownMacMs - 50 && $0.macMs <= trial.doneMacMs + 50
+        }) {
+            trial.fingerSeen = "\(seen.call.finger)"
+            trial.fingerConfidence = seen.call.confidence
+        }
+        saveLessonTrial(trial)
+        if lessonRun != nil, let note = Lessons.fingerNote(trial) {
+            lessonCallout = note
+            showLessonStep()
+        }
     }
 
     private func saveLessonTrial(_ trial: Lessons.Trial) {
