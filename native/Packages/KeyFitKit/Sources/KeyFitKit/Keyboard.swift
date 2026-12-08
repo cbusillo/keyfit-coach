@@ -10,6 +10,8 @@ public enum KeyboardLine: Equatable, Sendable {
     case scroll(vertical: Int, horizontal: Int, boardMs: Double)
     case speed(percent: Int)
     case tick(boardMs: Double)
+    /// The keyboard's practice mode turning on or off (keys stop or start reaching the computer).
+    case practice(on: Bool, boardMs: Double)
 
     public init?(_ line: String) {
         let parts = line.split(separator: " ").map(String.init)
@@ -32,6 +34,9 @@ public enum KeyboardLine: Equatable, Sendable {
         case ("SPEED", 2):
             guard parts[1].hasSuffix("%"), let percent = Int(parts[1].dropLast()) else { return nil }
             self = .speed(percent: percent)
+        case ("PRACTICE", 3):
+            guard let mode = int(1), let at = ms(2) else { return nil }
+            self = .practice(on: mode == 1, boardMs: at)
         case ("TICK", 2):
             guard let at = ms(1) else { return nil }
             self = .tick(boardMs: at)
@@ -48,12 +53,14 @@ public enum KeyboardLine: Equatable, Sendable {
         case .scroll: "scroll"
         case .speed: "speed"
         case .tick: "tick"
+        case .practice: "practice"
         }
     }
 
     public var boardMs: Double? {
         switch self {
-        case let .key(_, _, _, at), let .layer(_, _, at), let .move(_, _, _, at), let .scroll(_, _, at), let .tick(at): at
+        case let .key(_, _, _, at), let .layer(_, _, at), let .move(_, _, _, at), let .scroll(_, _, at), let .tick(at),
+             let .practice(_, at): at
         case .speed: nil
         }
     }

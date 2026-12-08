@@ -121,9 +121,11 @@ final class Station {
     var thumbInfo: ThumbRunInfo?
     var thumbWait = 1.0
     var thumbStep = ""
-    /// Holds the keyboard from macOS while a test runs (KeyboardHold.swift), and whether it is held now.
-    let keyboardHold = KeyboardHold()
+    /// Practice mode while a test runs (PracticeMode.swift): whether the keyboard says it is on, the task that keeps
+    /// asking for it, and why it is not on when it should be.
     var keysHeld = false
+    var practiceTask: Task<Void, Never>?
+    var practiceProblem: String?
     /// The tutor screen last sent to the headsets (HeadsetTutor.swift).
     var mirroredScreen: TutorScreen?
     /// A second set of keys an instruction mentions, lit blue, for "this one, or that one".
@@ -200,7 +202,7 @@ final class Station {
         watchKeyboard()
         loadDrawing()
         mirrorScreen()
-        followKeyboardHold()
+        followPracticeMode()
         loadLEDMap()
         Task { await compareKeymap() }
     }

@@ -22,11 +22,11 @@ extension Station {
         )
     }
 
-    /// Said in the headset's line while a test runs without the keys held, since the person cannot see the Mac's
-    /// one-time prompt from inside the headset.
+    /// Said in the headset's line while a test runs without practice mode, since the person cannot see the Mac's
+    /// window from inside the headset.
     var holdProblemDuringTest: String? {
-        guard let run = thumbRun, run.phase != .done, !keyboardHold.held else { return nil }
-        return keyboardHold.problem
+        guard let run = thumbRun, run.phase != .done, !keysHeld else { return nil }
+        return practiceProblem
     }
 
     var headsets: [DeviceRow] { rows.filter { $0.connected && $0.role == .headset } }

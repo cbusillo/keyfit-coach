@@ -54,6 +54,8 @@ final class SessionRecorder: @unchecked Sendable {
                 fields["horizontal"] = horizontal
             case let .speed(percent):
                 fields["percent"] = percent
+            case let .practice(on, _):
+                fields["on"] = on
             case .tick:
                 break
             }
