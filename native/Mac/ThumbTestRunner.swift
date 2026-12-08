@@ -51,6 +51,7 @@ extension Station {
         recorder?.note("thumbStop", ["run": thumbInfo?.run ?? "", "done": thumbRun?.trials.count ?? 0])
         thumbRun = nil
         thumbInfo = nil
+        thumbStep = ""
         dimTargets = []
         setTargets([])
     }
