@@ -142,6 +142,11 @@ final class Station {
     var lessonRun: Lessons.Run?
     var lessonStep = ""
     var lessonStageNames: [String] = []
+    /// The level line and streak for the lesson panel and the headset line.
+    var lessonLevel = ""
+    /// A new best just set, shown with the next item.
+    var lessonCallout = ""
+    var lessonStartProgress: [String: Lessons.Progress] = [:]
     var targetColors: [String: UInt32] = [:] {
         didSet { updateLEDs() }
     }
