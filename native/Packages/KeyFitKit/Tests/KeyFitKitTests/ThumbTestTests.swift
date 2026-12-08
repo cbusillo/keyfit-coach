@@ -93,4 +93,15 @@ struct ThumbTestTests {
         let many = Array(repeating: run, count: 12).flatMap { $0 }
         #expect(ThumbTest.summary(of: run, all: many).contains("Every key has enough presses to rank"))
     }
+
+    /// Breaks when a key shows a rank before every key has enough presses to rank, or when the places on a half are
+    /// not fastest first: these labels are what the Director picks his thumb keys from.
+    @Test func keysShowTheirRankOnlyOnceEveryKeyCanRank() {
+        func trials(_ target: Target, _ ms: Double, _ count: Int) -> [ThumbTest.Trial] {
+            Array(repeating: ThumbTest.Trial(target: target, goMacMs: 0, pressMacMs: ms, reactionMs: ms, wrong: [], tooSoon: 0), count: count)
+        }
+        let full = trials(right[0], 500, 12) + trials(right[1], 450, 12) + trials(left[0], 600, 12) + trials(left[1], 700, 12)
+        #expect(ThumbTest.rankLabels(full) == ["13,1": "#1 450 ms", "13,0": "#2 500 ms", "6,0": "#1 600 ms", "6,1": "#2 700 ms"])
+        #expect(ThumbTest.rankLabels(full.dropLast()).isEmpty)
+    }
 }

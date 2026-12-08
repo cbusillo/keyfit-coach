@@ -159,6 +159,18 @@ public enum ThumbTest {
         return line
     }
 
+    /// Each thumb key's place on its half and its median, to write on the key itself ("#1 468 ms"), once every key
+    /// has enough presses to rank; empty before that, so no key shows a rank that could still change.
+    public static func rankLabels(_ trials: [Trial]) -> [String: String] {
+        let ranked = ranks(trials)
+        guard !ranked.isEmpty, ranked.values.allSatisfy({ $0.allSatisfy(\.enough) }) else { return [:] }
+        var labels: [String: String] = [:]
+        for side in ranked.values {
+            for (place, rank) in side.enumerated() { labels[rank.target.key] = "#\(place + 1) \(Int(rank.medianMs.rounded())) ms" }
+        }
+        return labels
+    }
+
     /// Thumb keys ranked per half, fastest median first; a key with fewer than `enoughPresses` is kept but marked.
     public static func ranks(_ trials: [Trial]) -> [HandSides.Side: [Rank]] {
         let grouped = Dictionary(grouping: trials, by: \.target)

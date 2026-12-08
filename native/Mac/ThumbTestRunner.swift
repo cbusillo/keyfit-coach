@@ -93,7 +93,8 @@ extension Station {
         guard let run = thumbRun else { return }
         guard let target = run.target else {
             dimTargets = []
-            setTargets([])
+            // Once every key can rank, each thumb key shows its place and median on the drawing, nothing lit.
+            setTargets([], labels: ThumbTest.rankLabels(thumbResults()))
             thumbStep = ThumbTest.summary(of: run.trials, all: thumbResults())
             return
         }
@@ -194,8 +195,8 @@ struct ThumbResultsView: View {
                 ForEach(HandSides.Side.allCases, id: \.self) { side in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(side.rawValue.capitalized + " thumb, fastest first").font(.subheadline.bold())
-                        ForEach(ranks[side] ?? [], id: \.target.key) { rank in
-                            Text(line(rank, wrong: wrong[rank.target]))
+                        ForEach(Array((ranks[side] ?? []).enumerated()), id: \.element.target.key) { place, rank in
+                            Text((rank.enough ? "\(place + 1). " : "") + line(rank, wrong: wrong[rank.target]))
                                 .font(.body.monospacedDigit())
                                 .foregroundStyle(rank.enough ? .primary : .secondary)
                         }
