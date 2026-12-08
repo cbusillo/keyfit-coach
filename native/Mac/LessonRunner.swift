@@ -18,6 +18,22 @@ extension Station {
 
     var lessonStages: [Lessons.Stage] { Lessons.stages(position: lessonPosition) }
 
+    /// Keys sharing a base-layer label (the thumb and pinky Shift, Tab or Enter): each counts for the others.
+    func lessonSameKeys() -> [String: Set<String>] {
+        var byLabel: [String: Set<String>] = [:]
+        for key in drawing?.keys ?? [] {
+            let name = label(row: key.row, col: key.col, layer: 0)
+            let tapped = (name.components(separatedBy: " / ").first ?? name).lowercased()
+            guard !tapped.isEmpty else { continue }
+            byLabel[tapped, default: []].insert(key.id)
+        }
+        var same: [String: Set<String>] = [:]
+        for keys in byLabel.values where keys.count > 1 {
+            for key in keys { same[key] = keys.subtracting([key]) }
+        }
+        return same
+    }
+
     private var lessonProgressURL: URL { sessionsRoot.appendingPathComponent("lesson-progress.json") }
     private var lessonRecordURL: URL { sessionsRoot.appendingPathComponent("lesson-game.json") }
 
@@ -54,7 +70,7 @@ extension Station {
         let open = Lessons.openStages(stages, progress: progress)
         let items = stages.prefix(open).flatMap(\.items)
         let day = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate])
-        lessonRun = Lessons.Run(items: items, progress: progress, at: Self.nowMs, today: day)
+        lessonRun = Lessons.Run(items: items, progress: progress, at: Self.nowMs, today: day, sameAs: lessonSameKeys())
         lessonStageNames = stages.prefix(open).map(\.name)
         recorder?.note("lessonStart", ["stages": lessonStageNames, "items": items.count])
         nextLessonItem()

@@ -120,6 +120,9 @@ public enum Lessons {
         public var finger: String?
         public var fingerSeen: String?
         public var fingerConfidence: Double?
+        /// The keys actually pressed for it, in order. Differs from the item's keys when a same-label key was used,
+        /// such as the pinky Shift for the thumb Shift, which shows the move to the thumb over time.
+        public var pressed: [String]?
     }
 
     /// A set: warm-up, a fixed measured block (every open item once, in order), then practice weighted toward items
@@ -137,14 +140,18 @@ public enum Lessons {
         /// Items whose clean time beat their earlier best this set, with the new time, in order.
         public private(set) var newBests: [(id: String, ms: Double)] = []
         private var typed = 0
+        private var pressed: [String] = []
+        private let sameAs: [String: Set<String>]
         private var wrong: [String] = []
         private var firstKeyAt: Double?
         private var measureQueue: [Item]
         private let startedAt: Double
         private let today: String
 
-        public init(items: [Item], progress: [String: Progress], at: Double, today: String) {
+        /// `sameAs` lists, per key, the other keys with the same label: pressing one of them counts as the key.
+        public init(items: [Item], progress: [String: Progress], at: Double, today: String, sameAs: [String: Set<String>] = [:]) {
             self.items = items
+            self.sameAs = sameAs
             self.progress = progress
             measureQueue = items
             startedAt = at
@@ -170,6 +177,7 @@ public enum Lessons {
             }
             current = item
             typed = 0
+            pressed = []
             wrong = []
             firstKeyAt = nil
             shownAt = at
@@ -185,17 +193,18 @@ public enum Lessons {
         /// A key went down. Returns true when it finished the item.
         public mutating func press(_ key: String, at: Double) -> Bool {
             guard let item = current, let wanted = wantedKey else { return false }
-            guard key == wanted else {
+            guard key == wanted || sameAs[wanted]?.contains(key) == true else {
                 wrong.append(key)
                 glowAt = min(glowAt, at)  // light it now
                 return false
             }
             if typed == 0 { firstKeyAt = at }
+            pressed.append(key)
             typed += 1
             guard typed == item.keys.count else { return false }
             let beforeGlow = (firstKeyAt ?? at) < glowAt && wrong.isEmpty
             trials.append(Trial(item: item.id, shownMacMs: shownAt, doneMacMs: at, ms: at - shownAt, beforeGlow: beforeGlow,
-                                wrong: wrong, cold: cold, block: block))
+                                wrong: wrong, cold: cold, block: block, pressed: pressed))
             var p = progress[item.id] ?? Progress()
             p.tries += 1
             if beforeGlow { p.beforeGlow += 1 }

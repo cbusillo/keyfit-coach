@@ -78,4 +78,16 @@ struct LessonGameTests {
         trial.fingerSeen = "index"
         #expect(Lessons.fingerNote(trial) == nil)
     }
+
+    /// Breaks when the pinky Shift does not count for the thumb Shift, or the try does not record which one was used.
+    @Test func eitherShiftCountsAndTheOneUsedIsKept() {
+        let shift = Lessons.Item(id: "key Shift", prompt: "Shift", keys: ["6,3"])
+        var random = LessonsTests.Fixed()
+        var run = Lessons.Run(items: [shift], progress: [:], at: 0, today: "2026-12-08", sameAs: ["6,3": ["2,0"]])
+        run.next(at: 0, using: &random)
+        let done = run.press("2,0", at: 500)
+        #expect(done)
+        #expect(run.trials.last?.wrong == [])
+        #expect(run.trials.last?.pressed == ["2,0"])
+    }
 }
