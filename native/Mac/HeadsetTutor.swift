@@ -19,11 +19,18 @@ extension Station {
         }
         let layers = ["Base", "Nav", "Sym", "Mouse"]
         return TutorScreen(
-            instruction: thumbStep,
+            instruction: [thumbStep, holdProblemDuringTest].compactMap { $0 }.joined(separator: " "),
             layer: layers.indices.contains(layer) ? layers[layer] + " layer" : "Layer \(layer)",
             targets: targets.sorted(), dimTargets: dimTargets.sorted(), otherTargets: otherTargets.sorted(),
-            pressed: pressedKeys.sorted(), labels: labels, running: thumbRun != nil
+            pressed: pressedKeys.sorted(), labels: labels, running: thumbRun != nil, keysHeld: keysHeld
         )
+    }
+
+    /// Said in the headset's line while a test runs without practice mode, since the person cannot see the Mac's
+    /// window from inside the headset.
+    var holdProblemDuringTest: String? {
+        guard let run = thumbRun, run.phase != .done, !keysHeld else { return nil }
+        return practiceProblem
     }
 
     var headsets: [DeviceRow] { rows.filter { $0.connected && $0.role == .headset } }

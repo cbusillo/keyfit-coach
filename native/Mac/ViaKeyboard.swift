@@ -18,6 +18,8 @@ enum ViaKeyboard {
         /// Ours, in the firmware's keymap.c: set up to 7 LEDs, [0x60, count, (index, r, g, b) x count].
         case setLEDs = 0x60
         case ledsOff = 0x61
+        /// [0x64, 1] practice mode on, repeated at least every 2 s; [0x64, 0] off. Replies [0x64, mode now].
+        case practice = 0x64
         /// VIA's answer to a command the firmware does not know.
         case unhandled = 0xFF
     }
@@ -34,6 +36,17 @@ enum ViaKeyboard {
             }
         }
     }
+
+    /// Turns the keyboard's practice mode on or off and returns whether it is on now.
+    static func practice(_ on: Bool) throws -> Bool {
+        try session { send in
+            let reply = try send([Command.practice.rawValue, on ? 1 : 0])
+            if reply.first == Command.unhandled.rawValue { throw noPracticeCommand }
+            return reply[1] == 1
+        }
+    }
+
+    static let noPracticeCommand = Failure(description: "the keyboard's firmware has no practice mode yet; it needs the practice-mode firmware flashed")
 
     static let noLEDCommand = Failure(description: "the keyboard's firmware has no LED command yet; it needs the LED firmware flashed")
 

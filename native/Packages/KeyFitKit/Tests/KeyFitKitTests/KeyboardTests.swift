@@ -33,3 +33,11 @@ import Testing
     clock.add(boardMs: 4010, macMs: 54_011)
     #expect(clock.estimate?.offsetMs == 50_001)
 }
+
+/// Breaks when the keyboard's practice-mode line stops being read, and with it the session's record of when keys
+/// stopped and started reaching the computer.
+@Test func thePracticeLineSaysTheModeAndTheBoardTime() {
+    #expect(KeyboardLine("PRACTICE 1 4500") == .practice(on: true, boardMs: 4500))
+    #expect(KeyboardLine("PRACTICE 0 6100")?.boardMs == 6100)
+    #expect(KeyboardLine("PRACTICE 1") == nil)
+}

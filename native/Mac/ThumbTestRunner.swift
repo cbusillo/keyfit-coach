@@ -172,6 +172,9 @@ struct ThumbTestView: View {
                 }
             }
             if !station.thumbStep.isEmpty { Text(station.thumbStep).font(.title3) }
+            if station.keysHeld {
+                Label("Practice mode: keys go only to the tutor", systemImage: "lock.fill").foregroundStyle(.orange)
+            }
             ThumbResultsView(station: station)
         }
     }
