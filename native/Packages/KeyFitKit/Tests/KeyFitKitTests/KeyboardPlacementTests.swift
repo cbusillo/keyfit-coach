@@ -74,3 +74,14 @@ private func noise(_ index: Int, _ size: Double) -> Double {
     #expect(try #require(KeyboardPlacement.pressingTip(history: history, at: 1150, thumbKey: true)) == history[2].points[4])
     #expect(KeyboardPlacement.pressingTip(history: history, at: 1500, thumbKey: false) == nil)
 }
+
+/// Breaks when a half that has moved (or a world that has restarted) keeps its old pose, which left every plate about
+/// 30 cm from its key on December 7, or when an ordinary press on the placed half counts as moved.
+@Test func aPressFarFromItsKeyMeansTheHalfMoved() {
+    let pose = KeyboardPlacement.Pose(rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], translation: [0.1, 0.7, -0.3])
+    let key = [0.02, 0.01, 0.0]
+    let onTheKey = KeyboardPlacement.Pair(key: key, tip: zip(pose.apply(key), [0.006, -0.004, 0.003]).map(+))
+    let thirtyCentimetresOff = KeyboardPlacement.Pair(key: key, tip: zip(pose.apply(key), [0.3, 0, 0.05]).map(+))
+    #expect(!KeyboardPlacement.moved(pose, onTheKey))
+    #expect(KeyboardPlacement.moved(pose, thirtyCentimetresOff))
+}

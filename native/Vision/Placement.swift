@@ -39,14 +39,38 @@ extension HandModel {
                   history: history.recent(side: key.side), at: press.deviceMs + KeyboardPlacement.handLagMs, thumbKey: key.angle != nil
               )
         else { return }
+        let pair = KeyboardPlacement.Pair(key: KeyboardPlacement.layoutPoint(key), tip: tip)
+        // Two presses in a row far from their keys: the half was moved, so it is placed again from here on. One such
+        // press may just be a wrong finger.
+        if let pose = poses[key.side], KeyboardPlacement.moved(pose, pair) {
+            missesInARow[key.side, default: 0] += 1
+            if missesInARow[key.side]! >= 2 {
+                forgetPlacement(of: key.side)
+                report("\(key.side.rawValue) half moved: placing it again")
+            }
+        } else {
+            missesInARow[key.side] = 0
+        }
         var kept = pairs[key.side, default: []]
-        kept.append(KeyboardPlacement.Pair(key: KeyboardPlacement.layoutPoint(key), tip: tip))
+        kept.append(pair)
         if kept.count > Self.pressesKept { kept.removeFirst(kept.count - Self.pressesKept) }
         pairs[key.side] = kept
         if let fitted = KeyboardPlacement.robustFit(kept) {
             if poses[key.side] == nil { report("\(key.side) half placed from \(fitted.inliers) of \(kept.count) presses") }
             poses[key.side] = fitted.pose
         }
+        updatePlacementNote()
+    }
+
+    /// Drops a half's presses and pose, so it is placed again from new presses.
+    func forgetPlacement(of side: HandSides.Side) {
+        pairs[side] = nil
+        poses[side] = nil
+        missesInARow[side] = 0
+        updatePlacementNote()
+    }
+
+    func updatePlacementNote() {
         placementNote = HandSides.Side.allCases.map { side in
             let count = pairs[side]?.count ?? 0
             return poses[side] == nil ? "\(side) half: \(count) presses, not placed yet" : "\(side) half placed"

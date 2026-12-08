@@ -6,27 +6,24 @@ import Observation
 /// of the person and over the real keyboard. The Mac keeps the lessons, the keyboard feed and the recording; the
 /// headset only shows, and asks for runs to start or stop through the same keyfit:// links as everything else.
 extension Station {
-    /// What the tutor screen shows right now.
+    /// What the tutor screen shows right now. While a test runs, keys keep their base-layer labels and the layer
+    /// name stays put: the thumb keys are layer keys, and on December 7 every press turned the whole drawing's
+    /// labels over to another layer and back.
     var screen: TutorScreen {
+        let testing = thumbRun.map { $0.phase != .done } ?? false
+        let layer = testing ? 0 : currentLayer
         var labels: [String: String] = [:]
         for key in drawing?.keys ?? [] {
-            let label = targetLabels[key.id] ?? label(row: key.row, col: key.col)
+            let label = targetLabels[key.id] ?? label(row: key.row, col: key.col, layer: layer)
             if !label.isEmpty { labels[key.id] = label }
         }
         let layers = ["Base", "Nav", "Sym", "Mouse"]
         return TutorScreen(
-            instruction: [thumbStep, holdProblemDuringTest].compactMap { $0 }.joined(separator: " "),
-            layer: layers.indices.contains(currentLayer) ? layers[currentLayer] + " layer" : "Layer \(currentLayer)",
+            instruction: thumbStep,
+            layer: layers.indices.contains(layer) ? layers[layer] + " layer" : "Layer \(layer)",
             targets: targets.sorted(), dimTargets: dimTargets.sorted(), otherTargets: otherTargets.sorted(),
-            pressed: pressedKeys.sorted(), labels: labels, running: thumbRun != nil, keysHeld: keysHeld
+            pressed: pressedKeys.sorted(), labels: labels, running: thumbRun != nil
         )
-    }
-
-    /// Said in the headset's line while a test runs without the keys held, since the person cannot see the Mac's
-    /// one-time prompt from inside the headset.
-    var holdProblemDuringTest: String? {
-        guard let run = thumbRun, run.phase != .done, !keyboardHold.held else { return nil }
-        return keyboardHold.problem
     }
 
     var headsets: [DeviceRow] { rows.filter { $0.connected && $0.role == .headset } }

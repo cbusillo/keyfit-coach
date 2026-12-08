@@ -121,9 +121,6 @@ final class Station {
     var thumbInfo: ThumbRunInfo?
     var thumbWait = 1.0
     var thumbStep = ""
-    /// Holds the keyboard from macOS while a test runs (KeyboardHold.swift), and whether it is held now.
-    let keyboardHold = KeyboardHold()
-    var keysHeld = false
     /// The tutor screen last sent to the headsets (HeadsetTutor.swift).
     var mirroredScreen: TutorScreen?
     /// A second set of keys an instruction mentions, lit blue, for "this one, or that one".
@@ -190,7 +187,6 @@ final class Station {
         watchKeyboard()
         loadDrawing()
         mirrorScreen()
-        followKeyboardHold()
         loadLEDMap()
         Task { await compareKeymap() }
     }
@@ -211,9 +207,10 @@ final class Station {
     }
 
     /// What a key does on the current layer, falling through to lower layers like the keyboard does.
-    func label(row: Int, col: Int) -> String {
+    /// `layer` is the current one unless given.
+    func label(row: Int, col: Int, layer top: Int? = nil) -> String {
         guard let live = liveKeymap, let names = keyNames else { return "" }
-        for layer in stride(from: min(currentLayer, live.count - 1), through: 0, by: -1) {
+        for layer in stride(from: min(top ?? currentLayer, live.count - 1), through: 0, by: -1) {
             let code = live[layer][row][col]
             if code != 1 { return names.label(code) }
         }

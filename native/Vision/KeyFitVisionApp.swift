@@ -38,9 +38,6 @@ struct StatusView: View {
             if let drawing = model.drawing {
                 Text(model.screen.instruction.isEmpty ? "Start the thumb test when you are ready." : model.screen.instruction)
                     .font(.largeTitle).fixedSize(horizontal: false, vertical: true)
-                if model.screen.keysHeld {
-                    Label("Keys held from the Mac: presses go only to the test", systemImage: "lock.fill").foregroundStyle(.orange)
-                }
                 KeyboardPictureView(drawing: drawing, screen: model.screen).frame(minHeight: 300)
                 HStack(spacing: 16) {
                     if model.screen.running {

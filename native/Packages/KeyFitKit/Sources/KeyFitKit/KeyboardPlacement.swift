@@ -21,6 +21,16 @@ public enum KeyboardPlacement {
         }
     }
 
+    /// A press this far from where the half's pose puts its key means the half, or the world itself, has moved: the
+    /// pose no longer holds. On December 7 the headset's world restarted between two runs and every plate floated
+    /// about 30 cm from its key until the old presses were dropped.
+    public static let movedMetres = 0.04
+
+    /// Whether `pair` says the half has moved away from `pose`.
+    public static func moved(_ pose: Pose, _ pair: Pair) -> Bool {
+        distance(pose.apply(pair.key), pair.tip) > movedMetres
+    }
+
     /// One press: the key's centre in the layout, in metres, and where the pressing fingertip was in the world.
     public struct Pair: Equatable, Sendable {
         public var key: [Double]

@@ -32,6 +32,7 @@ final class HandModel {
     var poses: [HandSides.Side: KeyboardPlacement.Pose] = [:]
     var placementNote = "Type a little with both hands to place the keyboard."
     var pairs: [HandSides.Side: [KeyboardPlacement.Pair]] = [:]
+    var missesInARow: [HandSides.Side: Int] = [:]
     /// The last second of each hand's joints, for finding the fingertip behind each press.
     let history = HandHistory()
     /// The lit keys drawn over the real keyboard.
@@ -104,8 +105,11 @@ final class HandModel {
 
     // MARK: Space and tracking
 
+    /// A new space starts a new world: positions from the last one no longer mean anything, so both halves are
+    /// placed again.
     func spaceOpened() {
         spaceOpen = true
+        HandSides.Side.allCases.forEach(forgetPlacement)
         start()
     }
 
