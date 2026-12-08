@@ -19,8 +19,8 @@ extension Station {
     /// The layout's identity: both halves' design hashes, shortened. It changes with every new build's layout.
     var layoutDesign: String? {
         guard let repository = firmwareRepository else { return nil }
-        let text = ["left", "right"].compactMap {
-            try? String(contentsOf: repository.appendingPathComponent("layout/design-hash-\($0).txt"), encoding: .utf8)
+        let text = HandSides.Side.allCases.compactMap {
+            try? String(contentsOf: repository.appendingPathComponent("layout/design-hash-\($0.rawValue).txt"), encoding: .utf8)
         }.joined()
         guard !text.isEmpty else { return nil }
         return SHA256.hash(data: Data(text.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined()
@@ -182,7 +182,7 @@ extension Station {
             if let problem = verdict.problem, verdict.x != nil { result.faults[index] = problem }
         }
         var claims: [String: [(index: Int, distance: Double)]] = [:]
-        for side in ["left", "right"] {
+        for side in HandSides.Side.allCases {
             let keys = drawing.keys.filter { $0.side == side }
             let layout = Dictionary(uniqueKeysWithValues: keys.map { ($0.id, [$0.center[0], $0.center[1], $0.height]) })
             // Finger LEDs whose keys the last map knows fit the camera's view of the whole half. A new build starts
@@ -194,17 +194,17 @@ extension Station {
                 return (point, [place.x, place.y])
             }
             guard let camera = LEDCamera.fit(layout: pairs.map(\.0), picture: pairs.map(\.1)) else {
-                recorder?.note("ledBringUp", ["side": side, "error": "too few known finger LEDs to fit (\(pairs.count)); this half needs a map to start from"])
+                recorder?.note("ledBringUp", ["side": side.rawValue, "error": "too few known finger LEDs to fit (\(pairs.count)); this half needs a map to start from"])
                 continue
             }
             // Where each key of this half shows in the picture.
             let seen = layout.mapValues(camera.apply)
             let residuals = pairs.map { pair in hypot(camera.apply(pair.0)[0] - pair.1[0], camera.apply(pair.0)[1] - pair.1[1]) }
-            recorder?.note("ledFit", ["side": side, "pairs": pairs.count, "residuals": residuals.map { ($0 * 1000).rounded() / 1000 },
+            recorder?.note("ledFit", ["side": side.rawValue, "pairs": pairs.count, "residuals": residuals.map { ($0 * 1000).rounded() / 1000 },
                                       "keys": seen.mapValues { $0.map { ($0 * 1000).rounded() / 1000 } }])
             // Finger keys where the camera fit puts them; the thumb keys by their arrangement, since the fit can
             // miss the whole thumb cluster by about a key.
-            let spots = places.filter { ($0.key < LEDSender.count / 2) == (side == "left") }.map {
+            let spots = places.filter { ($0.key < LEDSender.count / 2) == (side == .left) }.map {
                 LEDCamera.Spot(index: $0.key, point: [$0.value.x, $0.value.y], good: verdicts[$0.key]?.colorsRight == true)
             }
             let thumbKeys = Set(keys.filter { $0.angle != nil }.map(\.id))

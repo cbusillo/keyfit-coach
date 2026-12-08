@@ -114,6 +114,61 @@ public struct PressWindow: Codable, Equatable, Sendable {
     }
 }
 
+/// What the tutor shows right now, the same on the Mac and in the headset: the instruction, and each key's state by
+/// "row,col". The Mac builds it from whatever is running (the thumb test now, lessons later) and sends it on change.
+public struct TutorScreen: Codable, Equatable, Sendable {
+    public var instruction: String
+    public var layer: String
+    /// Lit orange: the key or keys to press.
+    public var targets: [String]
+    /// Lit dim orange: a target named but not yet due.
+    public var dimTargets: [String]
+    /// Lit blue: a second set an instruction mentions.
+    public var otherTargets: [String]
+    /// Held down right now.
+    public var pressed: [String]
+    /// What each key says on screen for the current layer, including words an instruction puts on lit keys.
+    public var labels: [String: String]
+    /// Whether a run is going, so the headset knows which controls to offer.
+    public var running: Bool
+    /// The keyboard is in practice mode: presses go only to the tutor.
+    public var keysHeld: Bool
+    /// The colour a lit target shows in, 0xRRGGBB, such as the finger that should press it; nil or absent is orange.
+    public var targetColors: [String: UInt32]?
+
+    public init(
+        instruction: String, layer: String, targets: [String], dimTargets: [String], otherTargets: [String], pressed: [String],
+        labels: [String: String], running: Bool, keysHeld: Bool = false, targetColors: [String: UInt32]? = nil
+    ) {
+        self.targetColors = targetColors
+        self.instruction = instruction
+        self.layer = layer
+        self.targets = targets
+        self.dimTargets = dimTargets
+        self.otherTargets = otherTargets
+        self.pressed = pressed
+        self.labels = labels
+        self.running = running
+        self.keysHeld = keysHeld
+    }
+
+    public static let blank = TutorScreen(
+        instruction: "", layer: "", targets: [], dimTargets: [], otherTargets: [], pressed: [], labels: [:], running: false
+    )
+}
+
+/// A key press the Mac saw, for the headset to match against the fingertip that made it: the key as "row,col" and the
+/// moment on the headset's own wall clock.
+public struct KeyPress: Codable, Equatable, Sendable {
+    public var key: String
+    public var deviceMs: Double
+
+    public init(key: String, deviceMs: Double) {
+        self.key = key
+        self.deviceMs = deviceMs
+    }
+}
+
 /// Everything a device sends the Mac.
 public enum DeviceMessage: Codable, Equatable, Sendable {
     case hello(DeviceHello)
@@ -128,6 +183,10 @@ public enum DeviceMessage: Codable, Equatable, Sendable {
     case regions(RegionSample)
     case grid(ColorGrid)
     case clock(ClockReply)
+    /// A keyfit:// link for the Mac to run, from a device's own controls (the headset's Start and Stop).
+    case command(String)
+    /// The finger the headset saw press a key.
+    case finger(FingerCall)
 
     /// The name written in session files.
     public var kind: String {
@@ -144,6 +203,8 @@ public enum DeviceMessage: Codable, Equatable, Sendable {
         case .regions: "regions"
         case .grid: "grid"
         case .clock: "clock"
+        case .command: "command"
+        case .finger: "finger"
         }
     }
 
@@ -167,4 +228,10 @@ public enum MacMessage: Codable, Equatable, Sendable {
     case watch(WatchRequest?)
     /// Track the buffered frames around a key press at full rate.
     case trackWindow(PressWindow)
+    /// The keyboard to draw, sent once per connection: both halves' key outlines in millimetres.
+    case keyboard(KeyboardDrawing)
+    /// What the tutor shows, sent on every change.
+    case screen(TutorScreen)
+    /// A key press, for placing the keyboard under the headset's view of the hands.
+    case press(KeyPress)
 }

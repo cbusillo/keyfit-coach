@@ -208,6 +208,18 @@ public struct KeyboardWiring: Codable, Sendable {
         return nil
     }
 
+    /// The finger that presses a key in normal typing: by column for finger keys (the inner and index columns are
+    /// the index finger, the pinky and outer columns the pinky), and the thumb for thumb keys.
+    public func finger(row: Int, col: Int) -> Finger? {
+        for half in [left, right] {
+            if half.thumbs.contains(where: { $0.row == row && $0.col == col }) { return .thumb }
+            if half.fingerRows.contains(row), let c = half.fingerCols.firstIndex(of: col) {
+                return [Finger.index, .index, .middle, .ring, .pinky, .pinky][c]
+            }
+        }
+        return nil
+    }
+
     public func describe(row: Int, col: Int) -> String {
         for (side, half) in [("Left", left), ("Right", right)] {
             if let thumb = half.thumbs.first(where: { $0.row == row && $0.col == col }) {

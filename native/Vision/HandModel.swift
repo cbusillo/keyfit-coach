@@ -21,10 +21,22 @@ final class HandModel {
     private(set) var spaceOpen = false
     private(set) var status = "Waiting to start."
     private(set) var linkNote = "Not approved on the Mac yet."
-    private let outbox = Outbox()
+    let outbox = Outbox()
     private var session: ARKitSession?
     private var authorization = "notDetermined"
     private var sender: Task<Void, Never>?
+    /// The tutor, as the Mac shows it: the keyboard to draw, and what is lit and said right now.
+    var drawing: KeyboardDrawing?
+    var screen = TutorScreen.blank
+    /// Each half's place in the world, once enough presses agree (Placement.swift).
+    var poses: [HandSides.Side: KeyboardPlacement.Pose] = [:]
+    var placementNote = "Type a little with both hands to place the keyboard."
+    var pairs: [HandSides.Side: [KeyboardPlacement.Pair]] = [:]
+    var missesInARow: [HandSides.Side: Int] = [:]
+    /// The last second of each hand's joints, for finding the fingertip behind each press.
+    let history = HandHistory()
+    /// The lit keys drawn over the real keyboard.
+    @ObservationIgnored let overlay = KeyOverlay()
     private var power = DevicePower()
 
     init(arguments: [String] = ProcessInfo.processInfo.arguments) {
@@ -77,14 +89,27 @@ final class HandModel {
         switch command {
         case .start: wantsTracking = true
         case .stop: wantsTracking = false
+        case let .keyboard(drawing):
+            self.drawing = drawing
+            report("tutor keyboard: \(drawing.keys.count) keys")
+        case let .screen(screen): self.screen = screen
+        case let .press(press): place(press)
         default: break
         }
     }
 
+    /// Asks the Mac to run one of its keyfit:// links (only session and thumb test starts and stops are accepted).
+    func ask(_ link: String) {
+        outbox.send(.command(link))
+    }
+
     // MARK: Space and tracking
 
+    /// A new space starts a new world: positions from the last one no longer mean anything, so both halves are
+    /// placed again.
     func spaceOpened() {
         spaceOpen = true
+        HandSides.Side.allCases.forEach(forgetPlacement)
         start()
     }
 
@@ -130,7 +155,7 @@ final class HandModel {
             status = "Tracking."
             reportTracking()
             report("tracking")
-            let stream = HandStream(outbox: outbox)
+            let stream = HandStream(outbox: outbox, history: history)
             sender = Task.detached {
                 // Stats go out every second whether or not any hand arrives, so "no hand" reads as no hand, not silence.
                 async let stats: Void = stream.reportEverySecond()
@@ -179,6 +204,7 @@ final class HandModel {
 /// Turns hand anchor updates into frames, off the main actor, and counts them for the once-a-second stats.
 private final class HandStream: Sendable {
     let outbox: Outbox
+    let history: HandHistory
 
     private struct Counts {
         var cadence: [HandSides.Side: FrameStats] = [.left: FrameStats(), .right: FrameStats()]
@@ -189,8 +215,9 @@ private final class HandStream: Sendable {
 
     private let counts = OSAllocatedUnfairLock(initialState: Counts())
 
-    init(outbox: Outbox) {
+    init(outbox: Outbox, history: HandHistory) {
         self.outbox = outbox
+        self.history = history
     }
 
     /// ARKit's joints in MediaPipe's 21-point order, so the posture math is the cameras'.
@@ -227,6 +254,7 @@ private final class HandStream: Sendable {
                     side: side, world: world, inferred: inferred.isEmpty ? nil : inferred
                 ))
             }
+            if let world = hands.first?.world { history.add(side: side, ms: wallMs, points: world) }
             let tracked = !hands.isEmpty
             counts.withLock {
                 $0.updates += 1

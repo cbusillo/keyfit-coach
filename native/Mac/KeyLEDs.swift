@@ -106,7 +106,12 @@ extension Station {
         var colors: [Int: LEDSender.Color] = [:]
         let tint = Self.layerTints[currentLayer]
         for (key, index) in ledMap {
-            if targets.contains(key) {
+            if targets.contains(key), let rgb = targetColors[key] {
+                // The finger's colour, scaled to the target's brightness (its brightest channel at 60).
+                let channels = [rgb >> 16 & 0xFF, rgb >> 8 & 0xFF, rgb & 0xFF].map(Double.init)
+                let scale = 60 / max(channels.max() ?? 1, 1)
+                colors[index] = (UInt8(channels[0] * scale), UInt8(channels[1] * scale), UInt8(channels[2] * scale))
+            } else if targets.contains(key) {
                 colors[index] = Self.ledColors["target"]
             } else if dimTargets.contains(key) {
                 colors[index] = Self.ledColors["dim"]

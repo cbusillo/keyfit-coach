@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Runs the thumb test on the Mac: shows the target dim, then bright for Go, and feeds keyboard events to
 /// `ThumbTest.Run`. Each trial goes into the session and into `thumb-runs.jsonl` in the sessions folder, which
-/// Results reads across sessions.
+/// Results reads across sessions. With a headset, what it saw of the hand in each trial goes into `thumb-hands.jsonl`.
 extension Station {
     struct ThumbRunInfo: Codable {
         var run: String
@@ -15,22 +15,15 @@ extension Station {
         var layout: String
     }
 
-    /// The thumb keys under test: every right thumb key, and the left ones except the 10° key the thumb holds.
+    /// The thumb keys under test: every thumb key on both halves.
     var thumbTargets: [ThumbTest.Target] {
-        (drawing?.keys ?? []).compactMap { key in
-            guard let angle = key.angle, !(key.side == "left" && angle == ThumbTest.leftRestAngle) else { return nil }
-            return ThumbTest.Target(side: key.side, key: key.id, angle: angle)
-        }
-    }
-
-    var leftRestKey: String? {
-        drawing?.keys.first { $0.side == "left" && $0.angle == ThumbTest.leftRestAngle }?.id
+        (drawing?.keys ?? []).compactMap { key in key.angle.map { ThumbTest.Target(side: key.side, key: key.id, angle: $0) } }
     }
 
     /// keyfit://thumb/start?rounds=4&purpose=measure&note=...
     func startThumbTest(rounds: Int, purpose: String, note: String) {
-        guard let leftRest = leftRestKey, !thumbTargets.isEmpty else {
-            notice = "The thumb test needs the keyboard drawing (start the Mac app with -firmware)."
+        guard !thumbTargets.isEmpty else {
+            notice = "The thumb test needs the keyboard drawing: set the firmware folder with keyfit://settings?firmware=<keyfit-coach checkout>."
             return
         }
         var random = SystemRandomNumberGenerator()
@@ -40,7 +33,8 @@ extension Station {
                 .prefix(6).map { String(format: "%02x", $0) }.joined()
         } ?? "unknown"
         thumbInfo = ThumbRunInfo(run: ISO8601DateFormatter().string(from: Date()), purpose: purpose, note: note, layout: layout)
-        thumbRun = ThumbTest.Run(plan: plan, leftRest: leftRest)
+        thumbRun = ThumbTest.Run(plan: plan)
+        thumbFrames = [:]
         thumbWait = Double.random(in: ThumbTest.waitRange)
         recorder?.note("thumbStart", ["run": thumbInfo?.run ?? "", "purpose": purpose, "note": note, "layout": layout, "trials": plan.count])
         showThumbStep()
@@ -51,6 +45,7 @@ extension Station {
         recorder?.note("thumbStop", ["run": thumbInfo?.run ?? "", "done": thumbRun?.trials.count ?? 0])
         thumbRun = nil
         thumbInfo = nil
+        thumbStep = ""
         dimTargets = []
         setTargets([])
     }
@@ -67,7 +62,7 @@ extension Station {
         afterThumbEvent(before: before)
     }
 
-    func thumbBall(side: String, at: Double) {
+    func thumbBall(side: HandSides.Side, at: Double) {
         guard thumbRun != nil else { return }
         thumbRun!.ballMoved(side: side, at: at, wait: thumbWait)
         afterThumbEvent(before: thumbRun!.trials.count)
@@ -77,6 +72,11 @@ extension Station {
         guard let run = thumbRun, let info = thumbInfo else { return }
         if run.trials.count > before, let trial = run.trials.last {
             saveThumbTrial(trial, info: info)
+            // The press shows in the headset's hands a little later; wait for that frame to arrive.
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(KeyboardPlacement.handLagMs + 400))
+                self?.saveThumbHands(trial, run: info.run)
+            }
             thumbWait = Double.random(in: ThumbTest.waitRange)
         }
         showThumbStep()
@@ -99,20 +99,19 @@ extension Station {
         guard let run = thumbRun else { return }
         guard let target = run.target else {
             dimTargets = []
-            setTargets([])
-            thumbStep = "Done: \(run.trials.count) presses. See Results."
+            // Once every key can rank, each thumb key shows its place and median on the drawing, nothing lit.
+            setTargets([], labels: ThumbTest.rankLabels(thumbResults()))
+            thumbStep = ThumbTest.summary(of: run.trials, all: thumbResults())
             return
         }
-        let start = target.side == "right"
-            ? "Rest your right thumb on the ball, and nudge it to start."
-            : "Hold the blue key with your left thumb to start."
+        let start = "Rest your \(target.side.rawValue) thumb on the ball, and nudge it to start."
         switch run.phase {
         case let .arm(tooSoon):
-            setTargets([], others: target.side == "left" ? [leftRestKey ?? ""] : [])
+            setTargets([])
             dimTargets = [target.key]
             thumbStep = (tooSoon ? "Too soon: wait for the key to turn bright. " : "") + start
         case .wait:
-            setTargets([], others: target.side == "left" ? [leftRestKey ?? ""] : [])
+            setTargets([])
             dimTargets = [target.key]
             thumbStep = "Get ready: press the orange key when it turns bright."
         case .go:
@@ -125,6 +124,40 @@ extension Station {
         thumbStep += "  (\(run.index + 1) of \(run.plan.count))"
     }
 
+    /// Keeps the headset's hands for the running test: the last 10 seconds of each side.
+    func keepThumbFrames(_ frame: FrameRecord, offsetMs: Double) {
+        guard thumbRun != nil else { return }
+        let macMs = frame.wallMs - offsetMs
+        for hand in frame.hands ?? [] {
+            guard let side = hand.side, let world = hand.world else { continue }
+            var kept = thumbFrames[side, default: []]
+            kept.removeAll { $0.macMs < macMs - 10000 }
+            kept.append(ThumbHands.Frame(macMs: macMs, points: world, guessed: hand.inferred ?? []))
+            thumbFrames[side] = kept
+        }
+    }
+
+    private func saveThumbHands(_ trial: ThumbTest.Trial, run: String) {
+        let frames = thumbFrames[trial.target.side] ?? []
+        guard let go = ThumbHands.frame(in: frames, at: trial.goMacMs), let press = ThumbHands.frame(in: frames, at: trial.pressMacMs),
+              let data = try? JSONEncoder().encode(ThumbHands.measure(run: run, key: trial.target.key, pressMacMs: trial.pressMacMs, atGo: go, atPress: press)),
+              let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return }
+        recorder?.note("thumbHands", fields)
+        append(fields, to: "thumb-hands.jsonl")
+    }
+
+    func append(_ fields: [String: Any], to name: String) {
+        guard let line = try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys]) else { return }
+        let url = sessionsRoot.appendingPathComponent(name)
+        if !FileManager.default.fileExists(atPath: url.path) { FileManager.default.createFile(atPath: url.path, contents: nil) }
+        if let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            handle.write(line + Data("\n".utf8))
+            try? handle.close()
+        }
+    }
+
     private func saveThumbTrial(_ trial: ThumbTest.Trial, info: ThumbRunInfo) {
         guard let data = try? JSONEncoder().encode(trial),
               var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
@@ -134,14 +167,16 @@ extension Station {
         fields["layout"] = info.layout
         fields["session"] = recorder?.folder.lastPathComponent ?? NSNull()
         recorder?.note("thumbTrial", fields)
-        guard let line = try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys]) else { return }
-        let url = sessionsRoot.appendingPathComponent("thumb-runs.jsonl")
-        if !FileManager.default.fileExists(atPath: url.path) { FileManager.default.createFile(atPath: url.path, contents: nil) }
-        if let handle = try? FileHandle(forWritingTo: url) {
-            handle.seekToEndOfFile()
-            handle.write(line + Data("\n".utf8))
-            try? handle.close()
-        }
+        append(fields, to: "thumb-runs.jsonl")
+    }
+
+    /// What the headset saw in the given trials, per key.
+    func thumbHands(for trials: [ThumbTest.Trial]) -> [String: ThumbHands.Summary] {
+        let url = sessionsRoot.appendingPathComponent("thumb-hands.jsonl")
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return [:] }
+        let presses = Set(trials.map(\.pressMacMs))
+        let measures = text.split(separator: "\n").compactMap { try? JSONDecoder().decode(ThumbHands.Measure.self, from: Data($0.utf8)) }
+        return ThumbHands.summaries(ThumbHands.unique(measures.filter { presses.contains($0.pressMacMs) }))
     }
 
     /// Every measured thumb trial so far on the current layout.
@@ -179,6 +214,9 @@ struct ThumbTestView: View {
                 }
             }
             if !station.thumbStep.isEmpty { Text(station.thumbStep).font(.title3) }
+            if station.keysHeld {
+                Label("Practice mode: keys go only to the tutor", systemImage: "lock.fill").foregroundStyle(.orange)
+            }
             ThumbResultsView(station: station)
         }
     }
@@ -192,22 +230,37 @@ struct ThumbResultsView: View {
         let trials = station.thumbResults()
         let ranks = ThumbTest.ranks(trials)
         let wrong = ThumbTest.wrongKeys(trials)
+        let hands = station.thumbHands(for: trials)
         if trials.isEmpty {
             Text("No measured thumb presses yet.").foregroundStyle(.secondary)
         } else {
             HStack(alignment: .top, spacing: 32) {
-                ForEach(["left", "right"], id: \.self) { side in
+                ForEach(HandSides.Side.allCases, id: \.self) { side in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(side.capitalized + " thumb, fastest first").font(.subheadline.bold())
-                        ForEach(ranks[side] ?? [], id: \.target.key) { rank in
-                            Text(line(rank, wrong: wrong[rank.target]))
+                        Text(side.rawValue.capitalized + " thumb, fastest first").font(.subheadline.bold())
+                        ForEach(Array((ranks[side] ?? []).enumerated()), id: \.element.target.key) { place, rank in
+                            Text((rank.enough ? "\(place + 1). " : "") + line(rank, wrong: wrong[rank.target]))
                                 .font(.body.monospacedDigit())
                                 .foregroundStyle(rank.enough ? .primary : .secondary)
+                            if let hand = hands[rank.target.key] {
+                                Text("    " + handLine(hand)).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }
             }
+            if !hands.isEmpty {
+                Text("Hand numbers are from the headset. How far the thumb tip and the other fingers move needs the cameras.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
         }
+    }
+
+    /// Medians for what the headset measures well, the middle half for the bends it measures roughly.
+    private func handLine(_ hand: ThumbHands.Summary) -> String {
+        String(format: "thumb spread %.0f°, base bend %.0f°, wrist moved %.0f mm; middle bend %.0f to %.0f°, last bend %.0f to %.0f° (%d presses)",
+               hand.spread, hand.base, hand.wristMm, hand.middle.lowerBound, hand.middle.upperBound,
+               hand.last.lowerBound, hand.last.upperBound, hand.trials)
     }
 
     private func line(_ rank: ThumbTest.Rank, wrong: [String: Int]?) -> String {

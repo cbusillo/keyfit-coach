@@ -56,7 +56,7 @@ def base_layer() -> Grid:
             ["KC_H", "KC_J", "KC_K", "KC_L", "KC_SCLN", "KC_ENT"],
             ["KC_N", "KC_M", "KC_COMM", "KC_DOT", "KC_SLSH", "KC_RSFT"],
         ],
-        ["LT(_SYM, KC_BSPC)", "KC_DEL", "KC_LCTL", "MO(_SYM)", "KC_RALT", "KC_ENT"],
+        ["LT(_SYM, KC_BSPC)", "KC_ENT", "KC_LCTL", "MO(_SYM)", "KC_RALT", "KC_DEL"],
     )
     place(
         grid,
@@ -67,7 +67,7 @@ def base_layer() -> Grid:
             ["KC_G", "KC_F", "KC_D", "KC_S", "KC_A", "KC_LGUI"],
             ["KC_B", "KC_V", "KC_C", "KC_X", "KC_Z", "KC_LSFT"],
         ],
-        ["LT(_NAV, KC_SPC)", "KC_ESC", "KC_TAB", "MO(_NAV)", "KC_LGUI", "KC_LSFT"],
+        ["LT(_NAV, KC_SPC)", "KC_TAB", "KC_LSFT", "MO(_NAV)", "KC_LGUI", "KC_ESC"],
     )
     return grid
 

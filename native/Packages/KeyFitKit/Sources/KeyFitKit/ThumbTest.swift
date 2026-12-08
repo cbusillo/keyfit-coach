@@ -2,16 +2,15 @@ import Foundation
 
 /// The thumb test: each trial lights one thumb key dim, waits for the hand to be in its start position, then lights
 /// it bright for Go after a random 0.7 to 1.5 s, and times the press. Rounds alternate right and left, each with its
-/// keys shuffled. On the right the thumb starts on the ball (nudging it arms the trial); on the left it starts
-/// holding the 10° key, and its move time runs from letting that key go.
+/// keys shuffled. Both thumbs start the same way, resting on their own ball: nudging it arms the trial.
 public enum ThumbTest {
     public struct Target: Codable, Equatable, Hashable, Sendable {
-        public var side: String
+        public var side: HandSides.Side
         /// "row,col".
         public var key: String
         public var angle: Int
 
-        public init(side: String, key: String, angle: Int) {
+        public init(side: HandSides.Side, key: String, angle: Int) {
             self.side = side
             self.key = key
             self.angle = angle
@@ -21,15 +20,13 @@ public enum ThumbTest {
     /// Presses per key before its rank means anything.
     public static let enoughPresses = 12
     public static let waitRange = 0.7 ... 1.5
-    /// The left thumb's resting key: the 10° key on the main web.
-    public static let leftRestAngle = 10
 
     /// `rounds` rounds per side, alternating right and left, each round every key once in a new order, never the same
     /// key twice in a row.
     public static func plan(_ targets: [Target], rounds: Int, using random: inout some RandomNumberGenerator) -> [Target] {
         var plan: [Target] = []
         for _ in 0 ..< rounds {
-            for side in ["right", "left"] {
+            for side in [HandSides.Side.right, .left] {
                 var round = targets.filter { $0.side == side }.shuffled(using: &random)
                 if let last = plan.last, round.first == last, round.count > 1 { round.append(round.removeFirst()) }
                 plan += round
@@ -45,19 +42,16 @@ public enum ThumbTest {
         public var pressMacMs: Double
         /// Go to the press of the target key.
         public var reactionMs: Double
-        /// Left only: from releasing the 10° key to pressing the target.
-        public var moveMs: Double?
         /// Keys pressed after Go before the target, in order.
         public var wrong: [String]
         /// Presses before Go on this trial, each of which restarted it.
         public var tooSoon: Int
 
-        public init(target: Target, goMacMs: Double, pressMacMs: Double, reactionMs: Double, moveMs: Double?, wrong: [String], tooSoon: Int) {
+        public init(target: Target, goMacMs: Double, pressMacMs: Double, reactionMs: Double, wrong: [String], tooSoon: Int) {
             self.target = target
             self.goMacMs = goMacMs
             self.pressMacMs = pressMacMs
             self.reactionMs = reactionMs
-            self.moveMs = moveMs
             self.wrong = wrong
             self.tooSoon = tooSoon
         }
@@ -82,21 +76,17 @@ public enum ThumbTest {
         public private(set) var trials: [Trial] = []
         private var wrong: [String] = []
         private var tooSoon = 0
-        private var restReleasedAt: Double?
-        /// The left thumb's resting key, "row,col".
-        public let leftRest: String
 
-        public init(plan: [Target], leftRest: String) {
+        public init(plan: [Target]) {
             self.plan = plan
-            self.leftRest = leftRest
             if plan.isEmpty { phase = .done }
         }
 
         public var target: Target? { plan.indices.contains(index) ? plan[index] : nil }
 
-        /// The right thumb nudged the ball. Arms a right-hand trial.
-        public mutating func ballMoved(side: String, at: Double, wait: Double) {
-            guard case .arm = phase, let target, target.side == "right", side == "right" else { return }
+        /// A thumb nudged its ball: arms the trial when it is that hand's turn.
+        public mutating func ballMoved(side: HandSides.Side, at: Double, wait: Double) {
+            guard case .arm = phase, let target, target.side == side else { return }
             phase = .wait(goAt: at + wait * 1000)
         }
 
@@ -105,28 +95,20 @@ public enum ThumbTest {
             guard let target else { return }
             switch phase {
             case .arm:
-                // The left hand is in position when its thumb holds the 10° key.
-                if target.side == "left", key == leftRest, pressed { phase = .wait(goAt: at + wait * 1000) }
+                break
             case .wait:
-                if key == leftRest, !pressed, target.side == "left" {
-                    tooSoon += 1
-                    phase = .arm(tooSoon: true)
-                } else if pressed, key != leftRest {
-                    tooSoon += 1
-                    phase = .arm(tooSoon: true)
-                }
+                guard pressed else { return }
+                tooSoon += 1
+                phase = .arm(tooSoon: true)
             case let .go(goAt):
-                if key == leftRest, !pressed { restReleasedAt = at; return }
-                guard pressed, key != leftRest else { return }
+                guard pressed else { return }
                 guard key == target.key else { wrong.append(key); return }
                 trials.append(Trial(
-                    target: target, goMacMs: goAt, pressMacMs: at, reactionMs: at - goAt,
-                    moveMs: target.side == "left" ? restReleasedAt.map { at - $0 } : nil, wrong: wrong, tooSoon: tooSoon
+                    target: target, goMacMs: goAt, pressMacMs: at, reactionMs: at - goAt, wrong: wrong, tooSoon: tooSoon
                 ))
                 index += 1
                 wrong = []
                 tooSoon = 0
-                restReleasedAt = nil
                 phase = index < plan.count ? .arm(tooSoon: false) : .done
             case .done:
                 break
@@ -151,10 +133,48 @@ public enum ThumbTest {
         public var enough: Bool
     }
 
+    /// One line on a finished run: its median per half, first tries, its fastest and slowest key, and how many more
+    /// runs like it until every key has enough presses to rank. `all` is every measured trial on this layout, this
+    /// run's included.
+    public static func summary(of run: [Trial], all: [Trial]) -> String {
+        guard !run.isEmpty else { return "Done: no presses." }
+        let halves = [HandSides.Side.right, .left].compactMap { side -> String? in
+            let times = run.filter { $0.target.side == side }.map(\.reactionMs).sorted()
+            return times.isEmpty ? nil : "\(side.rawValue) \(Int(quantile(times, 0.5).rounded())) ms"
+        }
+        let byKey = ranks(run).values.flatMap { $0 }
+        func name(_ rank: Rank) -> String { "\(rank.target.side.rawValue) \(rank.target.angle)° key (\(Int(rank.medianMs.rounded())) ms)" }
+        var line = "Done: \(run.count) presses. Median \(halves.joined(separator: ", ")); first try \(run.filter { $0.wrong.isEmpty }.count) of \(run.count)."
+        if let fastest = byKey.min(by: { $0.medianMs < $1.medianMs }), let slowest = byKey.max(by: { $0.medianMs < $1.medianMs }), byKey.count > 1 {
+            line += " Fastest \(name(fastest)), slowest \(name(slowest))."
+        }
+        let fewest = ranks(all).values.flatMap { $0 }.map(\.presses).min() ?? 0
+        let perRun = Dictionary(grouping: run, by: \.target).values.map(\.count).min() ?? 0
+        if fewest >= enoughPresses {
+            line += " Every key has enough presses to rank: see the ranking on the Mac."
+        } else if perRun > 0 {
+            let runs = (enoughPresses - fewest + perRun - 1) / perRun
+            line += " Keys rank at \(enoughPresses) presses each: \(runs) more run\(runs == 1 ? "" : "s") like this."
+        }
+        return line
+    }
+
+    /// Each thumb key's place on its half and its median, to write on the key itself ("#1 468 ms"), once every key
+    /// has enough presses to rank; empty before that, so no key shows a rank that could still change.
+    public static func rankLabels(_ trials: [Trial]) -> [String: String] {
+        let ranked = ranks(trials)
+        guard !ranked.isEmpty, ranked.values.allSatisfy({ $0.allSatisfy(\.enough) }) else { return [:] }
+        var labels: [String: String] = [:]
+        for side in ranked.values {
+            for (place, rank) in side.enumerated() { labels[rank.target.key] = "#\(place + 1) \(Int(rank.medianMs.rounded())) ms" }
+        }
+        return labels
+    }
+
     /// Thumb keys ranked per half, fastest median first; a key with fewer than `enoughPresses` is kept but marked.
-    public static func ranks(_ trials: [Trial]) -> [String: [Rank]] {
+    public static func ranks(_ trials: [Trial]) -> [HandSides.Side: [Rank]] {
         let grouped = Dictionary(grouping: trials, by: \.target)
-        var bySide: [String: [Rank]] = [:]
+        var bySide: [HandSides.Side: [Rank]] = [:]
         for (target, group) in grouped {
             let times = group.map(\.reactionMs).sorted()
             bySide[target.side, default: []].append(Rank(
