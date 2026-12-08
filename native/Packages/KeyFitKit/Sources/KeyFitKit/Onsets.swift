@@ -36,7 +36,9 @@ public struct OnsetDetector: Sendable {
     private var blockStartS: Double?
     private var lastOnsetS = -Double.infinity
 
-    public init(riseDb: Double = 12, floor: Double = 1e-6, refractoryS: Double = 0.008) {
+    /// 8 dB, not higher: on December 6 the switch clicks reached only 13 to 17 dB over the room at the iPad, and at
+    /// 12 dB four of twenty were missed. The extra noise onsets are filtered by the presses' agreement in the report.
+    public init(riseDb: Double = 8, floor: Double = 1e-6, refractoryS: Double = 0.008) {
         self.riseDb = riseDb
         self.floor = floor
         self.refractoryS = refractoryS
