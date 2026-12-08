@@ -99,7 +99,7 @@ extension Station {
         let before = lessonRun!.trials.count
         let finished = lessonRun!.press(key, at: at)
         if finished, var trial = lessonRun!.trials.last, lessonRun!.trials.count > before {
-            if let first = lessonRun!.items.first(where: { $0.id == trial.item })?.keys.first {
+            if let first = trial.pressed?.first ?? lessonRun!.items.first(where: { $0.id == trial.item })?.keys.first {
                 let parts = first.split(separator: ",").compactMap { Int($0) }
                 trial.finger = parts.count == 2 ? wiring?.finger(row: parts[0], col: parts[1]).map { "\($0)" } : nil
             }
