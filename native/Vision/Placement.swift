@@ -23,11 +23,21 @@ extension HandModel {
     /// The most recent presses kept per half; older ones drop out, so a half that was moved is placed again.
     static let pressesKept = 30
 
-    /// Matches a press to the fingertip that made it and places that half again. The press arrives a few tens of
-    /// milliseconds after it happened, by which time the hand's joints around it are already in the history.
+    /// Matches a press to the fingertip that made it and places that half again. The headset's hand poses run
+    /// behind the keyboard (`KeyboardPlacement.handLagMs`), so the press is matched to the pose that long after it,
+    /// once those poses have arrived.
     func place(_ press: KeyPress) {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(KeyboardPlacement.handLagMs + 250))
+            self?.placeNow(press)
+        }
+    }
+
+    private func placeNow(_ press: KeyPress) {
         guard let key = drawing?.keys.first(where: { $0.id == press.key }),
-              let tip = KeyboardPlacement.pressingTip(history: history.recent(side: key.side), at: press.deviceMs, thumbKey: key.angle != nil)
+              let tip = KeyboardPlacement.pressingTip(
+                  history: history.recent(side: key.side), at: press.deviceMs + KeyboardPlacement.handLagMs, thumbKey: key.angle != nil
+              )
         else { return }
         var kept = pairs[key.side, default: []]
         kept.append(KeyboardPlacement.Pair(key: KeyboardPlacement.layoutPoint(key), tip: tip))
