@@ -6,7 +6,7 @@ import Testing
     #expect(KeyboardLine("KEY 13 0 1 482113") == .key(row: 13, col: 0, pressed: true, boardMs: 482_113))
     #expect(KeyboardLine("KEY 13 0 0 482190") == .key(row: 13, col: 0, pressed: false, boardMs: 482_190))
     #expect(KeyboardLine("LAYER 3 8 1000") == .layer(highest: 3, mask: 8, boardMs: 1000))
-    #expect(KeyboardLine("MOVE R -4 7 2050") == .move(side: "R", x: -4, y: 7, boardMs: 2050))
+    #expect(KeyboardLine("MOVE R -4 7 2050") == .move(side: .right, x: -4, y: 7, boardMs: 2050))
     #expect(KeyboardLine("SCROLL -1 0 2100") == .scroll(vertical: -1, horizontal: 0, boardMs: 2100))
     #expect(KeyboardLine("SPEED 125%") == .speed(percent: 125))
     #expect(KeyboardLine("TICK 4294967295") == .tick(boardMs: 4_294_967_295))
@@ -32,4 +32,12 @@ import Testing
     #expect(clock.estimate == nil)
     clock.add(boardMs: 4010, macMs: 54_011)
     #expect(clock.estimate?.offsetMs == 50_001)
+}
+
+/// Breaks when the keyboard's practice-mode line stops being read, and with it the session's record of when keys
+/// stopped and started reaching the computer.
+@Test func thePracticeLineSaysTheModeAndTheBoardTime() {
+    #expect(KeyboardLine("PRACTICE 1 4500") == .practice(on: true, boardMs: 4500))
+    #expect(KeyboardLine("PRACTICE 0 6100")?.boardMs == 6100)
+    #expect(KeyboardLine("PRACTICE 1") == nil)
 }

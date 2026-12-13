@@ -39,8 +39,11 @@ struct StationView: View {
                 }
             }
             KeyboardView(station: station)
+            ThumbTestView(station: station)
+            LessonView(station: station)
+            TypingBaselineView(station: station)
             HStack(alignment: .top) {
-                ForEach(station.rows) { row in CameraPictureView(row: row) }
+                ForEach(station.rows) { row in CameraPictureView(row: row, station: station) }
             }
             .frame(maxHeight: 240)
             HStack {
@@ -48,7 +51,9 @@ struct StationView: View {
                 Toggle("Keyboard LEDs follow the screen", isOn: $station.ledsOn)
                 Text(station.ledNote).font(.footnote).foregroundStyle(.secondary)
                 Spacer()
-                Button("Map the keyboard's LEDs") { station.startMapping() }
+                Button("Check every LED with the camera (about 5 minutes)") {
+                    Task { await station.runBringUp(device: "iPhone", build: station.ledFaults?.build ?? "unnamed", indices: Array(0 ..< LEDSender.count)) }
+                }
             }
             Divider()
             Text("Cameras").font(.headline)
@@ -73,9 +78,6 @@ struct StationView: View {
             if !station.notice.isEmpty { Text(station.notice).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled) }
         }
         .padding()
-        }
-        .sheet(isPresented: Binding(get: { station.mapping != nil }, set: { _ in })) {
-            if let mapping = station.mapping { LEDMappingView(mapping: mapping, station: station) }
         }
         .toolbar {
             Button("Look for devices", systemImage: "arrow.clockwise") { Task { await station.refreshCandidates() } }
@@ -110,6 +112,7 @@ struct DeviceView: View {
                     Text("Role not set").tag(CameraRole?.none)
                     Text("Front").tag(CameraRole?.some(.front))
                     Text("Above").tag(CameraRole?.some(.above))
+                    Text("Headset").tag(CameraRole?.some(.headset))
                 }
                 .labelsHidden()
                 .fixedSize()
@@ -197,7 +200,7 @@ struct ReportView: View {
         var parts = ["\(view.camera) (\(view.role?.rawValue ?? "role not set")): hand at \(view.seen) of \(presses)"]
         if let timing = view.timingMs {
             parts.append(String(format: "%@ %+.0f ms (middle half %+.0f to %+.0f)",
-                                view.role == .front ? "lowest point" : "tip stops", timing.median, timing.lowerQuarter, timing.upperQuarter))
+                                view.role == .above ? "tip stops" : "lowest point", timing.median, timing.lowerQuarter, timing.upperQuarter))
             if let warning = view.timingWarning { parts.append("timing \(warning)") }
         }
         if let base = view.base, let middle = view.middle, let last = view.last, let spread = view.spread {

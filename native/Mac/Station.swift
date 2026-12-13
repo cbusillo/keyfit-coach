@@ -18,6 +18,16 @@ final class DeviceRow: @MainActor Identifiable {
     var picture: Data?
     /// The tracked hand's 21 points from the latest frame, nil when it found none.
     var hand: [[Double]]?
+    /// Every hand in the latest frame.
+    var hands: [TrackedHand] = []
+    /// The hands found in the frame the current picture shows; drawn over that picture and nothing else.
+    var pictureHands: [TrackedHand] = []
+    /// How long after its capture the current picture reached the Mac, by the link's clock.
+    var pictureDelayMs: Double?
+    /// Variance of the Laplacian of the preview picture, to compare with the camera's own measure at that width.
+    var pictureSharpness: Double?
+    /// Which side of this camera's picture holds the right hand; set on the Mac once per fixture.
+    var handSides: HandSides?
     var clock: ClockEstimator.Estimate?
     /// From devicectl while the link is down: true locked, false unlocked, nil unknown.
     private(set) var locked: Bool?
@@ -39,9 +49,13 @@ final class DeviceRow: @MainActor Identifiable {
         locked = value
     }
 
+    /// Why a message from this device could not be read, from the current connection; nil while all decode.
+    var unreadable: String?
+
     func linked(_ connected: Bool, note: String) {
         self.connected = connected
         self.note = note
+        unreadable = nil
         if connected {
             locked = nil
             lockSeen = false
@@ -55,15 +69,18 @@ final class DeviceRow: @MainActor Identifiable {
             if state?.reason == "locking", !lockSeen, locked != true { return "locked: unlock it once" }
             switch locked {
             case true?: return "locked: unlock it once"
-            case false?: return "unlocked, but KeyFit Camera is not in front"
+            case false?: return "unlocked, but the KeyFit app is not in front"
             case nil: return "not reachable: \(note)"
             }
         }
+        if let unreadable { return "built from a different version than this Mac: rebuild it (\(unreadable))" }
+        // A headset reports hand tracking where a camera reports its camera.
+        let sensor = role == .headset ? "hand tracking" : "the camera"
         if let access = state?.cameraAccess, access == "denied" || access == "restricted" {
-            return "camera not allowed: allow it in Settings on the device"
+            return "\(sensor) not allowed: allow it in Settings on the device"
         }
-        if state?.cameraAccess == "notDetermined" { return "allow the camera once on the device" }
-        guard camera?.running == true else { return "connected, camera off" }
+        if state?.cameraAccess == "notDetermined" { return "allow \(sensor) once on the device" }
+        guard camera?.running == true else { return "connected, \(sensor) off" }
         guard let stats else { return "starting" }
         if stats.brightness == 0 { return "camera blocked: the picture is black" }
         return stats.handsPerSecond > 0 ? "tracking" : "no hand"
@@ -91,27 +108,92 @@ final class Station {
     private(set) var currentLayer = 0
     /// Keys held right now, as "row,col".
     private(set) var pressedKeys: Set<String> = []
-    /// The keys an instruction points at, as "row,col"; usually one, two for a hold-and-press.
+    /// The keys an instruction points at, as "row,col"; usually one, two for a hold-and-press. Lit orange.
     private(set) var targets: Set<String> = [] {
         didSet { updateLEDs() }
     }
-    /// Which LED index sits under which key ("row,col"), from the mapping run.
+    /// Keys lit dim orange: the thumb test's target before Go.
+    var dimTargets: Set<String> = [] {
+        didSet { updateLEDs() }
+    }
+    /// The thumb test while it runs, with its run details and the instruction on screen.
+    var thumbRun: ThumbTest.Run?
+    var thumbInfo: ThumbRunInfo?
+    var thumbWait = 1.0
+    var thumbStep = ""
+    /// The typing baseline while it runs (TypingBaselineRunner.swift).
+    var baselineStartMs: Double?
+    var baselineFirstKeyMs: Double?
+    var baselineTyped = ""
+    var baselineCorrections = 0
+    var baselineKeys = 0
+    var baselineScore: TypingBaseline.Score?
+    @ObservationIgnored let otherKeyboard = OtherKeyboardReader()
+    /// The fingers the headset saw press the last few keys (FingerCall), with each press's Mac time.
+    @ObservationIgnored private(set) var recentFingers: [(call: FingerCall, macMs: Double)] = []
+    /// The headset's hands over the last few seconds while the test runs, per side, in Mac time (ThumbHands).
+    @ObservationIgnored var thumbFrames: [HandSides.Side: [ThumbHands.Frame]] = [:]
+    /// Practice mode while a test runs (PracticeMode.swift): whether the keyboard says it is on, the task that keeps
+    /// asking for it, and why it is not on when it should be.
+    var keysHeld = false
+    /// The typing lesson while it runs (LessonRunner.swift), its line on screen, the stages open in it, and the
+    /// finger colour each lit key shows in.
+    var lessonRun: Lessons.Run?
+    var lessonStep = ""
+    var lessonStageNames: [String] = []
+    /// The level line and streak for the lesson panel and the headset line.
+    var lessonLevel = ""
+    /// A new best just set, shown with the next item.
+    var lessonCallout = ""
+    var lessonStartProgress: [String: Lessons.Progress] = [:]
+    var targetColors: [String: UInt32] = [:] {
+        didSet { updateLEDs() }
+    }
+    /// Which matrix position each drawn key is, from firmware/matrix.json.
+    var wiring: KeyboardWiring?
+    var practiceTask: Task<Void, Never>?
+    var practiceProblem: String?
+    /// The tutor screen last sent to the headsets (HeadsetTutor.swift).
+    var mirroredScreen: TutorScreen?
+    /// A second set of keys an instruction mentions, lit blue, for "this one, or that one".
+    private(set) var otherTargets: Set<String> = []
+    /// Words shown on lit keys in place of their keymap label, such as "slower".
+    private(set) var targetLabels: [String: String] = [:]
+    /// Which LED index sits under which key ("row,col"), from the camera bring-up pass.
     var ledMap: [String: Int] = [:]
     /// Light the keyboard's LEDs to match the screen.
     var ledsOn = true {
         didSet { updateLEDs() }
     }
     var ledNote = ""
-    /// The mapping run, while it is on screen.
-    var mapping: LEDMapping?
+    /// The camera LED check while it runs; the screen's LED mirroring waits for it.
+    var ledWatch: LEDWatchRun?
+    /// This build's faulty LEDs from the last bring-up pass; mirroring leaves them dark.
+    var ledFaults: LEDFaults? {
+        didSet { ledSender.blocked = ledFaults?.indices ?? [] }
+    }
+    /// The automatic LED check runs at most once per launch, so a failing check never repeats itself.
+    var bringUpTried = false
     let ledSender = LEDSender()
     /// Live pictures from the cameras in the window. They are never stored.
     var showPictures = true {
         didSet { for row in rows where row.connected { row.link.send(.pictures(showPictures)) } }
     }
-    var sessionsRoot: URL
-    /// The keyfit-coach checkout, for reading firmware settings into reports (`-firmware <folder>`).
-    let firmwareRepository: URL?
+    /// Where sessions and status.json go, and the keyfit-coach checkout the keyboard is drawn from. Both are the app's
+    /// own stored settings (keyfit://settings), so every launch, by macOS, Finder or a script, opens the same working
+    /// app: on December 7 macOS reopened KeyFit without its launch arguments, and it came up with no keyboard drawing.
+    var sessionsRoot: URL {
+        didSet { Self.stored.set(sessionsRoot.path, forKey: Self.sessionsKey) }
+    }
+    var firmwareRepository: URL? {
+        didSet {
+            Self.stored.set(firmwareRepository?.path, forKey: Self.firmwareKey)
+            loadDrawing()
+            loadLEDMap()
+        }
+    }
+    private static let stored = UserDefaults.standard
+    private static let sessionsKey = "sessionsFolder", firmwareKey = "firmwareFolder"
     var notice = ""
     private let recording = RecorderBox()
     private let keyboard = KeyboardReader()
@@ -134,18 +216,20 @@ final class Station {
     init(arguments: [String] = ProcessInfo.processInfo.arguments) {
         let defaultRoot = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("KeyFit Sessions", isDirectory: true)
-        sessionsRoot = arguments.firstIndex(of: "-sessions").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
-            .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? defaultRoot
-        firmwareRepository = arguments.firstIndex(of: "-firmware").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
-            .map { URL(fileURLWithPath: $0, isDirectory: true) }
+        sessionsRoot = Self.stored.string(forKey: Self.sessionsKey).map { URL(fileURLWithPath: $0, isDirectory: true) } ?? defaultRoot
+        firmwareRepository = Self.stored.string(forKey: Self.firmwareKey).map { URL(fileURLWithPath: $0, isDirectory: true) }
         let defaults = CaptureSettings(arguments: arguments)
         for key in Self.loadKeys() { add(key, wanted: defaults) }
         let roles = Self.loadRoles()
         for row in rows { row.role = roles[row.id] }
+        let sides = Self.loadSides()
+        for row in rows { row.handSides = sides[row.id] }
         Task { await refreshCandidates() }
         Task { await watch() }
         watchKeyboard()
         loadDrawing()
+        mirrorScreen()
+        followPracticeMode()
         loadLEDMap()
         Task { await compareKeymap() }
     }
@@ -156,27 +240,41 @@ final class Station {
             let wiring = try JSONDecoder().decode(
                 KeyboardWiring.self, from: Data(contentsOf: repository.appendingPathComponent("firmware/matrix.json"))
             )
-            let halves = try ["left", "right"].map {
-                try JSONDecoder().decode(KeyOutlines.self, from: Data(contentsOf: repository.appendingPathComponent("layout/keys-\($0).json")))
+            let halves = try HandSides.Side.allCases.map {
+                try JSONDecoder().decode(KeyOutlines.self, from: Data(contentsOf: repository.appendingPathComponent("layout/keys-\($0.rawValue).json")))
             }
             drawing = try KeyboardDrawing(halves: halves, wiring: wiring)
+            self.wiring = wiring
         } catch {
             notice = "Could not draw the keyboard: \(error)"
         }
     }
 
     /// What a key does on the current layer, falling through to lower layers like the keyboard does.
-    func label(row: Int, col: Int) -> String {
+    /// `layer` is the current one unless given.
+    func label(row: Int, col: Int, layer top: Int? = nil) -> String {
         guard let live = liveKeymap, let names = keyNames else { return "" }
-        for layer in stride(from: min(currentLayer, live.count - 1), through: 0, by: -1) {
+        for layer in stride(from: min(top ?? currentLayer, live.count - 1), through: 0, by: -1) {
             let code = live[layer][row][col]
             if code != 1 { return names.label(code) }
         }
         return ""
     }
 
-    func setTargets(_ keys: [String]) {
+    func setTargets(_ keys: [String], others: [String] = [], labels: [String: String] = [:]) {
         targets = Set(keys)
+        otherTargets = Set(others)
+        targetLabels = labels
+    }
+
+    /// Tells each camera tracking press windows about a key press, on that camera's own clock.
+    func relayPress(_ label: String, macMs: Double) {
+        relayToHeadsets(label, macMs: macMs)
+        for row in rows where row.connected {
+            guard let window = row.wanted.pressWindow, window.count == 2, let clock = row.clock else { continue }
+            // The clock offset is the device's time minus the Mac's.
+            row.link.send(.trackWindow(PressWindow(wallMs: macMs + clock.offsetMs, beforeMs: window[0], afterMs: window[1], label: label)))
+        }
     }
 
     // MARK: Keyboard
@@ -192,11 +290,13 @@ final class Station {
             guard let self, let line = KeyboardLine(text) else { return }
             if let boardMs = line.boardMs { boardClock.add(boardMs: boardMs, macMs: macMs) }
             switch line {
-            case let .key(row, col, pressed, _):
+            case let .key(row, col, pressed, boardMs):
+                thumbKey("\(row),\(col)", pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
+                if pressed { lessonKey("\(row),\(col)", at: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
+                if pressed { relayPress("\(row),\(col)", macMs: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                 if pressed {
                     lastKey = (row, col)
                     pressedKeys.insert("\(row),\(col)")
-                    mapping?.pressed("\(row),\(col)")
                 } else {
                     pressedKeys.remove("\(row),\(col)")
                 }
@@ -204,6 +304,8 @@ final class Station {
             case let .layer(highest, _, _):
                 currentLayer = highest
                 updateLEDs()
+            case let .move(side, _, _, boardMs):
+                thumbBall(side: side, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
             default:
                 break
             }
@@ -234,13 +336,13 @@ final class Station {
         }
         let key = LinkKey.make(deviceID: candidate.udid, name: name)
         do {
-            try await DeviceTools.deliver(key)
+            try await DeviceTools.deliver(key, app: candidate.app)
             try Self.save(rows.map(\.key) + [key])
             add(key, wanted: CaptureSettings())
             candidates.removeAll { $0.udid == candidate.udid }
             notice = "Approved \(name)."
         } catch {
-            notice = "Could not approve \(candidate.model): \(error). Unlock it, and check KeyFit Camera is installed."
+            notice = "Could not approve \(candidate.model): \(error). Unlock it, and check the KeyFit app is installed."
         }
     }
 
@@ -252,9 +354,35 @@ final class Station {
             recording.current?.record(message, from: name, receivedMacMs: received, offsetMs: clock?.offsetMs)
             switch message {
             case let .frame(frame):
-                Task { @MainActor [weak row] in row?.hand = frame.landmarks }
+                Task { @MainActor [weak row, weak self] in
+                    row?.hand = frame.landmarks ?? frame.hands?.first?.landmarks
+                    row?.hands = frame.hands ?? []
+                    if let clock { self?.keepThumbFrames(frame, offsetMs: clock.offsetMs) }
+                }
+            case let .grid(grid):
+                Task { @MainActor [weak self] in
+                    if self?.ledWatch?.device == name { self?.ledWatch?.take(grid) }
+                }
+            case let .regions(sample):
+                Task { @MainActor [weak self] in
+                    if self?.ledWatch?.device == name { self?.ledWatch?.take(sample) }
+                }
             case let .picture(picture):
-                Task { @MainActor [weak row] in row?.picture = picture.jpeg }
+                let delay = clock.map { received - (picture.wallMs - $0.offsetMs) }
+                let sharpness = PictureSharpness.of(jpeg: picture.jpeg)
+                Task { @MainActor [weak row] in
+                    row?.picture = picture.jpeg
+                    row?.pictureHands = picture.hands ?? []
+                    row?.pictureDelayMs = delay
+                    row?.pictureSharpness = sharpness
+                }
+            case let .finger(call):
+                let macMs = clock.map { call.wallMs - $0.offsetMs } ?? received
+                Task { @MainActor [weak self] in self?.fingerSeen(call, macMs: macMs) }
+            case let .command(text):
+                Task { @MainActor [weak row, weak self] in
+                    if let row { self?.runHeadsetCommand(text, from: row) }
+                }
             default:
                 Task { @MainActor [weak row] in row?.take(message) }
             }
@@ -265,11 +393,16 @@ final class Station {
                 row?.linked(connected, note: note)
                 // Pictures flow only while this window is showing them.
                 if connected, let row, self?.showPictures == true { row.link.send(.pictures(true)) }
+                if connected, let row { self?.greet(row) }
                 if !connected { row?.picture = nil }
             }
         }
         row.link.onClock = { [weak row] estimate in
             Task { @MainActor [weak row] in row?.clock = estimate }
+        }
+        row.link.onUnreadable = { [weak row] reason in
+            recording.current?.note("unreadable", ["device": name, "reason": reason])
+            Task { @MainActor [weak row] in row?.unreadable = reason }
         }
         rows.append(row)
         row.link.start()
@@ -292,7 +425,7 @@ final class Station {
 
     func bringToFront(_ row: DeviceRow) async {
         do {
-            try await DeviceTools.bringToFront(row.id)
+            try await DeviceTools.bringToFront(row.id, app: DeviceTools.app(forModel: row.hello?.model))
         } catch {
             notice = "Could not bring KeyFit Camera to the front on \(row.key.name): \(error)"
         }
@@ -306,8 +439,12 @@ final class Station {
             let next = try SessionRecorder(root: sessionsRoot)
             recorder = next
             recording.current = next
+            startHeadsets()
             next.note("session", [
                 "devices": rows.map(\.key.name),
+                "handSides": Dictionary(rows.compactMap { row in
+                    row.handSides.map { (row.key.name, ["rightHandOn": $0.rightHandOn.rawValue, "divide": $0.divide] as [String: Any]) }
+                }, uniquingKeysWith: { $1 }),
                 "roles": Dictionary(rows.compactMap { row in row.role.map { (row.key.name, $0.rawValue) } }, uniquingKeysWith: { $1 }),
             ])
             for row in rows {
@@ -342,7 +479,7 @@ final class Station {
 
     private func firmwareLayout() throws -> FirmwareLayout {
         guard let repository = firmwareRepository else {
-            throw ViaKeyboard.Failure(description: "the Mac app was started without -firmware, so it has no layout to compare with")
+            throw ViaKeyboard.Failure(description: "no firmware folder is set, so there is no layout to compare with: keyfit://settings?firmware=<keyfit-coach checkout>")
         }
         let firmware = repository.appendingPathComponent("firmware")
         let keycodes = try JSONDecoder().decode([String: UInt16].self, from: Data(contentsOf: firmware.appendingPathComponent("keycodes.json")))
@@ -414,6 +551,19 @@ final class Station {
 
     // MARK: Roles and reports
 
+    func setHandSides(_ sides: HandSides?, for row: DeviceRow) {
+        row.handSides = sides
+        let all = Dictionary(rows.compactMap { row in row.handSides.map { (row.id, $0) } }, uniquingKeysWith: { $1 })
+        try? FileManager.default.createDirectory(at: Self.sidesURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? JSONEncoder().encode(all).write(to: Self.sidesURL, options: [.atomic])
+    }
+
+    private static let sidesURL = storeURL.deletingLastPathComponent().appendingPathComponent("hand-sides.json")
+
+    private static func loadSides() -> [String: HandSides] {
+        (try? Data(contentsOf: sidesURL)).flatMap { try? JSONDecoder().decode([String: HandSides].self, from: $0) } ?? [:]
+    }
+
     func setRole(_ role: CameraRole?, for row: DeviceRow) {
         row.role = role
         do {
@@ -427,7 +577,7 @@ final class Station {
     /// for sessions recorded before roles were saved.
     func makeReport(for folder: URL, roles: [String: CameraRole] = [:]) {
         do {
-            var report = try SessionReport.read(folder: folder, roles: roles)
+            var report = try SessionReport.read(folder: folder, roles: roles, wiring: try? firmwareLayout().wiring)
             report.debounce = firmwareRepository.map { Firmware.debounce(repository: $0) }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -447,8 +597,11 @@ final class Station {
         let query = Dictionary(items.compactMap { item in item.value.map { (item.name, $0) } }, uniquingKeysWith: { $1 })
         let targets = rows.filter { row in query["device"].map { $0 == "all" || $0 == row.key.name } ?? true }
         switch (url.host() ?? "") + url.path() {
+        case "settings":
+            // keyfit://settings?sessions=<folder>&firmware=<keyfit-coach checkout>: stored, and used from now on.
+            if let folder = query["sessions"] { sessionsRoot = URL(fileURLWithPath: folder, isDirectory: true) }
+            if let folder = query["firmware"] { firmwareRepository = URL(fileURLWithPath: folder, isDirectory: true) }
         case "session/start":
-            if let folder = query["folder"] { sessionsRoot = URL(fileURLWithPath: folder, isDirectory: true) }
             startSession()
         case "session/stop":
             stopSession()
@@ -466,20 +619,86 @@ final class Station {
         case "keyboard/target":
             // Lights one key on screen for an instruction; no row and column clears it.
             // keys=13,0;6,2 or row=13&col=0; nothing clears.
+            // also=11,3 lights more keys blue; labels=11,2:slower;11,3:faster names them on screen.
+            let others = query["also"].map { $0.split(separator: ";").map(String.init) } ?? []
+            let labels = Dictionary((query["labels"] ?? "").split(separator: ";").compactMap { pair -> (String, String)? in
+                let parts = pair.split(separator: ":", maxSplits: 1).map(String.init)
+                return parts.count == 2 ? (parts[0], parts[1]) : nil
+            }, uniquingKeysWith: { $1 })
             if let keys = query["keys"] {
-                setTargets(keys.split(separator: ";").map(String.init))
+                setTargets(keys.split(separator: ";").map(String.init), others: others, labels: labels)
             } else {
                 setTargets(query["row"].flatMap { row in query["col"].map { ["\(row),\($0)"] } } ?? [])
             }
-        case "leds/map":
-            // Opens the mapping screen; a person presses each glowing key.
-            startMapping()
         case "leds/test":
             // Lights one LED index dimly, or all of them with index=all, to check the power and the chain.
             testLEDs(query["index"] ?? "all")
+        case "leds/bringup":
+            // Maps and checks every LED with one camera; nobody touches the keyboard. See LEDBringUp.swift.
+            let indices = Station.parseIndices(query["indices"] ?? "0-\(LEDSender.count - 1)")
+            if let replay = query["replay"] {
+                replayBringUp(URL(fileURLWithPath: replay))
+            } else {
+                Task {
+                    await runBringUp(device: query["device"] ?? "iPhone", build: query["build"] ?? "unnamed", indices: indices,
+                                     save: query["save"] != "0")
+                }
+            }
+        case "baseline/start":
+            startBaseline()
+        case "baseline/stop":
+            stopBaseline()
+        case "lesson/start":
+            startLesson()
+        case "lesson/stop":
+            stopLesson()
+        case "thumb/start":
+            startThumbTest(rounds: query["rounds"].flatMap(Int.init) ?? 4, purpose: query["purpose"] ?? "measure", note: query["note"] ?? "")
+        case "thumb/stop":
+            stopThumbTest()
+        case "window/simulate":
+            // keyfit://window/simulate?perSecond=1&seconds=1200: practice presses for measuring press-window power
+            // with nobody at the keyboard; each asks for the window ending 50 ms ago.
+            let perSecond = query["perSecond"].flatMap(Double.init) ?? 1, seconds = query["seconds"].flatMap(Double.init) ?? 60
+            Task {
+                let end = Date().addingTimeInterval(seconds)
+                while Date() < end {
+                    relayPress("simulated", macMs: Date().timeIntervalSince1970 * 1000 - 200)
+                    try? await Task.sleep(for: .seconds(1 / perSecond))
+                }
+            }
         case "keymap/compare":
             // Reading and comparing only: writing the keyboard is the Apply button, a person's click.
             Task { await compareKeymap() }
+        case "hands":
+            // keyfit://hands?device=iPad&right=left: which side of that camera's picture holds the right hand.
+            for row in targets {
+                setHandSides(query["right"].flatMap(HandSides.Side.init(rawValue:)).map {
+                    HandSides(rightHandOn: $0, divide: query["divide"].flatMap(Double.init) ?? 0.5)
+                }, for: row)
+            }
+        case "debug/picture":
+            // One picture and the hands found in it, written to the given folder for an alignment check; the caller
+            // deletes them right after. Never part of a session.
+            if let folder = query["folder"], let row = targets.first, let jpeg = row.picture {
+                let base = URL(fileURLWithPath: folder).appendingPathComponent(row.key.name)
+                try? jpeg.write(to: base.appendingPathExtension("jpg"))
+                try? JSONEncoder().encode(row.pictureHands).write(to: base.appendingPathExtension("json"))
+            }
+        case "approve":
+            // keyfit://approve?kind=Vision%20Pro or ?udid=...: looks for devices, then approves the one that matches.
+            // The device must be unlocked; the notice says what happened.
+            Task {
+                await refreshCandidates()
+                let match = candidates.filter { candidate in
+                    query["udid"].map { $0 == candidate.udid } ?? query["kind"].map { $0 == candidate.kind } ?? false
+                }
+                guard match.count == 1 else {
+                    notice = "Approve: \(match.count) devices match \(query); candidates are \(candidates.map { "\($0.kind) \($0.udid)" })."
+                    return
+                }
+                await approve(match[0])
+            }
         case "role":
             for row in targets { setRole(query["role"].flatMap(CameraRole.init(rawValue:)), for: row) }
         case "report":
@@ -500,6 +719,7 @@ final class Station {
     private func watch() async {
         while !Task.isCancelled {
             writeStatus()
+            checkLEDBuild()
             if let clock = boardClock.estimate {
                 recorder?.note("clock", ["device": "keyboard", "offsetMs": clock.offsetMs, "errorMs": clock.errorMs])
             }
@@ -520,7 +740,22 @@ final class Station {
             var fields: [String: Any] = ["name": row.key.name, "status": row.status, "connected": row.connected]
             if let clock = row.clock { fields["clockErrorMs"] = clock.errorMs }
             if let camera = row.camera { fields["running"] = camera.running }
+            fields["hands"] = row.hands.map { hand -> String in
+                let side = (hand.side ?? row.handSides?.hand(hand))?.rawValue ?? "unlabelled"
+                return String(format: "%@ (wrist x %.2f, tracker says %@)", side, hand.wristX ?? -1, hand.trackerLabel ?? "?")
+            }
+            if let sides = row.handSides { fields["rightHandOn"] = sides.rightHandOn.rawValue }
+            if let delay = row.pictureDelayMs { fields["pictureDelayMs"] = (delay * 10).rounded() / 10 }
+            fields["pictureHands"] = row.pictureHands.count
             if let microphone = row.stats?.microphone { fields["microphone"] = microphone }
+            if let stats = row.stats, let lens = stats.lensPosition {
+                fields["focus"] = [
+                    "mode": stats.focusMode ?? "?", "lensPosition": lens, "minimumFocusMm": stats.minimumFocusMm ?? -1,
+                    "sharpness": stats.sharpness ?? -1, "sharpnessAtPreviewWidth": stats.sharpnessAtPreviewWidth ?? -1,
+                    "handSharpness": stats.handSharpness ?? -1, "previewSharpness": row.pictureSharpness ?? -1,
+                    "previewBytes": row.picture?.count ?? 0,
+                ] as [String: Any]
+            }
             return fields
         }
         let status: [String: Any] = [
@@ -600,5 +835,21 @@ final class RecorderBox: @unchecked Sendable {
     var current: SessionRecorder? {
         get { lock.withLock { recorder } }
         set { lock.withLock { recorder = newValue } }
+    }
+}
+
+extension Station {
+    func fingerSeen(_ call: FingerCall, macMs: Double) {
+        let parts = call.key.split(separator: ",").compactMap { Int($0) }
+        let expected = parts.count == 2 ? wiring?.finger(row: parts[0], col: parts[1]) : nil
+        recentFingers.append((call, macMs))
+        if recentFingers.count > 20 { recentFingers.removeFirst(recentFingers.count - 20) }
+        guard let data = try? JSONEncoder().encode(call), var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return }
+        fields["pressMacMs"] = macMs
+        fields["expected"] = expected.map { $0.rawValue } ?? NSNull()
+        fields["clear"] = call.clear
+        fields["confidence"] = call.confidence
+        recorder?.note("finger", fields)
     }
 }

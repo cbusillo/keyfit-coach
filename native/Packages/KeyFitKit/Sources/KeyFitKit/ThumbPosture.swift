@@ -42,7 +42,8 @@ public struct ThumbPosture: Codable, Equatable, Sendable {
     public var flexion: ThumbFlexion
     /// Degrees between the thumb's base bone and the index bone, in the picture.
     public var spread: Double
-    /// Thumb tip in picture coordinates, x scaled by the aspect ratio so both axes share a unit.
+    /// Thumb tip in picture coordinates, x scaled by the aspect ratio so both axes share a unit. From the headset:
+    /// metres in its world, the two level axes and then height.
     public var tip: [Double]
     /// Wrist to middle knuckle in the same unit, to compare positions across distances.
     public var handLength: Double
@@ -91,5 +92,17 @@ public func thumbPosture(image: [Point3], world: [Point3], aspect: Double) -> Th
         spread: thumbSpread(image: image, aspect: aspect),
         tip: [tip.x * aspect, tip.y],
         handLength: knuckle.length
+    )
+}
+
+/// The headset's posture from its world points alone (metres, y up): the same bends, the spread measured in 3D
+/// between the thumb's base bone and the wrist-to-index bone, and the tip as level position then height.
+public func thumbPosture(world: [Point3]) -> ThumbPosture {
+    let tip = world[.thumbTip]
+    return ThumbPosture(
+        flexion: thumbFlexion(world: world),
+        spread: angleBetween(world[.thumbMiddle] - world[.thumbBase], world[.indexKnuckle] - world[.wrist]),
+        tip: [tip.x, tip.z, tip.y],
+        handLength: (world[.middleKnuckle] - world[.wrist]).length
     )
 }

@@ -28,6 +28,53 @@ final class CameraModel {
         reportCamera()
         waitForKey()
         if settings.autostart { start() }
+        Task { await reportPowerEvery30Seconds() }
+        Task { await reportModelPlacement() }
+    }
+
+    /// The screen's brightness before dimming, restored when the camera stops.
+    private var brightnessBeforeDim: CGFloat?
+    private var devicePower = DevicePower()
+
+    /// Where this device runs each Core ML hand model, as a state line; sent at launch and again at every start,
+    /// so a session recorded later still has it.
+    private var modelPlacement: String?
+
+    private func reportModelPlacement() async {
+        var parts: [String] = []
+        for name in ["HandDetector", "HandLandmarks"] {
+            guard let url = Bundle.main.url(forResource: name, withExtension: "mlmodelc") else {
+                parts.append("\(name) missing")
+                continue
+            }
+            do {
+                parts.append("\(name) \(try await ModelPlacement.of(url))")
+            } catch {
+                parts.append("\(name) unknown (\(error.localizedDescription))")
+            }
+        }
+        modelPlacement = "hand models: " + parts.joined(separator: "; ")
+        reportDeviceState(modelPlacement!)
+    }
+
+    private func reportPowerEvery30Seconds() async {
+        while true {
+            // Also while the camera is off, so cooling and charging can be watched between runs.
+            reportDeviceState("power")
+            try? await Task.sleep(for: .seconds(30))
+        }
+    }
+
+    /// Hides the preview and dims the screen while running with dimScreen; otherwise puts the screen back.
+    func applyScreen() {
+        guard let screen else { return }
+        if running, settings.dimScreen {
+            if brightnessBeforeDim == nil { brightnessBeforeDim = screen.brightness }
+            screen.brightness = 0
+        } else if let before = brightnessBeforeDim {
+            screen.brightness = before
+            brightnessBeforeDim = nil
+        }
     }
 
     /// The Mac puts the key in Documents when it approves this device; until then, look for it every few seconds.
@@ -62,7 +109,14 @@ final class CameraModel {
             stop()
         case let .pictures(on):
             engine.sendPictures(on)
+        case let .watch(request):
+            engine.watch(request)
+        case let .trackWindow(window):
+            engine.trackWindow(window)
         case .clock:
+            break
+        case .keyboard, .screen, .press:
+            // The tutor's screen and presses are for the headset; a camera shows no tutor.
             break
         }
     }
@@ -114,20 +168,22 @@ final class CameraModel {
         @unknown default: "unknown"
         }
         let access = Self.describe(AVCaptureDevice.authorizationStatus(for: .video))
-        engine.outbox.send(
-            .state(DeviceStateRecord(
-                wallMs: Date().timeIntervalSince1970 * 1000,
-                reason: reason,
-                cameraAccess: access,
-                microphoneAccess: Self.describe(AVCaptureDevice.authorizationStatus(for: .audio)),
-                unlocked: application.isProtectedDataAvailable,
-                appState: appState,
-                running: running,
-                screenAwake: application.isIdleTimerDisabled,
-                screenBrightness: screen.map { Double($0.brightness) }
-            ))
+        var record = DeviceStateRecord(
+            wallMs: Date().timeIntervalSince1970 * 1000,
+            reason: reason,
+            cameraAccess: access,
+            microphoneAccess: Self.describe(AVCaptureDevice.authorizationStatus(for: .audio)),
+            unlocked: application.isProtectedDataAvailable,
+            appState: appState,
+            running: running,
+            screenAwake: application.isIdleTimerDisabled,
+            screenBrightness: screen.map { Double($0.brightness) }
         )
+        devicePower.fill(&record)
+        record.screenDimmed = brightnessBeforeDim != nil
+        engine.outbox.send(.state(record))
     }
+
 
     private static func describe(_ status: AVAuthorizationStatus) -> String {
         switch status {
@@ -141,6 +197,8 @@ final class CameraModel {
 
     func start() {
         running = true
+        if let modelPlacement { reportDeviceState(modelPlacement) }
+        applyScreen()
         if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
             reportDeviceState("asking for camera access on the device")
         }
@@ -168,6 +226,7 @@ final class CameraModel {
     func stop() {
         engine.stop()
         running = false
+        applyScreen()
         reportCamera()
     }
 

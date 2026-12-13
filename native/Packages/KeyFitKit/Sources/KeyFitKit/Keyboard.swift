@@ -5,10 +5,13 @@ import Foundation
 public enum KeyboardLine: Equatable, Sendable {
     case key(row: Int, col: Int, pressed: Bool, boardMs: Double)
     case layer(highest: Int, mask: UInt32, boardMs: Double)
-    case move(side: String, x: Int, y: Int, boardMs: Double)
+    /// A ball moved; the console's "L" or "R" is parsed into the half it belongs to.
+    case move(side: HandSides.Side, x: Int, y: Int, boardMs: Double)
     case scroll(vertical: Int, horizontal: Int, boardMs: Double)
     case speed(percent: Int)
     case tick(boardMs: Double)
+    /// The keyboard's practice mode turning on or off (keys stop or start reaching the computer).
+    case practice(on: Bool, boardMs: Double)
 
     public init?(_ line: String) {
         let parts = line.split(separator: " ").map(String.init)
@@ -22,14 +25,18 @@ public enum KeyboardLine: Equatable, Sendable {
             guard let highest = int(1), let mask = UInt32(parts[2]), let at = ms(3) else { return nil }
             self = .layer(highest: highest, mask: mask, boardMs: at)
         case ("MOVE", 5):
-            guard ["L", "R"].contains(parts[1]), let x = int(2), let y = int(3), let at = ms(4) else { return nil }
-            self = .move(side: parts[1], x: x, y: y, boardMs: at)
+            guard let side = ["L": HandSides.Side.left, "R": .right][parts[1]], let x = int(2), let y = int(3), let at = ms(4)
+            else { return nil }
+            self = .move(side: side, x: x, y: y, boardMs: at)
         case ("SCROLL", 4):
             guard let vertical = int(1), let horizontal = int(2), let at = ms(3) else { return nil }
             self = .scroll(vertical: vertical, horizontal: horizontal, boardMs: at)
         case ("SPEED", 2):
             guard parts[1].hasSuffix("%"), let percent = Int(parts[1].dropLast()) else { return nil }
             self = .speed(percent: percent)
+        case ("PRACTICE", 3):
+            guard let mode = int(1), let at = ms(2) else { return nil }
+            self = .practice(on: mode == 1, boardMs: at)
         case ("TICK", 2):
             guard let at = ms(1) else { return nil }
             self = .tick(boardMs: at)
@@ -46,12 +53,14 @@ public enum KeyboardLine: Equatable, Sendable {
         case .scroll: "scroll"
         case .speed: "speed"
         case .tick: "tick"
+        case .practice: "practice"
         }
     }
 
     public var boardMs: Double? {
         switch self {
-        case let .key(_, _, _, at), let .layer(_, _, at), let .move(_, _, _, at), let .scroll(_, _, at), let .tick(at): at
+        case let .key(_, _, _, at), let .layer(_, _, at), let .move(_, _, _, at), let .scroll(_, _, at), let .tick(at),
+             let .practice(_, at): at
         case .speed: nil
         }
     }
