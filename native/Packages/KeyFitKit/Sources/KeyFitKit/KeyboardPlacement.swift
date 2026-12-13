@@ -17,7 +17,11 @@ public enum KeyboardPlacement {
         public var translation: [Double]
 
         public func apply(_ point: [Double]) -> [Double] {
-            (0..<3).map { row in (0..<3).map { rotation[row][$0] * point[$0] }.reduce(0, +) + translation[row] }
+            (0..<3).map { row in
+                let products = (0..<3).map { column in rotation[row][column] * point[column] }
+                let rotated = products.reduce(0, +)
+                return rotated + translation[row]
+            }
         }
     }
 
@@ -136,7 +140,13 @@ public enum KeyboardPlacement {
         var a = n
         var vectors = (0..<4).map { row in (0..<4).map { $0 == row ? 1.0 : 0.0 } }
         for _ in 0..<50 {
-            let offDiagonal = (0..<4).flatMap { i in (0..<4).filter { $0 != i }.map { a[i][$0] * a[i][$0] } }.reduce(0, +)
+            var offDiagonal = 0.0
+            for row in 0..<4 {
+                for column in 0..<4 where column != row {
+                    let value = a[row][column]
+                    offDiagonal += value * value
+                }
+            }
             if offDiagonal < 1e-30 { break }
             for p in 0..<3 {
                 for q in (p + 1)..<4 where abs(a[p][q]) > 1e-300 {
