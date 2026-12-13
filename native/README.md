@@ -5,7 +5,7 @@ The KeyFit coach runs as three apps that share one Swift package:
 - **KeyFit** (Mac, `Mac/`): reads the keyboard's console and VIA interface, runs the cameras over the network,
   draws the keyboard with its live layer and lit targets, mirrors the screen on the keyboard's LEDs, records sessions,
   and runs the thumb test and Results.
-- **KeyFit Camera** (iPhone and iPad, `Camera/`): captures at 120 fps, tracks both hands on the device, and sends
+- **KeyFit Camera** (iPhone and iPad, `Camera/`): tracks both hands on the device and sends
   numbers to the Mac: hand points, sound onsets from switch clicks, stats and power readings. A live preview picture
   is shown on the Mac only, never stored.
 - **KeyFit Vision** (Vision Pro, `Vision/`): sends the headset's own hand tracking to the Mac as one more source.
@@ -15,19 +15,27 @@ power readings. `project.yml` is the XcodeGen project; the Xcode project is gene
 
 ## Install on a new Mac
 
-1. Xcode, signed in to the paid team's account (the first build for a device registers that device with the
-   team), plus `brew install xcodegen`.
-2. The hand models: `scripts/fetch-models.sh` downloads MediaPipe's hand model and checks its pinned hash. The Core ML
-   versions for the Neural Engine are made from it by `uv run tools/convert_hand_models.py`.
-3. The Mac app: `scripts/device.sh mac -sessions <folder> -firmware <keyfit-coach checkout>`. It builds and opens
-   KeyFit. `-firmware` points at this repository, so the keyboard is drawn from `layout/` and `firmware/`, and the
-   LED map and faulty-LED record are read from `firmware/`. Sessions default to `~/Documents/KeyFit Sessions`.
-4. Each camera, once: `scripts/device.sh build <device>`, then `scripts/device.sh install <device>`, then open
-   KeyFit Camera on the device and allow the camera (and the microphone on the front camera). `<device>` is the
-   identifier (UDID) from `xcrun devicectl list devices`.
-5. Approve it in the Mac window, or with `keyfit://approve?kind=iPhone` (the device must be unlocked). The Mac makes
-   a key, puts it on the device through its pairing, and connects. Then give each camera its role:
-   `keyfit://role?device=iPhone&role=above`, and the same with `front` for the iPad.
+1. Sign in to the paid team in Xcode and install XcodeGen (`brew install xcodegen`). The build script reads the
+   team ID from an Apple Distribution certificate in your Mac's keychain. The first build for a device registers
+   it with the team.
+2. From `native/`, run `scripts/device.sh mac` to build, install and open KeyFit. Quit KeyFit before running this
+   command again. Set the firmware checkout once in the app with a settings link. Replace the example path with yours.
+
+   ```bash
+   open -g -a KeyFit 'keyfit://settings?firmware=/Users/you/Developer/keyfit-coach'
+   ```
+
+   Encode spaces in paths as `%20`. The app draws the keyboard from the checkout's `layout/` and `firmware/`
+   files. Sessions default to `~/Documents/KeyFit Sessions`. The app looks for LED records in the sessions folder
+   first, then in the checkout's `firmware/` folder.
+3. Run `scripts/device.sh build <device>` and then `scripts/device.sh install <device>`, where `<device>` is the
+   identifier (UDID) from `xcrun devicectl list devices`. The camera build fetches and verifies the MediaPipe model.
+   The Core ML models are in the checkout.
+4. On an iPhone or iPad, open KeyFit Camera and allow the camera. Allow the microphone on the front camera if you
+   will measure switch clicks. On a Vision Pro, open KeyFit Vision and allow hand tracking.
+5. With the device unlocked, approve it from the Mac window or use `keyfit://approve?kind=iPhone`,
+   `keyfit://approve?kind=iPad` or `keyfit://approve?kind=Vision%20Pro`. Give it the `above`, `front` or `headset`
+   role with the `role` link below.
 
 The device apps build optimized (Release): the Debug camera app spent about 40% of its CPU in unoptimized Swift.
 Approved devices, roles and hand sides are kept in `~/Library/Application Support/KeyFit/`.
@@ -48,24 +56,25 @@ open -g -a KeyFit "keyfit://start?device=iPad&lens=wide&fps=120&shutter=0.002&is
 | `settings?sessions=<folder>&firmware=<checkout>` | Where sessions are saved and which keyfit-coach checkout holds the firmware files; stored and used from then on. |
 | `session/start`, `session/stop`, `session/posture?typing=true` | Start or end a session folder; note the posture into it. |
 | `start?device=…&<settings>`, `stop?device=…` | Start or stop a camera (`device=all` for every one). Settings below. |
-| `role?device=…&role=above\|front\|headset`, `hands?device=…&right=left\|right` | A camera's role, and which side of its picture holds the right hand. |
-| `keyboard/target?keys=13,0;6,2&also=…&labels=…` | Light keys on screen and on the keyboard for an instruction; no keys clears. |
+| `role?device=…&role=above\|front\|headset`, `hands?device=…&right=left\|right` | Set a device's role or tell a camera which side holds the right hand. Add `divide=…` to move the dividing line from the middle of the picture. |
+| `keyboard/target?keys=13,0;6,2&also=…&labels=…` | Light keys for an instruction. Use `row=13&col=0` for one key, or omit the keys to clear them. |
 | `thumb/start?rounds=4&purpose=measure&note=…`, `thumb/stop` | The thumb test. |
 | `lesson/start`, `lesson/stop` | A lesson of about six minutes over the stages open now. |
 | `baseline/start`, `baseline/stop` | The five-minute typing baseline on the old keyboard; scores go to `baseline-runs.jsonl` in the sessions folder. |
 | `window/simulate?perSecond=1&seconds=1200` | Practice presses with nobody at the keyboard, for measuring press-window power. |
 | `debug/picture?device=…&folder=…` | One picture and the hands found in it, written to the folder for an alignment check; never part of a session. |
-| `leds/bringup?device=iPhone&build=v1` | The camera LED check (below); `save=0` only looks, `replay=<session>` re-places recorded sightings. |
+| `leds/bringup?device=iPhone&build=v1` | Run the camera LED check. Use `save=0` to look only, `replay=<session>` to re-place recorded sightings or `indices=…` to check selected LEDs. |
 | `leds/test?index=…` | Light one LED, or all of them. |
 | `keymap/compare` | Compare the keyboard's stored keymap with the firmware files (reading only). |
 | `approve?kind=…\|udid=…` | Approve a device. |
 | `report?folder=…&roles=iPad:front,iPhone:above` | The session report for a recorded session. |
 
-Camera settings, as link parameters or device launch arguments (`-fps 120`): `lens`, `fps`, `shutter`, `iso`,
-`zoom`, `focus` (lock the lens position), `pickup`, `sound`, `previewWidth` and `previewQuality` (640 px at 0.7 by
-default), `trackRate` (cap steady tracking), `trackCrop`, `trackWidth`, `engine` (`mediaPipe`, `neural` or `both`),
-`measureSharpness`, `dimScreen`, `track`, `pressWindow` and `bufferWidth`. Any a device does not know is ignored,
-and any it is not sent keeps its default.
+Each `start` link uses the settings in that link and resets omitted settings to their defaults. The same settings
+can be passed as device launch arguments (`-fps 120`). They include `lens`, `fps`, `shutter`, `iso`, `zoom`, `focus`,
+`pickup`, `sound`, `previewWidth`, `previewQuality`, `trackRate`, `trackCrop` (comma-separated x, y, width and height
+in picture coordinates), `trackWidth`, `engine` (`mediaPipe`, `neural` or `both`), `measureSharpness`,
+`dimScreen`, `track`, `pressWindow` (milliseconds before and after a press, separated by a comma) and `bufferWidth`.
+The camera's `-autostart` launch flag starts capture when the app opens.
 
 `status.json` in the sessions folder is the app's state for agents: each device's link, camera, hands, focus and
 preview, the keyboard and its view, the LED note, and the keymap comparison. Each session folder holds one JSON-lines
