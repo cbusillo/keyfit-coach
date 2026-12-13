@@ -35,7 +35,7 @@ power readings. `project.yml` is the XcodeGen project; the Xcode project is gene
    will measure switch clicks. On a Vision Pro, open KeyFit Vision and allow hand tracking.
 5. With the device unlocked, approve it from the Mac window or use `keyfit://approve?kind=iPhone`,
    `keyfit://approve?kind=iPad` or `keyfit://approve?kind=Vision%20Pro`. Give it the `above`, `front` or `headset`
-   role with the `role` link below.
+   role with a link such as `keyfit://role?device=Vision%20Pro&role=headset`.
 
 The device apps build optimized (Release): the Debug camera app spent about 40% of its CPU in unoptimized Swift.
 Approved devices, roles and hand sides are kept in `~/Library/Application Support/KeyFit/`.
@@ -43,7 +43,8 @@ Approved devices, roles and hand sides are kept in `~/Library/Application Suppor
 ## Running it
 
 Everything the window does can be done from the command line by opening a `keyfit://` link in the running app.
-Always use `open -g`: plain `open -a` brings the app to the front and can start a second copy.
+Use `open -g` to keep the app in the background. In `device=`, use the device name shown in the Mac window and
+encode spaces as `%20`.
 
 ```bash
 open -g -a KeyFit "keyfit://session/start"
@@ -57,13 +58,13 @@ open -g -a KeyFit "keyfit://start?device=iPad&lens=wide&fps=120&shutter=0.002&is
 | `session/start`, `session/stop`, `session/posture?typing=true` | Start or end a session folder; note the posture into it. |
 | `start?device=…&<settings>`, `stop?device=…` | Start or stop a camera (`device=all` for every one). Settings below. |
 | `role?device=…&role=above\|front\|headset`, `hands?device=…&right=left\|right` | Set a device's role or tell a camera which side holds the right hand. Add `divide=…` to move the dividing line from the middle of the picture. |
-| `keyboard/target?keys=13,0;6,2&also=…&labels=…` | Light keys for an instruction. Use `row=13&col=0` for one key, or omit the keys to clear them. |
+| `keyboard/target?keys=13,0;6,2&also=…&labels=…` | Light keys for an instruction. The `keys` form accepts `also` and `labels`. Use `row=13&col=0` for a single key, or omit the keys to clear them. |
 | `thumb/start?rounds=4&purpose=measure&note=…`, `thumb/stop` | The thumb test. |
 | `lesson/start`, `lesson/stop` | A lesson of about six minutes over the stages open now. |
 | `baseline/start`, `baseline/stop` | The five-minute typing baseline on the old keyboard; scores go to `baseline-runs.jsonl` in the sessions folder. |
 | `window/simulate?perSecond=1&seconds=1200` | Practice presses with nobody at the keyboard, for measuring press-window power. |
 | `debug/picture?device=…&folder=…` | One picture and the hands found in it, written to the folder for an alignment check; never part of a session. |
-| `leds/bringup?device=iPhone&build=v1` | Run the camera LED check. Use `save=0` to look only, `replay=<session>` to re-place recorded sightings or `indices=…` to check selected LEDs. |
+| `leds/bringup?device=iPhone&build=v1` | Run the camera LED check. Use `save=0` to look only, `replay=<session folder path>` to re-place recorded sightings or `indices=0-5,9` to check selected LEDs. |
 | `leds/test?index=…` | Light one LED, or all of them. |
 | `keymap/compare` | Compare the keyboard's stored keymap with the firmware files (reading only). |
 | `approve?kind=…\|udid=…` | Approve a device. |
@@ -72,7 +73,7 @@ open -g -a KeyFit "keyfit://start?device=iPad&lens=wide&fps=120&shutter=0.002&is
 Each `start` link uses the settings in that link and resets omitted settings to their defaults. The same settings
 can be passed as device launch arguments (`-fps 120`). They include `lens`, `fps`, `shutter`, `iso`, `zoom`, `focus`,
 `pickup`, `sound`, `previewWidth`, `previewQuality`, `trackRate`, `trackCrop` (comma-separated x, y, width and height
-in picture coordinates), `trackWidth`, `engine` (`mediaPipe`, `neural` or `both`), `measureSharpness`,
+as fractions from 0 to 1 of the frame), `trackWidth`, `engine` (`mediaPipe`, `neural` or `both`), `measureSharpness`,
 `dimScreen`, `track`, `pressWindow` (milliseconds before and after a press, separated by a comma) and `bufferWidth`.
 The camera's `-autostart` launch flag starts capture when the app opens.
 
