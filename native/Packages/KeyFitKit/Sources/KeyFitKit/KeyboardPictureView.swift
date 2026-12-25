@@ -19,6 +19,25 @@ public struct KeyboardPictureView: View {
         #endif
     }
 
+    /// The key's narrower side.
+    private static func width(_ key: KeyboardDrawing.DrawnKey) -> Double {
+        zip(key.points, key.points.dropFirst() + key.points.prefix(1)).map { hypot($0[0] - $1[0], $0[1] - $1[1]) }.min() ?? 0
+    }
+
+    /// A key's label, as large as fits: a letter fills the key, and a word most of its width. What holding the key does goes on a
+    /// second line, smaller.
+    private func draw(_ label: String, at center: CGPoint, width: Double, onLit: Bool, context: inout GraphicsContext) {
+        let lines = label.components(separatedBy: " / ")
+        for (i, line) in lines.enumerated() {
+            // Words share one size, set by "Shift" and "Enter"; small marks such as a comma are drawn larger.
+            let mark = line.count == 1 && ",.;'`-".contains(line)
+            let size = width * (line.count > 1 ? min(0.33, 1.5 / Double(line.count)) : mark ? 0.85 : 0.6) * (i == 0 ? 1 : 0.85)
+            let y = center.y + (Double(i) - Double(lines.count - 1) / 2) * width * 0.4
+            context.draw(Text(line).font(.system(size: size, weight: .bold, design: .rounded)).foregroundStyle(onLit ? .black : i == 0 ? .primary : .secondary),
+                         at: CGPoint(x: center.x, y: y))
+        }
+    }
+
     public var body: some View {
         Canvas { context, size in
             let points = drawing.keys.flatMap(\.points) + drawing.balls.flatMap { ball in
@@ -49,7 +68,7 @@ public struct KeyboardPictureView: View {
                 context.fill(outline, with: .color(fill))
                 context.stroke(outline, with: .color(targets.contains(key.id) ? lit : .secondary), lineWidth: targets.contains(key.id) ? 3 : 1)
                 if let label = screen.labels[key.id] {
-                    context.draw(Text(label).font(.system(size: max(8, 4 * scale))).foregroundStyle(.primary), at: at(key.center))
+                    draw(label, at: at(key.center), width: Self.width(key) * scale, onLit: targets.contains(key.id), context: &context)
                 }
             }
         }

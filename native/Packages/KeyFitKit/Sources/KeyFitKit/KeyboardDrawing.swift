@@ -119,7 +119,7 @@ extension KeycodeTable {
     private static func word(_ layer: String) -> String { layer.prefix(1).uppercased() + layer.dropFirst().lowercased() }
 
     static let shortNames: [String: String] = [
-        "LGUI": "Cmd", "RGUI": "Cmd", "LCMD": "Cmd", "RCMD": "Cmd", "LCTL": "Ctrl", "RCTL": "Ctrl", "LALT": "Opt", "RALT": "Opt",
+        "LGUI": "Cmd", "RGUI": "Cmd", "LCMD": "Cmd", "RCMD": "Cmd", "LCTL": "Ctrl", "RCTL": "Ctrl", "LALT": "Opt", "RALT": "Opt", "ALGR": "Opt",
         "LOPT": "Opt", "ROPT": "Opt", "LSFT": "Shift", "RSFT": "Shift", "ENT": "Enter", "BSPC": "Bksp", "SPC": "Space",
         "ESC": "Esc", "TAB": "Tab", "DEL": "Del", "GRV": "`", "MINS": "-", "EQL": "=", "LBRC": "[", "RBRC": "]", "BSLS": "\\",
         "SCLN": ";", "QUOT": "'", "COMM": ",", "DOT": ".", "SLSH": "/", "LEFT": "←", "RGHT": "→", "UP": "↑", "DOWN": "↓",

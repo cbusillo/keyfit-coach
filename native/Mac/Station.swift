@@ -164,7 +164,9 @@ final class Station {
     /// The tutor screen last sent to the headsets (HeadsetTutor.swift).
     var mirroredScreen: TutorScreen?
     /// A second set of keys an instruction mentions, lit blue, for "this one, or that one".
-    private(set) var otherTargets: Set<String> = []
+    private(set) var otherTargets: Set<String> = [] {
+        didSet { updateLEDs() }
+    }
     /// Words shown on lit keys in place of their keymap label, such as "slower".
     private(set) var targetLabels: [String: String] = [:]
     /// Which LED index sits under which key ("row,col"), from the camera bring-up pass.

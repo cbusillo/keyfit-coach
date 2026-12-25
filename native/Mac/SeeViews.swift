@@ -8,7 +8,7 @@ struct KeyboardView: View {
 
     var body: some View {
         if let drawing = station.drawing {
-            KeyboardPictureView(drawing: drawing, screen: station.screen).frame(minHeight: 240)
+            KeyboardPictureView(drawing: drawing, screen: station.screen).frame(minHeight: 400)
         } else {
             Text("No keyboard drawing: set the firmware folder with keyfit://settings?firmware=<keyfit-coach checkout>.").foregroundStyle(.secondary)
         }

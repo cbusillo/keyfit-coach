@@ -10,7 +10,7 @@ struct KeyFitVisionApp: App {
         WindowGroup {
             StatusView(model: model)
         }
-        .defaultSize(width: 1000, height: 640)
+        .defaultSize(width: 1000, height: 760)
 
         // Hand data arrives only while the app has an immersive space open. The room stays as it is; the only thing
         // drawn in it is the lit key, on the real keyboard once each half is placed.
