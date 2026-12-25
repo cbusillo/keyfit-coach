@@ -46,6 +46,7 @@ struct LessonsTests {
         let word = try #require(items.first { $0.id == "word ask" })
         #expect((0 ..< word.keys.count).map { shown(word, $0) } == ["[a]sk␣", "a[s]k␣", "as[k]␣", "ask[␣]"])
         #expect(shown(try #require(items.first { $0.id == "key a" }), 0) == "A")
+        #expect(shown(try #require(items.first { $0.id == "key Space" }), 0) == "[ Space ]")
     }
 
     /// Breaks when a slip is not shown until it is put right, or one leaves an item with no chance to be learned the same day.

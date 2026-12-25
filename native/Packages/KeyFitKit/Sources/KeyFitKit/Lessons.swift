@@ -33,7 +33,8 @@ public enum Lessons {
         /// What to show large after `typed` of its keys: the letters done, the one to type now, and in a fix the wrong
         /// ones still to erase.
         public func pieces(typed: Int) -> [TypingTest.Piece] {
-            guard let word else { return [TypingTest.Piece(text: prompt, state: .rest)] }
+            // A named key looks like a key: shown bare, "Space" was typed out as a word.
+            guard let word else { return [TypingTest.Piece(text: prompt.count == 1 ? prompt : "[ \(prompt) ]", state: .rest)] }
             var pieces: [TypingTest.Piece] = []
             func add(_ text: some StringProtocol, _ state: TypingTest.Piece.State) {
                 if !text.isEmpty { pieces.append(TypingTest.Piece(text: String(text), state: state)) }
@@ -54,7 +55,7 @@ public enum Lessons {
 
         /// What to do now, in words.
         public func step(typed: Int) -> String {
-            guard let word, isFix else { return word == nil ? "Type this key" : "Type this word, then Space" }
+            guard let word, isFix else { return word != nil ? "Type this word, then Space" : prompt.count == 1 ? "Type this key" : "Press the \(prompt) key" }
             let left = erasesLeft(typed)
             if left > 0 { return "This should say \"\(word)\". Press Backspace \(left == 1 ? "once" : "\(left) times")." }
             return typed < keys.count - 1 ? "Now type the marked letter." : "Now press Space."
