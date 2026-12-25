@@ -377,8 +377,32 @@ bool is_mouse_record_user(uint16_t keycode, keyrecord_t *record) {
 
 static bool layer_key_held;
 
-bool process_record_user(uint16_t keycode, keyrecord_t *record) {
+static void print_key(keyrecord_t *record) {
     uprintf("KEY %u %u %u %lu\n", record->event.key.row, record->event.key.col, record->event.pressed, timer_read32());
+}
+
+// Space and Backspace become layer keys when held, so a slow Command+Space would do nothing. With Command, Control or
+// Option already down they are only themselves, at once and for as long as they are held.
+bool pre_process_record_user(uint16_t keycode, keyrecord_t *record) {
+    static uint16_t shortcut_key = KC_NO;
+    static keypos_t shortcut_at;
+    if (record->event.pressed) {
+        if (shortcut_key != KC_NO || !IS_QK_LAYER_TAP(keycode) || !(get_mods() & ~MOD_MASK_SHIFT)) return true;
+        shortcut_key = QK_LAYER_TAP_GET_TAP_KEYCODE(keycode);
+        shortcut_at = record->event.key;
+        print_key(record);
+        register_code(shortcut_key);
+        return false;
+    }
+    if (shortcut_key == KC_NO || !KEYEQ(record->event.key, shortcut_at)) return true;
+    print_key(record);
+    unregister_code(shortcut_key);
+    shortcut_key = KC_NO;
+    return false;
+}
+
+bool process_record_user(uint16_t keycode, keyrecord_t *record) {
+    print_key(record);
     switch (keycode) {
         case DRAG_SCROLL: drag_scroll = record->event.pressed; return false;
         case MO(_NAV):
