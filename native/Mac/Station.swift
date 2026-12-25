@@ -133,7 +133,7 @@ final class Station {
     var lessonRun: Lessons.Run?
     var lessonStep = ""
     /// What to type now, shown large.
-    var lessonPrompt: String? { lessonRun?.current?.prompt }
+    var lessonPrompt: [TypingTest.Piece]? { lessonRun.flatMap { run in run.current?.pieces(typed: run.typed) } }
     var lessonStageNames: [String] = []
     /// The level line and streak for the lesson panel and the headset line.
     var lessonLevel = ""

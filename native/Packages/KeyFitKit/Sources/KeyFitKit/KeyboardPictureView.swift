@@ -114,11 +114,10 @@ public struct TutorPanel<Controls: View>: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 if let prompt = screen.prompt {
-                    Text(prompt).font(.system(size: 72, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.4)
-                        .frame(maxWidth: .infinity)
+                    PromptView(pieces: prompt, size: 72).frame(maxWidth: .infinity)
                 }
                 Text(screen.typing?.warning ?? (screen.instruction.isEmpty ? "Start a lesson or a test when you are ready." : screen.instruction))
-                    .font(screen.prompt != nil ? .body : screen.typing == nil ? .largeTitle : screen.typing?.warning == nil ? .title3 : .title2.bold()).lineLimit(screen.typing == nil && screen.prompt == nil ? 3 : 1).minimumScaleFactor(0.4)
+                    .font(screen.prompt != nil ? .title2 : screen.typing == nil ? .largeTitle : screen.typing?.warning == nil ? .title3 : .title2.bold()).lineLimit(screen.typing == nil && screen.prompt == nil ? 3 : 1).minimumScaleFactor(0.4)
                     .foregroundStyle(screen.typing?.warning == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.orange))
                 if let line = screen.typing { TypingLineView(line: line) }
                 Label("Practice mode: keys go only to the tutor", systemImage: "lock.fill")
@@ -141,7 +140,11 @@ public struct TypingLineView: View {
 
     public init(line: TypingTest.Line) { self.line = line }
 
-    private func text(_ piece: TypingTest.Piece) -> Text {
+    static func text(_ pieces: [TypingTest.Piece]) -> Text {
+        pieces.reduce(Text(verbatim: "")) { Text("\($0)\(text($1))") }
+    }
+
+    private static func text(_ piece: TypingTest.Piece) -> Text {
         switch piece.state {
         case .done: Text(piece.text).foregroundStyle(.secondary)
         case .wrong: Text(piece.text).foregroundStyle(.red).underline()
@@ -153,9 +156,24 @@ public struct TypingLineView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            line.pieces.reduce(Text(verbatim: "")) { Text("\($0)\(text($1))") }
+            Self.text(line.pieces)
             Text(verbatim: line.below).foregroundStyle(.red)
         }
         .font(.title.monospaced()).lineLimit(1).minimumScaleFactor(0.5)
+    }
+}
+
+/// The key or word a lesson asks for, large, with the letters done, due and wrong marked.
+public struct PromptView: View {
+    let pieces: [TypingTest.Piece]
+    let size: CGFloat
+
+    public init(pieces: [TypingTest.Piece], size: CGFloat) {
+        self.pieces = pieces
+        self.size = size
+    }
+
+    public var body: some View {
+        TypingLineView.text(pieces).font(.system(size: size, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.4)
     }
 }

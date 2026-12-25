@@ -11,15 +11,54 @@ public enum Lessons {
         public var id: String
         public var prompt: String
         public var keys: [String]
+        /// The word to type, and for a fix the slip on screen to turn into it. nil for a single key.
+        public var word: String?
+        public var slip: String?
 
-        public init(id: String, prompt: String, keys: [String]) {
+        public init(id: String, prompt: String, keys: [String], word: String? = nil, slip: String? = nil) {
+            self.word = word
+            self.slip = slip
             self.id = id
             self.prompt = prompt
             self.keys = keys
         }
 
         /// Wrong letters to erase and type again, rather than something to type.
-        public var isFix: Bool { id.hasPrefix("fix ") }
+        public var isFix: Bool { slip != nil }
+
+        /// Letters the slip and the word start with alike, and how many Backspaces take the slip back to them.
+        private var kept: Int { slip.map { zip($0, word ?? "").prefix { $0 == $1 }.count } ?? 0 }
+        private func erasesLeft(_ typed: Int) -> Int { max(0, (slip?.count ?? 0) - kept - typed) }
+
+        /// What to show large after `typed` of its keys: the letters done, the one to type now, and in a fix the wrong
+        /// ones still to erase.
+        public func pieces(typed: Int) -> [TypingTest.Piece] {
+            guard let word else { return [TypingTest.Piece(text: prompt, state: .rest)] }
+            var pieces: [TypingTest.Piece] = []
+            func add(_ text: some StringProtocol, _ state: TypingTest.Piece.State) {
+                if !text.isEmpty { pieces.append(TypingTest.Piece(text: String(text), state: state)) }
+            }
+            if let slip, erasesLeft(typed) > 0 {
+                let shown = slip.dropLast(typed)
+                add(shown.prefix(kept), .done)
+                add(shown.dropFirst(kept), .wrong)
+                return pieces
+            }
+            let done = typed - (slip.map { $0.count - kept } ?? 0) + kept
+            let all = word + (keys.count > (slip.map { $0.count - kept } ?? 0) + word.count - kept ? "␣" : "")
+            add(all.prefix(done), .done)
+            add(all.dropFirst(done).prefix(1), .next)
+            add(all.dropFirst(done + 1), .rest)
+            return pieces
+        }
+
+        /// What to do now, in words.
+        public func step(typed: Int) -> String {
+            guard let word, isFix else { return word == nil ? "Type this key" : "Type this word, then Space" }
+            let left = erasesLeft(typed)
+            if left > 0 { return "This should say \"\(word)\". Press Backspace \(left == 1 ? "once" : "\(left) times")." }
+            return typed < keys.count - 1 ? "Now type the marked letter." : "Now press Space."
+        }
     }
 
     public struct Stage: Equatable, Sendable {
@@ -59,13 +98,13 @@ public enum Lessons {
                 position(label).map { Item(id: "key \(label)", prompt: label.count == 1 ? label.uppercased() : label, keys: [$0]) }
             }
             let words = stage.words.compactMap { word in
-                places(word).map { Item(id: "word \(word)", prompt: word + (space.isEmpty ? "" : " ␣"), keys: $0 + space) }
+                places(word).map { Item(id: "word \(word)", prompt: word, keys: $0 + space, word: word) }
             }
             let fixes = stage.fixes.compactMap { fix -> Item? in
                 let kept = zip(fix.slip, fix.word).prefix { $0 == $1 }.count
                 guard let erase = position("Bksp"), let retype = places(fix.word.dropFirst(kept)) else { return nil }
-                return Item(id: "fix \(fix.word)", prompt: "\(fix.slip) → \(fix.word)" + (space.isEmpty ? "" : " ␣"),
-                            keys: Array(repeating: erase, count: fix.slip.count - kept) + retype + space)
+                return Item(id: "fix \(fix.word)", prompt: "fixing \(fix.word)",
+                            keys: Array(repeating: erase, count: fix.slip.count - kept) + retype + space, word: fix.word, slip: fix.slip)
             }
             return Stage(name: stage.name, items: keys + words + fixes)
         }.filter { !$0.items.isEmpty }
@@ -153,7 +192,8 @@ public enum Lessons {
         public private(set) var done = false
         /// Items whose clean time beat their earlier best this set, with the new time, in order.
         public private(set) var newBests: [(id: String, ms: Double)] = []
-        private var typed = 0
+        /// How many of the current item's keys are down so far.
+        public private(set) var typed = 0
         private var pressed: [String] = []
         private let sameAs: [String: Set<String>]
         private let eraseKey: String?

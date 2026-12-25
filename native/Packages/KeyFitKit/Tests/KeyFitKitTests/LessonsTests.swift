@@ -34,6 +34,20 @@ struct LessonsTests {
         #expect(fix.isFix && fix.keys == ["Bksp", "Bksp", "a", "d", "Space"])
     }
 
+    /// Breaks when a fix or word does not show the letters to erase, then the one to type next.
+    @Test func aFixShowsEachStep() throws {
+        let items = Lessons.stages { $0 }.flatMap(\.items)
+        let fix = try #require(items.first { $0.id == "fix had" })
+        func shown(_ item: Lessons.Item, _ typed: Int) -> String {
+            item.pieces(typed: typed).map { $0.state == .wrong ? "-\($0.text)" : $0.state == .next ? "[\($0.text)]" : $0.text }.joined()
+        }
+        #expect((0 ..< fix.keys.count).map { shown(fix, $0) } == ["h-sd", "h-s", "h[a]d␣", "ha[d]␣", "had[␣]"])
+        #expect(fix.step(typed: 0).contains("2 times") && fix.step(typed: 1).contains("once") && fix.step(typed: 4).contains("Space"))
+        let word = try #require(items.first { $0.id == "word ask" })
+        #expect((0 ..< word.keys.count).map { shown(word, $0) } == ["[a]sk␣", "a[s]k␣", "as[k]␣", "ask[␣]"])
+        #expect(shown(try #require(items.first { $0.id == "key a" }), 0) == "A")
+    }
+
     /// Breaks when one slip leaves an item with no chance to be learned the same day.
     @Test func anItemMissedOnceCanStillBeLearnedToday() {
         let a = Lessons.Item(id: "key a", prompt: "A", keys: ["1,0"])
