@@ -127,6 +127,8 @@ final class Station {
     var baselineTyped = ""
     var baselineCorrections = 0
     var baselineKeys = 0
+    /// The last Logi key went to another app, not the test.
+    var baselineElsewhere = false
     var baselineScore: TypingBaseline.Score?
     @ObservationIgnored let otherKeyboard = OtherKeyboardReader()
     /// The fingers the headset saw press the last few keys (FingerCall), with each press's Mac time.

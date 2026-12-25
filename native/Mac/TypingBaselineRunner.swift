@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import IOKit.hid
 import KeyFitKit
 import SwiftUI
@@ -67,6 +67,7 @@ extension Station {
         passageResult = nil
         lessonStep = ""
         baselineTyped = ""
+        baselineElsewhere = false
         baselineCorrections = 0
         baselineKeys = 0
         baselineFirstKeyMs = nil
@@ -88,6 +89,10 @@ extension Station {
         guard baselineStartMs != nil else { return }
         otherKeyboard.stop()
         let minutes = baselineFirstKeyMs.map { (Self.nowMs - $0) / 60000 } ?? 0
+        guard !baselineTyped.isEmpty else {
+            baselineStartMs = nil
+            return
+        }
         let score = TypingBaseline.score(typed: baselineTyped, minutes: minutes, corrections: baselineCorrections)
         baselineScore = score
         baselineStartMs = nil
@@ -102,6 +107,7 @@ extension Station {
     /// For the headset, where the Mac's own screen is hard to read: the last words typed, then the score.
     var baselineStep: String {
         if baselineStartMs != nil {
+            if baselineElsewhere { return "Your typing is going to another app. Click the text box in KeyFit on the Mac." }
             let last = baselineTyped.suffix(40)
             return last.isEmpty ? "Type this on the Logi, at your normal pace." : "You typed: …\(last)"
         }
@@ -111,6 +117,9 @@ extension Station {
 
     private func otherKey(usage: Int, pressed: Bool, macMs: Double, productID: Int) {
         guard baselineStartMs != nil else { return }
+        // Keys typed into another app are not the test's, and are never recorded.
+        baselineElsewhere = !NSApp.isActive
+        guard !baselineElsewhere else { return }
         if pressed { baselineKeys += 1 }
         if pressed, baselineFirstKeyMs == nil { baselineFirstKeyMs = macMs }
         if pressed, usage == 0x2A { baselineCorrections += 1 }
