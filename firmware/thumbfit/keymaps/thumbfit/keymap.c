@@ -409,23 +409,39 @@ static void print_key(keyrecord_t *record) {
     uprintf("KEY %u %u %u %lu\n", record->event.key.row, record->event.key.col, record->event.pressed, timer_read32());
 }
 
-// Space and Backspace become layer keys when held, so a slow Command+Space would do nothing. With Command, Control or
-// Option already down they are only themselves, at once and for as long as they are held.
+// Space and Backspace are layer keys when held. With Command, Control or Option already down, what they do depends on
+// what comes next instead of on time: another key uses the layer (Command, Space and L is Command+Right), and none
+// makes it the shortcut (Command+Space) when it comes up, however slowly it was pressed.
 bool pre_process_record_user(uint16_t keycode, keyrecord_t *record) {
-    static uint16_t shortcut_key = KC_NO;
-    static keypos_t shortcut_at;
+    static uint16_t held = KC_NO;
+    static keypos_t held_at;
+    static uint8_t  held_mods;
+    static bool     used;
     if (record->event.pressed) {
-        if (shortcut_key != KC_NO || !IS_QK_LAYER_TAP(keycode) || !(get_mods() & ~MOD_MASK_SHIFT)) return true;
-        shortcut_key = QK_LAYER_TAP_GET_TAP_KEYCODE(keycode);
-        shortcut_at = record->event.key;
+        if (held != KC_NO) {
+            used = true;
+            return true;
+        }
+        if (!IS_QK_LAYER_TAP(keycode) || !(get_mods() & ~MOD_MASK_SHIFT)) return true;
+        held = keycode;
+        held_at = record->event.key;
+        held_mods = get_mods();
+        used = false;
         print_key(record);
-        register_code(shortcut_key);
+        layer_on(QK_LAYER_TAP_GET_LAYER(keycode));
         return false;
     }
-    if (shortcut_key == KC_NO || !KEYEQ(record->event.key, shortcut_at)) return true;
+    if (held == KC_NO || !KEYEQ(record->event.key, held_at)) return true;
     print_key(record);
-    unregister_code(shortcut_key);
-    shortcut_key = KC_NO;
+    layer_off(QK_LAYER_TAP_GET_LAYER(held));
+    if (!used) {
+        // Command may have come up first.
+        uint8_t missing = held_mods & ~get_mods();
+        register_mods(missing);
+        tap_code(QK_LAYER_TAP_GET_TAP_KEYCODE(held));
+        unregister_mods(missing);
+    }
+    held = KC_NO;
     return false;
 }
 
