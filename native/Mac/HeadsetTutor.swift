@@ -18,12 +18,12 @@ extension Station {
         }
         let layers = ["Base", "Nav", "Sym", "Mouse"]
         return TutorScreen(
-            instruction: [[passageStep, lessonStep, thumbStep, baselineStep].first { !$0.isEmpty }, holdProblemDuringTest].compactMap { $0 }
+            instruction: [[typingStep, lessonStep, thumbStep].first { !$0.isEmpty }, holdProblemDuringTest].compactMap { $0 }
                 .filter { !$0.isEmpty }.joined(separator: " "),
             layer: layers.indices.contains(layer) ? layers[layer] + " layer" : "Layer \(layer)",
             targets: targets.sorted(), dimTargets: dimTargets.sorted(), otherTargets: otherTargets.sorted(),
-            pressed: pressedKeys.sorted(), labels: labels, running: thumbRun != nil || drilling || baselineStartMs != nil, keysHeld: keysHeld,
-            targetColors: targetColors.isEmpty ? nil : targetColors, passage: baselineStartMs != nil ? TypingBaseline.line(typed: baselineTyped) : passageRun?.line
+            pressed: pressedKeys.sorted(), labels: labels, running: thumbRun != nil || busy, keysHeld: keysHeld,
+            targetColors: targetColors.isEmpty ? nil : targetColors, typing: typingLine
         )
     }
 
@@ -63,8 +63,8 @@ extension Station {
 
     /// The links a headset's controls may run: starting and stopping a recorded run. Anything else is refused.
     static let headsetCommands: Set<String> = [
-        "session/start", "session/stop", "thumb/start", "thumb/stop", "lesson/start", "lesson/stop", "passage/start",
-        "passage/stop", "baseline/stop",
+        "session/start", "session/stop", "thumb/start", "thumb/stop", "lesson/start", "lesson/stop", "typing/start",
+        "typing/stop",
     ]
 
     func runHeadsetCommand(_ text: String, from row: DeviceRow) {

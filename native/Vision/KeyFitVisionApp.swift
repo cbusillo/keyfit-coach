@@ -52,8 +52,7 @@ struct StatusView: View {
                             if model.screen.running {
                                 // The Mac stops whatever runs, then the recording.
                                 Button("Stop") {
-                                    model.ask("keyfit://baseline/stop")
-                                    model.ask("keyfit://passage/stop")
+                                    model.ask("keyfit://typing/stop")
                                     model.ask("keyfit://lesson/stop")
                                     model.ask("keyfit://thumb/stop")
                                     model.ask("keyfit://session/stop")
@@ -65,7 +64,8 @@ struct StatusView: View {
                                     model.ask("keyfit://lesson/start")
                                 }
                                 .buttonStyle(.borderedProminent)
-                                Button("Typing test") { model.ask("keyfit://passage/start") }
+                                Button("Test: Logi") { model.ask("keyfit://typing/start?keyboard=logi") }
+                                Button("Test: split") { model.ask("keyfit://typing/start?keyboard=split") }
                                 Button("Thumb test") {
                                     model.ask("keyfit://session/start")
                                     model.ask("keyfit://thumb/start?rounds=4&purpose=measure&note=Vision%20Pro")

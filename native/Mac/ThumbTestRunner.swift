@@ -26,8 +26,8 @@ extension Station {
             notice = "The thumb test needs the keyboard drawing: set the firmware folder with keyfit://settings?firmware=<keyfit-coach checkout>."
             return
         }
-        guard passageRun == nil else { return }
-        passageResult = nil
+        guard typingRun == nil else { return }
+        typingResult = nil
         var random = SystemRandomNumberGenerator()
         let plan = ThumbTest.plan(thumbTargets, rounds: rounds, using: &random)
         let layout = liveKeymap.map { keymap in

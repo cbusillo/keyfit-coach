@@ -121,16 +121,6 @@ final class Station {
     var thumbInfo: ThumbRunInfo?
     var thumbWait = 1.0
     var thumbStep = ""
-    /// The typing baseline while it runs (TypingBaselineRunner.swift).
-    var baselineStartMs: Double?
-    var baselineFirstKeyMs: Double?
-    var baselineTyped = ""
-    var baselineCorrections = 0
-    var baselineKeys = 0
-    /// The last Logi key went to another app, not the test.
-    var baselineElsewhere = false
-    var baselineScore: TypingBaseline.Score?
-    @ObservationIgnored let otherKeyboard = OtherKeyboardReader()
     /// The fingers the headset saw press the last few keys (FingerCall), with each press's Mac time.
     @ObservationIgnored private(set) var recentFingers: [(call: FingerCall, macMs: Double)] = []
     /// The headset's hands over the last few seconds while the test runs, per side, in Mac time (ThumbHands).
@@ -148,14 +138,22 @@ final class Station {
     /// A new best just set, shown with the next item.
     var lessonCallout = ""
     var lessonStartProgress: [String: Lessons.Progress] = [:]
-    /// The passage test while it runs (PassageRunner.swift), its last result, a finger note, and the session it records in.
-    var passageRun: PassageTest.Run?
-    var passageResult: PassageTest.Result?
-    var passageCallout = ""
-    @ObservationIgnored var passageSession: String?
-    @ObservationIgnored var passageOwnsSession = false
-    /// A drill has the keyboard: keys go only to the tutor, and no other drill starts.
-    var drilling: Bool { (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil || passageRun != nil }
+    /// The typing test while it runs (TypingTestRunner.swift), its last result, each keyboard's tests so far, and what
+    /// the old keyboard's test should warn about.
+    var typingRun: TypingTest.Run?
+    var typingSetup: TypingTestSetup?
+    var typingResult: TypingTest.Result?
+    var typingHistory = ""
+    var typingElsewhere = false
+    var typingCapsLock = false
+    /// The split keyboard's Shift keys held down.
+    @ObservationIgnored var typingShifts: Set<String> = []
+    /// A drill has the split keyboard: its keys go only to the tutor.
+    var drilling: Bool {
+        (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil || typingSetup?.keyboard == .split
+    }
+    /// Something is running that no other drill or test may interrupt.
+    var busy: Bool { drilling || typingRun != nil }
     var targetColors: [String: UInt32] = [:] {
         didSet { updateLEDs() }
     }
@@ -302,7 +300,7 @@ final class Station {
             switch line {
             case let .key(row, col, pressed, boardMs):
                 thumbKey("\(row),\(col)", pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
-                passageKey("\(row),\(col)", pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
+                typingKey(row: row, col: col, pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
                 if pressed { lessonKey("\(row),\(col)", at: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                 if pressed { relayPress("\(row),\(col)", macMs: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                 if pressed {
@@ -655,18 +653,14 @@ final class Station {
                                      save: query["save"] != "0")
                 }
             }
-        case "baseline/start":
-            startBaseline()
-        case "baseline/stop":
-            stopBaseline()
         case "lesson/start":
             startLesson()
         case "lesson/stop":
             stopLesson()
-        case "passage/start":
-            startPassage()
-        case "passage/stop":
-            stopPassage()
+        case "typing/start":
+            startTypingTest(on: query["keyboard"].flatMap(TypingTestSetup.Keyboard.init) ?? .split)
+        case "typing/stop":
+            stopTypingTest()
         case "thumb/start":
             startThumbTest(rounds: query["rounds"].flatMap(Int.init) ?? 4, purpose: query["purpose"] ?? "measure", note: query["note"] ?? "")
         case "thumb/stop":
@@ -856,7 +850,7 @@ final class RecorderBox: @unchecked Sendable {
 extension Station {
     func fingerSeen(_ call: FingerCall, macMs: Double) {
         let expected = finger(of: call.key)
-        passageFinger(call, macMs: macMs)
+        typingFinger(call, macMs: macMs)
         recentFingers.append((call, macMs))
         if recentFingers.count > 20 { recentFingers.removeFirst(recentFingers.count - 20) }
         guard let data = try? JSONEncoder().encode(call), var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any]

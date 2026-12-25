@@ -12,16 +12,57 @@ struct LessonsTests {
 
     /// A base layer where every letter, ';', ',', '.', '/' and the typing keys have a position.
     static func position(_ label: String) -> String? {
-        let all = Array(Lessons.homeRow + Lessons.topRow + Lessons.bottomRow).map(String.init) + Lessons.typingKeys
+        let all = Lessons.plan.flatMap(\.keys)
         return all.firstIndex(of: label).map { "1,\($0)" }
     }
 
-    /// Breaks when the stages stop going home row, top row, bottom row, thumbs, then words.
-    @Test func stagesGoFromTheHomeRowToWords() {
+    /// Breaks when a letter is never taught, or a word or fix asks for a key no earlier stage taught.
+    @Test func everyStageUsesOnlyKeysAlreadyTaught() {
         let stages = Lessons.stages(position: Self.position)
-        #expect(stages.map(\.name) == ["Home row", "Top letter row", "Bottom letter row", "Thumb keys", "Short words"])
-        #expect(stages[0].items.map(\.prompt) == ["A", "S", "D", "F", "J", "K", "L", ";"])
-        #expect(stages[4].items.first?.keys.count == 2)
+        var taught = Set<String>()
+        for stage in stages {
+            taught.formUnion(stage.items.filter { $0.id.hasPrefix("key ") }.flatMap(\.keys))
+            for item in stage.items { #expect(taught.isSuperset(of: item.keys), "\(item.id)") }
+        }
+        for letter in "abcdefghijklmnopqrstuvwxyz" { #expect(taught.contains(Self.position(String(letter))!), "\(letter)") }
+        #expect(stages.flatMap(\.items).count == Set(stages.flatMap(\.items).map(\.id)).count)
+    }
+
+    /// Breaks when a fix does not erase exactly the wrong letters and type the rest of the word.
+    @Test func aFixErasesTheWrongLettersOnly() throws {
+        let fix = try #require(Lessons.stages { $0 }.flatMap(\.items).first { $0.id == "fix had" })
+        #expect(fix.isFix && fix.keys == ["Bksp", "Bksp", "a", "d", "Space"])
+    }
+
+    /// Breaks when one slip leaves an item with no chance to be learned the same day.
+    @Test func anItemMissedOnceCanStillBeLearnedToday() {
+        let a = Lessons.Item(id: "key a", prompt: "A", keys: ["1,0"])
+        var random = Fixed()
+        var run = Lessons.Run(items: [a], progress: [:], at: 0, today: "d", eraseKey: "9,9")
+        run.next(at: 0, using: &random)
+        _ = run.press("1,5", at: 100)
+        _ = run.press("9,9", at: 150)
+        _ = run.press("1,0", at: 200)
+        #expect(run.trials.last?.wrong == ["1,5"])
+        // Every press comes half a second after the item shows, which beats a glow only once it waits that long.
+        for step in 1 ... 6 {
+            run.next(at: Double(step) * 1000, using: &random)
+            _ = run.press("1,0", at: Double(step) * 1000 + 500)
+        }
+        #expect(Lessons.learned(run.progress["key a"]))
+    }
+
+    /// Breaks when typing a word by following the glow counts as knowing it.
+    @Test func aWordIsKnownOnlyWhenEveryKeyBeatsItsGlow() {
+        let word = Lessons.Item(id: "word as", prompt: "as", keys: ["1,0", "1,1"])
+        for (second, known) in [(3500.0, true), (4500.0, false)] {
+            var random = Fixed()
+            var run = Lessons.Run(items: [word], progress: [:], at: 0, today: "d")
+            run.next(at: 0, using: &random)
+            _ = run.press("1,0", at: 1000)
+            _ = run.press("1,1", at: second)
+            #expect(run.trials.last?.beforeGlow == known)
+        }
     }
 
     /// Breaks when a label the keymap does not have is not left out.
@@ -32,10 +73,9 @@ struct LessonsTests {
 
     /// Breaks when the glow stops coming later after clean tries, or a wrong key does not bring it back to at once.
     @Test func theGlowComesLaterAsAnItemIsLearned() {
-        #expect(Lessons.nextDelay(0, beforeGlow: true, wrong: false) == 150)
-        #expect(Lessons.nextDelay(1450, beforeGlow: true, wrong: false) == 1500)
-        #expect(Lessons.nextDelay(900, beforeGlow: false, wrong: false) == 900)
-        #expect(Lessons.nextDelay(900, beforeGlow: true, wrong: true) == 0)
+        #expect(Lessons.nextDelay(0, wrong: false) == Lessons.delayStepMs)
+        #expect(Lessons.nextDelay(Lessons.delayMaxMs, wrong: false) == Lessons.delayMaxMs)
+        #expect(Lessons.nextDelay(900, wrong: true) == 0)
     }
 
     /// Breaks when the first try of a day gets a glow before the cold-recall wait, or a learned item does not keep its
@@ -52,7 +92,7 @@ struct LessonsTests {
         #expect(run.trials.last?.beforeGlow == true)
         run.next(at: 1000, using: &random)
         #expect(!run.cold)
-        #expect(run.glowing(at: 1150))  // 150 ms delay after one clean try
+        #expect(!run.glowing(at: 999 + Lessons.delayStepMs) && run.glowing(at: 1000 + Lessons.delayStepMs))
     }
 
     /// Breaks when a wrong key does not light the target at once, or a word does not need its keys in order.
@@ -72,7 +112,7 @@ struct LessonsTests {
         #expect(run.progress["word as"]?.delayMs == 0)
     }
 
-    /// Breaks when a set does not go warm-up, then the measured block in order, then practice, and end at six minutes.
+    /// Breaks when a set does not go warm-up, then each measured item once, then practice, and end at six minutes.
     @Test func aSetHasWarmUpMeasureAndPractice() {
         let items = ["1,0", "1,1", "1,2"].enumerated().map { Lessons.Item(id: "k\($0.offset)", prompt: "\($0.offset)", keys: [$0.element]) }
         var random = Fixed()
@@ -84,7 +124,7 @@ struct LessonsTests {
             run.next(at: 61_000 + Double(step) * 1000, using: &random)
             measured.append(run.current!.id)
         }
-        #expect(measured == ["k0", "k1", "k2"])
+        #expect(Set(measured) == ["k0", "k1", "k2"])
         run.next(at: 70_000, using: &random)
         #expect(run.block == "practice")
         run.next(at: 361_000, using: &random)
@@ -98,8 +138,7 @@ struct LessonsTests {
         var progress: [String: Lessons.Progress] = [:]
         for item in stages[0].items {
             var p = Lessons.Progress()
-            p.tries = 4
-            p.beforeGlow = 3
+            p.recent = [false, true, true, true]
             progress[item.id] = p
         }
         #expect(Lessons.openStages(stages, progress: progress) == 2)

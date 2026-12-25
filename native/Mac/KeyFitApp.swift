@@ -44,8 +44,7 @@ struct StationView: View {
                 Label("Practice mode: keys go only to the tutor", systemImage: "lock.fill").foregroundStyle(.orange)
             }
             LessonView(station: station)
-            PassageView(station: station)
-            TypingBaselineView(station: station)
+            TypingTestView(station: station)
             DisclosureGroup("Thumb test, cameras and setup", isExpanded: Binding(
                 get: { showsTools || station.thumbRun != nil }, set: { showsTools = $0 }
             )) { tools.padding(.top, 8) }

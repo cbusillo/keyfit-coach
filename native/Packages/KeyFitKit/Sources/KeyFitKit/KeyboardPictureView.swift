@@ -88,9 +88,10 @@ public struct TutorPanel<Controls: View>: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(screen.instruction.isEmpty ? "Start a test when you are ready." : screen.instruction)
-                    .font(screen.passage == nil ? .largeTitle : .body).lineLimit(screen.passage == nil ? 3 : 1).minimumScaleFactor(0.4)
-                if let passage = screen.passage { PassageLineView(line: passage) }
+                Text(screen.typing?.warning ?? (screen.instruction.isEmpty ? "Start a lesson or a test when you are ready." : screen.instruction))
+                    .font(screen.typing == nil ? .largeTitle : screen.typing?.warning == nil ? .title3 : .title2.bold()).lineLimit(screen.typing == nil ? 3 : 1).minimumScaleFactor(0.4)
+                    .foregroundStyle(screen.typing?.warning == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.orange))
+                if let line = screen.typing { TypingLineView(line: line) }
                 Label("Practice mode: keys go only to the tutor", systemImage: "lock.fill")
                     .foregroundStyle(.orange).lineLimit(1).opacity(screen.keysHeld ? 1 : 0)
             }
@@ -105,16 +106,26 @@ public struct TutorPanel<Controls: View>: View {
     }
 }
 
-/// The passage test's text: the line being typed with its next character marked, and the line after it.
-public struct PassageLineView: View {
-    let line: PassageTest.Line
+/// The typing test's sentence, marked in place, with what was typed under each wrong letter.
+public struct TypingLineView: View {
+    let line: TypingTest.Line
 
-    public init(line: PassageTest.Line) { self.line = line }
+    public init(line: TypingTest.Line) { self.line = line }
+
+    private func text(_ piece: TypingTest.Piece) -> Text {
+        switch piece.state {
+        case .done: Text(piece.text).foregroundStyle(.secondary)
+        case .wrong: Text(piece.text).foregroundStyle(.red).underline()
+        case .skipped: Text(piece.text).foregroundStyle(.red)
+        case .next: Text(piece.text).foregroundStyle(.orange).bold().underline()
+        case .rest: Text(piece.text)
+        }
+    }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("\(Text(line.done).foregroundStyle(.secondary))\(Text(line.next).bold().underline().foregroundStyle(.orange))\(Text(line.rest))")
-            Text(line.following.isEmpty ? " " : line.following).foregroundStyle(.tertiary)
+        VStack(alignment: .leading, spacing: 2) {
+            line.pieces.reduce(Text(verbatim: "")) { Text("\($0)\(text($1))") }
+            Text(verbatim: line.below).foregroundStyle(.red)
         }
         .font(.title.monospaced()).lineLimit(1).minimumScaleFactor(0.5)
     }

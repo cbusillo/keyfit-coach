@@ -22,11 +22,13 @@ import Testing
             (screen("Rest your right thumb on the ball, and nudge it to start.  (3 of 48)", layer: "Nav", labels: "Shift / Symbols"), ""),
             (screen(done, layer: "Symbols and numbers", labels: "#1 468 ms"), String(repeating: "Left half placed from 12 presses, 7 mm. ", count: 4)),
         ]
-        var passage = screen("R looked like your middle finger; it's meant for your index.", layer: "Base", keysHeld: true)
-        passage.passage = PassageTest.Line(done: "We decided to rent bicycles ", next: "a", rest: "nd ride along ", following: "the coast road. The first hill was steep, ")
+        var typing = screen("Sentence 3 of 15. Read it, type it on the split keyboard, then press Enter.", layer: "Base", keysHeld: true)
+        typing.typing = TypingTest.marked(TypingTest.sentences.max { $0.count < $1.count }!, typed: Array("Tje elevatorr")).line
+        var warned = typing
+        warned.typing?.warning = "Several wrong in a row. Check that your hands are on the home keys."
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
         var frames: [CGRect] = []
-        for (shown, note) in cases + [(passage, "")] {
+        for (shown, note) in cases + [(typing, ""), (warned, "")] {
             var latest: CGRect?
             let panel = TutorPanel(drawing: drawing, screen: shown, controls: HStack { Button("Stop") {}; Text(note) }) { latest = $0 }
             window.contentView = NSHostingView(rootView: panel.padding(32))

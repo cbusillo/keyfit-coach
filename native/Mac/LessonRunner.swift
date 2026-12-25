@@ -57,8 +57,8 @@ extension Station {
 
     /// keyfit://lesson/start, lesson/stop: a set of about six minutes over the stages open now.
     func startLesson() {
-        guard thumbRun == nil, !drilling else { return }
-        passageResult = nil
+        guard thumbRun == nil, !busy else { return }
+        typingResult = nil
         let stages = lessonStages
         guard !stages.isEmpty, liveKeymap != nil else {
             notice = "Lessons need the keyboard's keymap and drawing: is the keyboard plugged in, and the firmware folder set?"
@@ -71,7 +71,8 @@ extension Station {
         let open = Lessons.openStages(stages, progress: progress)
         let items = stages.prefix(open).flatMap(\.items)
         let day = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate])
-        lessonRun = Lessons.Run(items: items, progress: progress, at: Self.nowMs, today: day, sameAs: lessonSameKeys())
+        lessonRun = Lessons.Run(items: items, progress: progress, at: Self.nowMs, today: day, sameAs: lessonSameKeys(),
+                                eraseKey: lessonPosition("Bksp"))
         lessonStageNames = stages.prefix(open).map(\.name)
         recorder?.note("lessonStart", ["stages": lessonStageNames, "items": items.count])
         nextLessonItem()
@@ -111,6 +112,8 @@ extension Station {
             }
             if let best = lessonRun!.newBests.last, best.id == trial.item {
                 lessonCallout = "New best: \(prompt(trial.item)) in \(Int(best.ms)) ms"
+            } else if trial.pressed != lessonRun!.items.first(where: { $0.id == trial.item })?.keys {
+                lessonCallout = "That works too, but the thumb key for \(prompt(trial.item)) is the one to learn"
             } else {
                 lessonCallout = ""
             }
@@ -171,7 +174,7 @@ extension Station {
         let block = run.block == "warm-up" ? "Warm-up" : run.block == "measure" ? "Measured" : "Practice"
         let score = Lessons.score(run.trials).map { "Score \($0)" }
         let extras = [lessonCallout.isEmpty ? nil : lessonCallout, score].compactMap { $0 }.joined(separator: ". ")
-        lessonStep = "Rest both hands on the home row. Type: \(item.prompt)   (\(block)\(run.cold ? ", first try today: no glow for 3 s" : ""))"
+        lessonStep = "Rest both hands on the home row. \(item.isFix ? "Fix" : "Type"): \(item.prompt)   (\(block)\(run.cold ? ", first try today: no glow for 3 s" : ""))"
             + (extras.isEmpty ? "" : "\n" + extras)
         guard let key = run.wantedKey, run.glowing(at: Self.nowMs) else {
             targetColors = [:]
@@ -233,7 +236,7 @@ struct LessonView: View {
             HStack {
                 Text("Typing lesson").font(.headline)
                 if station.lessonRun == nil {
-                    Button("Start a set (about 6 minutes)") { station.startLesson() }.disabled(station.thumbRun != nil || station.drilling)
+                    Button("Start a set (about 6 minutes)") { station.startLesson() }.disabled(station.thumbRun != nil || station.busy)
                 } else {
                     Button("Stop") { station.stopLesson() }
                 }
