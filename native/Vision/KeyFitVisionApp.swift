@@ -10,7 +10,7 @@ struct KeyFitVisionApp: App {
         WindowGroup {
             StatusView(model: model)
         }
-        .defaultSize(width: 1000, height: 640)
+        .defaultSize(width: 1000, height: 760)
 
         // Hand data arrives only while the app has an immersive space open. The room stays as it is; the only thing
         // drawn in it is the lit key, on the real keyboard once each half is placed.
@@ -50,18 +50,25 @@ struct StatusView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 16) {
                             if model.screen.running {
-                                // The Mac stops the test, then the recording.
+                                // The Mac stops whatever runs, then the recording.
                                 Button("Stop") {
+                                    model.ask("keyfit://typing/stop")
+                                    model.ask("keyfit://hold/stop")
+                                    model.ask("keyfit://lesson/stop")
                                     model.ask("keyfit://thumb/stop")
                                     model.ask("keyfit://session/stop")
                                 }
                             } else {
                                 // A recorded session first, so the headset's hands are in it beside the cameras.
-                                Button("Start the thumb test") {
+                                Button("Start a lesson") {
                                     model.ask("keyfit://session/start")
-                                    model.ask("keyfit://thumb/start?rounds=4&purpose=measure&note=Vision%20Pro")
+                                    model.ask("keyfit://lesson/start")
                                 }
                                 .buttonStyle(.borderedProminent)
+                                Button("Test: Logi") { model.ask("keyfit://typing/start?keyboard=logi") }
+                                Button("Test: split") { model.ask("keyfit://typing/start?keyboard=split") }
+                                Button("Compare Shift") { model.ask("keyfit://hold/start?question=shift") }
+                                Button("Compare Command") { model.ask("keyfit://hold/start?question=command") }
                             }
                             Spacer()
                             Text(model.placementNote).font(.footnote).foregroundStyle(.secondary)

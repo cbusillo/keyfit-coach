@@ -1,0 +1,156 @@
+import Foundation
+
+/// Which of two keys is better to hold while typing letters, such as Shift for
+/// capitals. The thumb test times a tap on its own; a held key also has to leave the hand free to reach. Both keys
+/// are tried where they are, whatever they do now, so nothing has to move to find out.
+///
+/// The rule is fixed before the test: the key in use now stays unless the other one is better on most letters.
+public enum HoldTest {
+    public struct Choice: Codable, Equatable, Sendable {
+        public var name: String
+        public var key: String
+
+        public init(name: String, key: String) {
+            self.name = name
+            self.key = key
+        }
+    }
+
+    /// Two keys to compare, the one in use now first, and the letters to press while holding them.
+    public struct Question: Codable, Equatable, Sendable {
+        public var name: String
+        public var choices: [Choice]
+        /// Letter to its key.
+        public var letters: [String: String]
+
+        public init(name: String, choices: [Choice], letters: [String: String]) {
+            self.name = name
+            self.choices = choices
+            self.letters = letters
+        }
+    }
+
+    /// Of the letters, the share one key must be better on to win.
+    public static let winningShare = 0.8
+
+    public struct Trial: Codable, Equatable, Sendable {
+        public var choice: Int
+        public var letter: String
+        /// When it was shown, when the letter went down with the key held, and the time between.
+        public var shownMacMs: Double
+        public var doneMacMs: Double
+        public var ms: Double
+        /// Other keys pressed on the way.
+        public var slips: Int
+        /// How far the letter's wrist moved meanwhile; nil without a headset.
+        public var wristMm: Double?
+    }
+
+    public struct Run: Sendable {
+        public let question: Question
+        public let plan: [(choice: Int, letter: String)]
+        public private(set) var trials: [Trial] = []
+        private var down: Set<String> = []
+        private var shownAt: Double?
+        private var slips = 0
+
+        /// Turns go first, second, second, first, so getting quicker or tired helps neither key.
+        public init(question: Question, at: Double, using random: inout some RandomNumberGenerator) {
+            self.question = question
+            let letters = question.letters.keys.sorted()
+            var plan: [(choice: Int, letter: String)] = []
+            for choice in [0, 1, 1, 0] { plan += letters.shuffled(using: &random).map { (choice, $0) } }
+            self.plan = plan
+            shownAt = at
+        }
+
+        public var current: (choice: Choice, letter: String)? {
+            trials.count < plan.count ? (question.choices[plan[trials.count].choice], plan[trials.count].letter) : nil
+        }
+        /// Every key is up, so the next one is on show and its time runs.
+        public var ready: Bool { shownAt != nil }
+
+        /// Returns true when a trial is finished.
+        public mutating func key(_ key: String, pressed: Bool, at: Double) -> Bool {
+            if pressed { down.insert(key) } else { down.remove(key) }
+            guard let current else { return false }
+            guard let shown = shownAt else {
+                if down.isEmpty { shownAt = at }
+                return false
+            }
+            guard pressed, key != current.choice.key else { return false }
+            guard key == question.letters[current.letter], down.contains(current.choice.key) else {
+                slips += 1
+                return false
+            }
+            trials.append(Trial(choice: plan[trials.count].choice, letter: current.letter, shownMacMs: shown, doneMacMs: at,
+                                ms: at - shown, slips: slips))
+            slips = 0
+            shownAt = nil
+            return true
+        }
+    }
+
+    /// How the two keys did, and which wins, if either does.
+    public struct Verdict: Codable, Equatable, Sendable {
+        public var ms: [Double]
+        public var wristMm: [Double?]
+        /// Tries with no other key pressed on the way, of how many.
+        public var clean: [Int]
+        public var tries: [Int]
+        /// Letters the second key was quicker on, and moved the wrist less on, of the letters compared.
+        public var quicker: Int
+        public var steadier: Int
+        public var letters: Int
+        public var steadyLetters: Int
+        /// 0 or 1, or nil when neither is clearly better.
+        public var winner: Int?
+    }
+
+    /// The second key wins when it is better on enough letters in time or wrist movement and not clearly worse in the
+    /// other, with no more slips; the first wins the same way. Letters are compared with themselves, so a hard letter
+    /// counts against neither.
+    public static func verdict(_ trials: [Trial]) -> Verdict? {
+        let sides = [0, 1].map { side in trials.filter { $0.choice == side } }
+        guard sides.allSatisfy({ !$0.isEmpty }) else { return nil }
+        func mean(_ values: [Double]) -> Double? { values.isEmpty ? nil : values.reduce(0, +) / Double(values.count) }
+        func median(_ values: [Double]) -> Double? { values.isEmpty ? nil : values.sorted()[values.count / 2] }
+        /// Letters the second key is lower on, and letters with both.
+        func lower(_ value: (Trial) -> Double?) -> (Int, Int) {
+            let pairs = Set(trials.map(\.letter)).compactMap { letter -> (Double, Double)? in
+                let means = sides.map { side in mean(side.filter { $0.letter == letter }.compactMap(value)) }
+                return means[0].flatMap { a in means[1].map { (a, $0) } }
+            }
+            return (pairs.filter { $0.1 < $0.0 }.count, pairs.count)
+        }
+        let (quicker, letters) = lower { $0.ms }, (steadier, steadyLetters) = lower { $0.wristMm }
+        let clean = sides.map { $0.filter { $0.slips == 0 }.count }
+        func clearly(_ count: Int, of all: Int) -> Bool { all >= 5 && Double(count) >= winningShare * Double(all) }
+        func wins(_ time: Int, _ steady: Int, fewerSlips: Bool) -> Bool {
+            let faster = clearly(time, of: letters), calmer = clearly(steady, of: steadyLetters)
+            let slower = clearly(letters - time, of: letters), wilder = clearly(steadyLetters - steady, of: steadyLetters)
+            return fewerSlips && (faster && !wilder || calmer && !slower)
+        }
+        let second = wins(quicker, steadier, fewerSlips: clean[1] * sides[0].count >= clean[0] * sides[1].count)
+        let first = wins(letters - quicker, steadyLetters - steadier, fewerSlips: clean[0] * sides[1].count >= clean[1] * sides[0].count)
+        return Verdict(ms: sides.map { median($0.map(\.ms)) ?? 0 }, wristMm: sides.map { median($0.compactMap(\.wristMm)) },
+                       clean: clean, tries: sides.map(\.count), quicker: quicker, steadier: steadier, letters: letters,
+                       steadyLetters: steadyLetters, winner: second == first ? nil : second ? 1 : 0)
+    }
+}
+
+extension HoldTest.Verdict {
+    /// The result in words.
+    public func line(_ question: HoldTest.Question) -> String {
+        let sides = question.choices.enumerated().map { i, choice in
+            let wrist = wristMm[i].map { String(format: ", wrist moved %.0f mm", $0) } ?? ""
+            return String(format: "%@: %.1f seconds%@, %d of %d with no slip", choice.name, ms[i] / 1000, wrist, clean[i], tries[i])
+        }
+        let end = switch winner {
+        case 1: "\(question.choices[1].name) is clearly better."
+        case 0: "\(question.choices[0].name) is clearly better, so it stays."
+        default: "No clear winner, so nothing moves."
+        }
+        return sides.joined(separator: ". ") + ". " + end
+    }
+}

@@ -47,13 +47,12 @@ struct LessonGameTests {
     @Test func theLevelShowsTheNextUnlock() {
         let stages = Lessons.stages(position: LessonsTests.position)
         var learned = Lessons.Progress()
-        learned.tries = 3
-        learned.beforeGlow = 2
+        learned.recent = [true, true, true]
         var progress = Dictionary(uniqueKeysWithValues: stages[0].items.map { ($0.id, learned) })
         progress[stages[1].items[0].id] = learned
         let level = Lessons.level(stages, progress: progress)
         #expect(level?.number == 2)
-        #expect(level?.next == "Bottom letter row")
+        #expect(level?.next == stages[2].name)
         #expect(level?.learned == 1)
     }
 
@@ -79,7 +78,7 @@ struct LessonGameTests {
         #expect(Lessons.fingerNote(trial) == nil)
     }
 
-    /// Breaks when the pinky Shift does not count for the thumb Shift, or the try does not record which one was used.
+    /// Breaks when the pinky Shift is a slip where the thumb Shift is wanted, counts as knowing the thumb one, or the try does not record which one was used.
     @Test func eitherShiftCountsAndTheOneUsedIsKept() {
         let shift = Lessons.Item(id: "key Shift", prompt: "Shift", keys: ["6,3"])
         var random = LessonsTests.Fixed()
@@ -89,5 +88,6 @@ struct LessonGameTests {
         #expect(done)
         #expect(run.trials.last?.wrong == [])
         #expect(run.trials.last?.pressed == ["2,0"])
+        #expect(run.progress["key Shift"]?.recent == [])
     }
 }

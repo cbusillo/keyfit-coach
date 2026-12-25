@@ -135,11 +135,25 @@ public struct TutorScreen: Codable, Equatable, Sendable {
     public var keysHeld: Bool
     /// The colour a lit target shows in, 0xRRGGBB, such as the finger that should press it; nil or absent is orange.
     public var targetColors: [String: UInt32]?
+    /// The wrong key just pressed in a lesson, drawn red.
+    public var wrongKey: String?
+    /// The letter or word to type now, shown large above everything else.
+    public var prompt: [TypingTest.Piece]?
+    /// The keys with a bump to find by feel, F and J, drawn with one too.
+    public var bumps: [String]?
+    /// The typing test's sentence while it runs.
+    public var typing: TypingTest.Line?
 
     public init(
         instruction: String, layer: String, targets: [String], dimTargets: [String], otherTargets: [String], pressed: [String],
-        labels: [String: String], running: Bool, keysHeld: Bool = false, targetColors: [String: UInt32]? = nil
+        labels: [String: String], running: Bool, keysHeld: Bool = false, targetColors: [String: UInt32]? = nil,
+        typing: TypingTest.Line? = nil,
+        wrongKey: String? = nil, prompt: [TypingTest.Piece]? = nil, bumps: [String]? = nil
     ) {
+        self.wrongKey = wrongKey
+        self.prompt = prompt
+        self.bumps = bumps
+        self.typing = typing
         self.targetColors = targetColors
         self.instruction = instruction
         self.layer = layer

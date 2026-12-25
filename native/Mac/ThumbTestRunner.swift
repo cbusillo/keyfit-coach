@@ -26,6 +26,9 @@ extension Station {
             notice = "The thumb test needs the keyboard drawing: set the firmware folder with keyfit://settings?firmware=<keyfit-coach checkout>."
             return
         }
+        guard typingRun == nil, holdRun == nil else { return }
+        typingResult = nil
+        holdResult = ""
         var random = SystemRandomNumberGenerator()
         let plan = ThumbTest.plan(thumbTargets, rounds: rounds, using: &random)
         let layout = liveKeymap.map { keymap in
@@ -126,7 +129,7 @@ extension Station {
 
     /// Keeps the headset's hands for the running test: the last 10 seconds of each side.
     func keepThumbFrames(_ frame: FrameRecord, offsetMs: Double) {
-        guard thumbRun != nil else { return }
+        guard thumbRun != nil || holdRun != nil else { return }
         let macMs = frame.wallMs - offsetMs
         for hand in frame.hands ?? [] {
             guard let side = hand.side, let world = hand.world else { continue }
@@ -214,9 +217,6 @@ struct ThumbTestView: View {
                 }
             }
             if !station.thumbStep.isEmpty { Text(station.thumbStep).font(.title3) }
-            if station.keysHeld {
-                Label("Practice mode: keys go only to the tutor", systemImage: "lock.fill").foregroundStyle(.orange)
-            }
             ThumbResultsView(station: station)
         }
     }

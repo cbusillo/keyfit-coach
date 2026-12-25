@@ -99,6 +99,10 @@ static bool  drag_scroll = false, sniping = false;
 #define POINTER_SPEED_MIN 25
 #define POINTER_SPEED_MAX 800
 static uint16_t speed_pct = 100;
+// Scroll speed in percent, tuned with the same two keys while ; is held. 100 was too fast (December 25).
+#define SCROLL_SPEED_MIN 10
+#define SCROLL_SPEED_MAX 400
+static uint16_t scroll_pct = 40;
 static float    move_x = 0, move_y = 0;
 static float scroll_h = 0, scroll_v = 0, snipe_x = 0, snipe_y = 0;
 // Ball motion and wheel steps since the last console line, for the coach (see "console lines" below).
@@ -115,15 +119,32 @@ static void rotate(float angle_deg, int16_t x, int16_t y, float *ox, float *oy) 
 // so a slightly crooked vertical roll never scrolls sideways.
 static void to_scroll(report_mouse_t *r, float x, float y) {
     if (fabsf(x) > 2.0f * fabsf(y)) {
-        scroll_h += x / SCROLL_DIVISOR;
+        scroll_h += x * scroll_pct / 100.0f / SCROLL_DIVISOR;
         scroll_v = 0;
     } else {
-        scroll_v += -y / SCROLL_DIVISOR;
+        scroll_v += -y * scroll_pct / 100.0f / SCROLL_DIVISOR;
         scroll_h = 0;
     }
     r->h = (int8_t)scroll_h; r->v = (int8_t)scroll_v;
     scroll_h -= r->h; scroll_v -= r->v;
     r->x = 0; r->y = 0;
+}
+
+// While a mouse button is down the pointer stays put until the ball has clearly moved, so a click is not taken for a
+// drag. In five clicks on December 25 the ball moved up to 17 counts, and in the one drag 1956; 60 is about 1 mm of roll.
+#define DRAG_START_COUNTS 60.0f
+
+static bool holds_still(float x, float y) {
+    static float moved_x = 0, moved_y = 0;
+    static bool  dragging = false;
+    if (!mousekey_get_report().buttons) {
+        moved_x = moved_y = 0;
+        dragging = false;
+        return false;
+    }
+    moved_x += x; moved_y += y;
+    if (hypotf(moved_x, moved_y) >= DRAG_START_COUNTS) dragging = true;
+    return !dragging;
 }
 
 report_mouse_t pointing_device_task_combined_user(report_mouse_t left, report_mouse_t right) {
@@ -137,8 +158,11 @@ report_mouse_t pointing_device_task_combined_user(report_mouse_t left, report_mo
     // The left ball is off until v2 moves it aside: thumbs on the left keys kept rolling it and switching tabs.
     // Its motion still reaches the console, so the coach can see the thumb rest on it.
     left = (report_mouse_t){0};
+    bool still = holds_still(rx, ry);
     if (drag_scroll) {
         to_scroll(&right, rx, ry);
+    } else if (still) {
+        right.x = right.y = 0;
     } else if (sniping) {
         snipe_x += rx / SNIPE_DIVISOR; snipe_y += ry / SNIPE_DIVISOR;
         right.x = (int8_t)snipe_x; right.y = (int8_t)snipe_y;
@@ -163,6 +187,7 @@ report_mouse_t pointing_device_task_combined_user(report_mouse_t left, report_mo
 //   MOVE <L|R> <x> <y> <ms>             ball motion (after rotation) summed over the last 50 ms
 //   SCROLL <v> <h> <ms>                 wheel steps sent to the computer over the last 50 ms (right-ball drag scroll)
 //   SPEED <n>%                          pointer speed after U/I on the mouse layer
+//   SCROLLSPEED <n>%                    scroll speed after U/I while ; scrolls
 //   TICK <ms>                           once a second, so the coach knows the board is there and can sync clocks
 //   PRACTICE <0|1> <ms>                 practice mode turning off or on (see KEYFIT_PRACTICE)
 #define MOTION_LINE_MS 50
@@ -368,26 +393,78 @@ void keyboard_post_init_user(void) {
     transaction_register_rpc(USER_SYNC_LEDS, receive_leds);
     set_auto_mouse_enable(true);
     uint32_t saved = eeconfig_read_user();
-    if (saved >= POINTER_SPEED_MIN && saved <= POINTER_SPEED_MAX) speed_pct = saved;
+    // The pointer's speed in the low half, scrolling's in the high half; 0 there from before it could be tuned.
+    uint16_t pointer = saved & 0xFFFF, scroll = saved >> 16;
+    if (pointer >= POINTER_SPEED_MIN && pointer <= POINTER_SPEED_MAX) speed_pct = pointer;
+    if (scroll >= SCROLL_SPEED_MIN && scroll <= SCROLL_SPEED_MAX) scroll_pct = scroll;
 }
 
 bool is_mouse_record_user(uint16_t keycode, keyrecord_t *record) {
     return keycode == DRAG_SCROLL || keycode == SNIPE || keycode == SPD_DN || keycode == SPD_UP;
 }
 
-bool process_record_user(uint16_t keycode, keyrecord_t *record) {
+static bool layer_key_held;
+
+static void print_key(keyrecord_t *record) {
     uprintf("KEY %u %u %u %lu\n", record->event.key.row, record->event.key.col, record->event.pressed, timer_read32());
+}
+
+// Space and Backspace are layer keys when held. With Command, Control or Option already down, what they do depends on
+// what comes next instead of on time: another key uses the layer (Command, Space and L is Command+Right), and none
+// makes it the shortcut (Command+Space) when it comes up, however slowly it was pressed.
+bool pre_process_record_user(uint16_t keycode, keyrecord_t *record) {
+    static uint16_t held = KC_NO;
+    static keypos_t held_at;
+    static uint8_t  held_mods;
+    static bool     used;
+    if (record->event.pressed) {
+        if (held != KC_NO) {
+            used = true;
+            return true;
+        }
+        if (!IS_QK_LAYER_TAP(keycode) || !(get_mods() & ~MOD_MASK_SHIFT)) return true;
+        held = keycode;
+        held_at = record->event.key;
+        held_mods = get_mods();
+        used = false;
+        print_key(record);
+        layer_on(QK_LAYER_TAP_GET_LAYER(keycode));
+        return false;
+    }
+    if (held == KC_NO || !KEYEQ(record->event.key, held_at)) return true;
+    print_key(record);
+    layer_off(QK_LAYER_TAP_GET_LAYER(held));
+    if (!used) {
+        // Command may have come up first.
+        uint8_t missing = held_mods & ~get_mods();
+        register_mods(missing);
+        tap_code(QK_LAYER_TAP_GET_TAP_KEYCODE(held));
+        unregister_mods(missing);
+    }
+    held = KC_NO;
+    return false;
+}
+
+bool process_record_user(uint16_t keycode, keyrecord_t *record) {
+    print_key(record);
     switch (keycode) {
         case DRAG_SCROLL: drag_scroll = record->event.pressed; return false;
+        case MO(_NAV):
+        case MO(_SYM): layer_key_held = record->event.pressed; break;
+        // Flashing mode needs a layer key: Space or Backspace held a little long before the next letter is just
+        // typing, and must not stop the keyboard. Never during a drill.
+        case QK_BOOT: if (practice || !layer_key_held) return false; break;
         case SNIPE: sniping = record->event.pressed; return false;
         case SPD_DN:
         case SPD_UP:
             if (record->event.pressed) {
-                speed_pct = keycode == SPD_UP ? speed_pct * 5 / 4 : speed_pct * 4 / 5;
-                if (speed_pct < POINTER_SPEED_MIN) speed_pct = POINTER_SPEED_MIN;
-                if (speed_pct > POINTER_SPEED_MAX) speed_pct = POINTER_SPEED_MAX;
-                eeconfig_update_user(speed_pct);
-                uprintf("SPEED %u%%\n", speed_pct);
+                uint16_t *pct = drag_scroll ? &scroll_pct : &speed_pct;
+                uint16_t  min = drag_scroll ? SCROLL_SPEED_MIN : POINTER_SPEED_MIN;
+                uint16_t  max = drag_scroll ? SCROLL_SPEED_MAX : POINTER_SPEED_MAX;
+                *pct = keycode == SPD_UP ? *pct * 5 / 4 : *pct * 4 / 5;
+                *pct = *pct < min ? min : *pct > max ? max : *pct;
+                eeconfig_update_user((uint32_t)scroll_pct << 16 | speed_pct);
+                uprintf("%s %u%%\n", drag_scroll ? "SCROLLSPEED" : "SPEED", *pct);
             }
             return false;
     }

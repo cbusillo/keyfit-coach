@@ -121,14 +121,6 @@ final class Station {
     var thumbInfo: ThumbRunInfo?
     var thumbWait = 1.0
     var thumbStep = ""
-    /// The typing baseline while it runs (TypingBaselineRunner.swift).
-    var baselineStartMs: Double?
-    var baselineFirstKeyMs: Double?
-    var baselineTyped = ""
-    var baselineCorrections = 0
-    var baselineKeys = 0
-    var baselineScore: TypingBaseline.Score?
-    @ObservationIgnored let otherKeyboard = OtherKeyboardReader()
     /// The fingers the headset saw press the last few keys (FingerCall), with each press's Mac time.
     @ObservationIgnored private(set) var recentFingers: [(call: FingerCall, macMs: Double)] = []
     /// The headset's hands over the last few seconds while the test runs, per side, in Mac time (ThumbHands).
@@ -140,12 +132,34 @@ final class Station {
     /// finger colour each lit key shows in.
     var lessonRun: Lessons.Run?
     var lessonStep = ""
+    /// What to type now, shown large.
+    var lessonPrompt: [TypingTest.Piece]? { lessonRun.flatMap { run in run.current?.pieces(typed: run.typed) } }
     var lessonStageNames: [String] = []
     /// The level line and streak for the lesson panel and the headset line.
     var lessonLevel = ""
     /// A new best just set, shown with the next item.
     var lessonCallout = ""
     var lessonStartProgress: [String: Lessons.Progress] = [:]
+    /// The typing test while it runs (TypingTestRunner.swift), its last result, each keyboard's tests so far, and what
+    /// the old keyboard's test should warn about.
+    var typingRun: TypingTest.Run?
+    var typingSetup: TypingTestSetup?
+    var typingResult: TypingTest.Result?
+    var typingHistory = ""
+    var typingElsewhere = false
+    var typingCapsLock = false
+    /// The split keyboard's Shift keys held down.
+    @ObservationIgnored var typingShifts: Set<String> = []
+    /// The hold test while it runs (HoldTestRunner.swift), its last result, and how far the wrist moved in each try.
+    var holdRun: HoldTest.Run?
+    var holdResult = ""
+    @ObservationIgnored var holdWrists: [Int: Double] = [:]
+    /// A drill has the split keyboard: its keys go only to the tutor.
+    var drilling: Bool {
+        (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil || holdRun != nil || typingSetup?.keyboard == .split
+    }
+    /// Something is running that no other drill or test may interrupt.
+    var busy: Bool { drilling || typingRun != nil }
     var targetColors: [String: UInt32] = [:] {
         didSet { updateLEDs() }
     }
@@ -156,7 +170,9 @@ final class Station {
     /// The tutor screen last sent to the headsets (HeadsetTutor.swift).
     var mirroredScreen: TutorScreen?
     /// A second set of keys an instruction mentions, lit blue, for "this one, or that one".
-    private(set) var otherTargets: Set<String> = []
+    private(set) var otherTargets: Set<String> = [] {
+        didSet { updateLEDs() }
+    }
     /// Words shown on lit keys in place of their keymap label, such as "slower".
     private(set) var targetLabels: [String: String] = [:]
     /// Which LED index sits under which key ("row,col"), from the camera bring-up pass.
@@ -283,6 +299,8 @@ final class Station {
         keyboard.onConnection = { [weak self] connected in
             guard let self else { return }
             keyboardConnected = connected
+            // A key held as the keyboard went away never says it came up.
+            pressedKeys = []
             boardClock.reset()
             recorder?.note("keyboard", ["connected": connected])
         }
@@ -292,6 +310,8 @@ final class Station {
             switch line {
             case let .key(row, col, pressed, boardMs):
                 thumbKey("\(row),\(col)", pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
+                holdKey("\(row),\(col)", pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
+                typingKey(row: row, col: col, pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
                 if pressed { lessonKey("\(row),\(col)", at: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                 if pressed { relayPress("\(row),\(col)", macMs: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                 if pressed {
@@ -644,14 +664,18 @@ final class Station {
                                      save: query["save"] != "0")
                 }
             }
-        case "baseline/start":
-            startBaseline()
-        case "baseline/stop":
-            stopBaseline()
         case "lesson/start":
             startLesson()
         case "lesson/stop":
             stopLesson()
+        case "hold/start":
+            startHoldTest(query["question"] ?? "shift")
+        case "hold/stop":
+            stopHoldTest()
+        case "typing/start":
+            startTypingTest(on: query["keyboard"].flatMap(TypingTestSetup.Keyboard.init) ?? .split)
+        case "typing/stop":
+            stopTypingTest()
         case "thumb/start":
             startThumbTest(rounds: query["rounds"].flatMap(Int.init) ?? 4, purpose: query["purpose"] ?? "measure", note: query["note"] ?? "")
         case "thumb/stop":
@@ -840,8 +864,8 @@ final class RecorderBox: @unchecked Sendable {
 
 extension Station {
     func fingerSeen(_ call: FingerCall, macMs: Double) {
-        let parts = call.key.split(separator: ",").compactMap { Int($0) }
-        let expected = parts.count == 2 ? wiring?.finger(row: parts[0], col: parts[1]) : nil
+        let expected = finger(of: call.key)
+        typingFinger(call, macMs: macMs)
         recentFingers.append((call, macMs))
         if recentFingers.count > 20 { recentFingers.removeFirst(recentFingers.count - 20) }
         guard let data = try? JSONEncoder().encode(call), var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
