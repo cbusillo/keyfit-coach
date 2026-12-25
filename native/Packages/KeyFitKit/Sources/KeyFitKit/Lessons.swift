@@ -145,14 +145,12 @@ public enum Lessons {
 
     public static func learned(_ p: Progress?) -> Bool { (p?.recent.filter { $0 }.count ?? 0) >= learnedOf.enough }
 
-    /// The stages open now: the first, and each one after a stage whose items are all learned well enough.
+    /// The stages open now: the first, and each one after a stage whose items are all learned. A stage once worked on
+    /// stays open: a slip on an old key brings the key back in practice, not the whole level.
     public static func openStages(_ stages: [Stage], progress: [String: Progress]) -> Int {
-        var open = 1
-        for stage in stages.dropLast() {
-            guard stage.items.allSatisfy({ learned(progress[$0.id]) }) else { break }
-            open += 1
-        }
-        return min(open, stages.count)
+        let learnedInRow = stages.prefix { $0.items.allSatisfy { learned(progress[$0.id]) } }.count
+        let begun = (stages.lastIndex { $0.items.contains { progress[$0.id] != nil } } ?? 0) + 1
+        return min(max(learnedInRow + 1, begun), stages.count)
     }
 
     /// One try's outcome.
@@ -237,7 +235,7 @@ public enum Lessons {
                 measureQueue = queue
             } else {
                 block = "practice"
-                item = Self.weighted(fresh, trials: trials, using: &random)
+                item = Self.weighted(fresh, trials: trials, progress: progress, using: &random)
             }
             current = item
             typed = 0
@@ -296,8 +294,9 @@ public enum Lessons {
         }
 
         /// Practice picks slow or wrong items more often: weight is the item's median time per key over the set's, doubled
-        /// after a wrong key, and at least 1.
-        static func weighted(_ items: [Item], trials: [Trial], using random: inout some RandomNumberGenerator) -> Item {
+        /// after a wrong key, and at least 1. A learned item comes up a quarter as often, so new ones get the time.
+        static func weighted(_ items: [Item], trials: [Trial], progress: [String: Progress] = [:],
+                             using random: inout some RandomNumberGenerator) -> Item {
             func median(_ values: [Double]) -> Double? { values.isEmpty ? nil : values.sorted()[values.count / 2] }
             let length = Dictionary(items.map { ($0.id, Double(max(1, $0.keys.count))) }, uniquingKeysWith: { $1 })
             let overall = median(trials.compactMap { trial in length[trial.item].map { trial.ms / $0 } }) ?? 1
@@ -305,6 +304,7 @@ public enum Lessons {
                 let mine = trials.filter { $0.item == item.id }
                 var weight = max(1, (median(mine.map { $0.ms / (length[$0.item] ?? 1) }) ?? overall) / overall)
                 if mine.contains(where: { !$0.wrong.isEmpty }) { weight *= 2 }
+                if learned(progress[item.id]) { weight /= 4 }
                 return weight
             }
             var pick = Double.random(in: 0 ..< weights.reduce(0, +), using: &random)

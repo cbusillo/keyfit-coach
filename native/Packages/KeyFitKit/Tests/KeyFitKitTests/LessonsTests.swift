@@ -164,7 +164,7 @@ struct LessonsTests {
         #expect(run.done)
     }
 
-    /// Breaks when the next stage opens before the current one is learned.
+    /// Breaks when the next stage opens before the current one is learned, or closes again after a slip.
     @Test func stagesOpenWhenTheCurrentOneIsLearned() {
         let stages = Lessons.stages(position: Self.position)
         #expect(Lessons.openStages(stages, progress: [:]) == 1)
@@ -174,6 +174,10 @@ struct LessonsTests {
             p.recent = [false, true, true, true]
             progress[item.id] = p
         }
+        #expect(Lessons.openStages(stages, progress: progress) == 2)
+        // A slip on an old key, once the next stage is begun, does not close that stage.
+        progress[stages[1].items[0].id] = Lessons.Progress()
+        progress[stages[0].items[0].id]?.recent = [true, false, true, false]
         #expect(Lessons.openStages(stages, progress: progress) == 2)
     }
 }
