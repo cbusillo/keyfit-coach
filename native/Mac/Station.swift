@@ -132,6 +132,8 @@ final class Station {
     /// finger colour each lit key shows in.
     var lessonRun: Lessons.Run?
     var lessonStep = ""
+    /// What to type now, shown large.
+    var lessonPrompt: String? { lessonRun?.current?.prompt }
     var lessonStageNames: [String] = []
     /// The level line and streak for the lesson panel and the headset line.
     var lessonLevel = ""

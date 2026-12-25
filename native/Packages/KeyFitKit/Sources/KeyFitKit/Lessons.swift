@@ -181,17 +181,20 @@ public enum Lessons {
             guard !done else { return }
             let elapsed = (at - startedAt) / 1000
             if elapsed >= setSeconds { done = true; current = nil; return }
+            // Never the same item twice in a row: the screen would not change, so nobody could tell it was asked again.
+            let others = items.filter { $0.id != trials.last?.item }
+            let fresh = others.isEmpty ? items : others
             let item: Item
             if elapsed < warmUpSeconds {
                 block = "warm-up"
-                item = items.randomElement(using: &random)!
+                item = fresh.randomElement(using: &random)!
             } else if case var queue = measureQueue ?? Array(items.shuffled(using: &random).prefix(measuredItems)), !queue.isEmpty {
                 block = "measure"
-                item = queue.removeFirst()
+                item = queue.remove(at: queue.firstIndex { $0.id != trials.last?.item } ?? 0)
                 measureQueue = queue
             } else {
                 block = "practice"
-                item = Self.weighted(items, trials: trials, using: &random)
+                item = Self.weighted(fresh, trials: trials, using: &random)
             }
             current = item
             typed = 0
@@ -249,7 +252,7 @@ public enum Lessons {
         static func weighted(_ items: [Item], trials: [Trial], using random: inout some RandomNumberGenerator) -> Item {
             func median(_ values: [Double]) -> Double? { values.isEmpty ? nil : values.sorted()[values.count / 2] }
             let length = Dictionary(items.map { ($0.id, Double(max(1, $0.keys.count))) }, uniquingKeysWith: { $1 })
-            let overall = median(trials.map { $0.ms / (length[$0.item] ?? 1) }) ?? 1
+            let overall = median(trials.compactMap { trial in length[trial.item].map { trial.ms / $0 } }) ?? 1
             let weights = items.map { item -> Double in
                 let mine = trials.filter { $0.item == item.id }
                 var weight = max(1, (median(mine.map { $0.ms / (length[$0.item] ?? 1) }) ?? overall) / overall)

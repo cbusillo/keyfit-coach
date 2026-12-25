@@ -112,9 +112,13 @@ public struct TutorPanel<Controls: View>: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                if let prompt = screen.prompt {
+                    Text(prompt).font(.system(size: 72, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.4)
+                        .frame(maxWidth: .infinity)
+                }
                 Text(screen.typing?.warning ?? (screen.instruction.isEmpty ? "Start a lesson or a test when you are ready." : screen.instruction))
-                    .font(screen.typing == nil ? .largeTitle : screen.typing?.warning == nil ? .title3 : .title2.bold()).lineLimit(screen.typing == nil ? 3 : 1).minimumScaleFactor(0.4)
+                    .font(screen.prompt != nil ? .body : screen.typing == nil ? .largeTitle : screen.typing?.warning == nil ? .title3 : .title2.bold()).lineLimit(screen.typing == nil && screen.prompt == nil ? 3 : 1).minimumScaleFactor(0.4)
                     .foregroundStyle(screen.typing?.warning == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.orange))
                 if let line = screen.typing { TypingLineView(line: line) }
                 Label("Practice mode: keys go only to the tutor", systemImage: "lock.fill")

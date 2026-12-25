@@ -52,6 +52,20 @@ struct LessonsTests {
         #expect(Lessons.learned(run.progress["key a"]))
     }
 
+    /// Breaks when an item comes up twice in a row, which looks like nothing happened.
+    @Test func nothingIsAskedTwiceInARow() {
+        let items = (0 ..< 3).map { Lessons.Item(id: "k\($0)", prompt: "\($0)", keys: ["1,\($0)"]) }
+        var random = Fixed()
+        var run = Lessons.Run(items: items, progress: [:], at: 0, today: "d")
+        var last: String?
+        for step in 0 ..< 350 {
+            run.next(at: Double(step) * 1000, using: &random)
+            #expect(run.current!.id != last)
+            last = run.current!.id
+            _ = run.press(run.wantedKey!, at: Double(step) * 1000 + 500)
+        }
+    }
+
     /// Breaks when typing a word by following the glow counts as knowing it.
     @Test func aWordIsKnownOnlyWhenEveryKeyBeatsItsGlow() {
         let word = Lessons.Item(id: "word as", prompt: "as", keys: ["1,0", "1,1"])

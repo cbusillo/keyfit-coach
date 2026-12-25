@@ -174,8 +174,7 @@ extension Station {
         let block = run.block == "warm-up" ? "Warm-up" : run.block == "measure" ? "Measured" : "Practice"
         let score = Lessons.score(run.trials).map { "Score \($0)" }
         let extras = [lessonCallout.isEmpty ? nil : lessonCallout, score].compactMap { $0 }.joined(separator: ". ")
-        lessonStep = "Rest both hands on the home row. \(item.isFix ? "Fix" : "Type"): \(item.prompt)   (\(block)\(run.cold ? ", first try today: no glow for 3 s" : ""))"
-            + (extras.isEmpty ? "" : "\n" + extras)
+        lessonStep = [item.isFix ? "Erase the wrong letters and type them right" : "Type this", block, extras].filter { !$0.isEmpty }.joined(separator: ". ")
         guard let key = run.wantedKey, run.glowing(at: Self.nowMs) else {
             targetColors = [:]
             setTargets([])
@@ -245,6 +244,7 @@ struct LessonView: View {
                 }
             }
             if !station.lessonLevel.isEmpty { Text(station.lessonLevel).foregroundStyle(.secondary) }
+            if let prompt = station.lessonPrompt { Text(prompt).font(.system(size: 60, weight: .bold, design: .rounded)) }
             if !station.lessonStep.isEmpty { Text(station.lessonStep).font(.title3) }
         }
         .task(id: station.liveKeymap != nil && station.drawing != nil) { station.refreshLessonLevel() }
