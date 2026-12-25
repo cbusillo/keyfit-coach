@@ -44,6 +44,7 @@ extension Station {
         if thumbRun != nil { stopThumbTest() }
         lessonStep = ""
         typingResult = nil
+        holdResult = ""
         typingShifts = []
         let ownsSession = recorder == nil
         startSession()

@@ -150,9 +150,13 @@ final class Station {
     var typingCapsLock = false
     /// The split keyboard's Shift keys held down.
     @ObservationIgnored var typingShifts: Set<String> = []
+    /// The hold test while it runs (HoldTestRunner.swift), its last result, and how far the wrist moved in each try.
+    var holdRun: HoldTest.Run?
+    var holdResult = ""
+    @ObservationIgnored var holdWrists: [Int: Double] = [:]
     /// A drill has the split keyboard: its keys go only to the tutor.
     var drilling: Bool {
-        (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil || typingSetup?.keyboard == .split
+        (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil || holdRun != nil || typingSetup?.keyboard == .split
     }
     /// Something is running that no other drill or test may interrupt.
     var busy: Bool { drilling || typingRun != nil }
@@ -306,6 +310,7 @@ final class Station {
             switch line {
             case let .key(row, col, pressed, boardMs):
                 thumbKey("\(row),\(col)", pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
+                holdKey("\(row),\(col)", pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
                 typingKey(row: row, col: col, pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
                 if pressed { lessonKey("\(row),\(col)", at: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                 if pressed { relayPress("\(row),\(col)", macMs: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
@@ -663,6 +668,10 @@ final class Station {
             startLesson()
         case "lesson/stop":
             stopLesson()
+        case "hold/start":
+            startHoldTest(query["question"] ?? "shift")
+        case "hold/stop":
+            stopHoldTest()
         case "typing/start":
             startTypingTest(on: query["keyboard"].flatMap(TypingTestSetup.Keyboard.init) ?? .split)
         case "typing/stop":

@@ -45,6 +45,7 @@ struct StationView: View {
             }
             LessonView(station: station)
             TypingTestView(station: station)
+            HoldTestView(station: station)
             DisclosureGroup("Thumb test, cameras and setup", isExpanded: Binding(
                 get: { showsTools || station.thumbRun != nil || station.keymapDifferences?.isEmpty == false }, set: { showsTools = $0 }
             )) { tools.padding(.top, 8) }

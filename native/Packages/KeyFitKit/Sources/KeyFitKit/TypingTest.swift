@@ -37,6 +37,11 @@ public enum TypingTest {
         }
         public var text: String
         public var state: State
+
+        public init(text: String, state: State) {
+            self.text = text
+            self.state = state
+        }
     }
 
     /// The sentence as shown: what to type, marked in place, and under each wrong letter the one that was typed.

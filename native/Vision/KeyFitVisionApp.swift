@@ -53,6 +53,7 @@ struct StatusView: View {
                                 // The Mac stops whatever runs, then the recording.
                                 Button("Stop") {
                                     model.ask("keyfit://typing/stop")
+                                    model.ask("keyfit://hold/stop")
                                     model.ask("keyfit://lesson/stop")
                                     model.ask("keyfit://thumb/stop")
                                     model.ask("keyfit://session/stop")
@@ -66,10 +67,8 @@ struct StatusView: View {
                                 .buttonStyle(.borderedProminent)
                                 Button("Test: Logi") { model.ask("keyfit://typing/start?keyboard=logi") }
                                 Button("Test: split") { model.ask("keyfit://typing/start?keyboard=split") }
-                                Button("Thumb test") {
-                                    model.ask("keyfit://session/start")
-                                    model.ask("keyfit://thumb/start?rounds=4&purpose=measure&note=Vision%20Pro")
-                                }
+                                Button("Compare Shift") { model.ask("keyfit://hold/start?question=shift") }
+                                Button("Compare Command") { model.ask("keyfit://hold/start?question=command") }
                             }
                             Spacer()
                             Text(model.placementNote).font(.footnote).foregroundStyle(.secondary)
