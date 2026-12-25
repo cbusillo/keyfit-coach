@@ -375,12 +375,17 @@ bool is_mouse_record_user(uint16_t keycode, keyrecord_t *record) {
     return keycode == DRAG_SCROLL || keycode == SNIPE || keycode == SPD_DN || keycode == SPD_UP;
 }
 
+static bool layer_key_held;
+
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     uprintf("KEY %u %u %u %lu\n", record->event.key.row, record->event.key.col, record->event.pressed, timer_read32());
     switch (keycode) {
         case DRAG_SCROLL: drag_scroll = record->event.pressed; return false;
-        // Space held a little long before a B is flashing mode; a drill must not end there.
-        case QK_BOOT: if (practice) return false; break;
+        case MO(_NAV):
+        case MO(_SYM): layer_key_held = record->event.pressed; break;
+        // Flashing mode needs a layer key: Space or Backspace held a little long before the next letter is just
+        // typing, and must not stop the keyboard. Never during a drill.
+        case QK_BOOT: if (practice || !layer_key_held) return false; break;
         case SNIPE: sniping = record->event.pressed; return false;
         case SPD_DN:
         case SPD_UP:
