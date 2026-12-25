@@ -198,6 +198,8 @@ public enum Lessons {
         private let sameAs: [String: Set<String>]
         private let eraseKey: String?
         private var wrong: [String] = []
+        /// The wrong key just pressed, until the right one or Backspace follows it.
+        public private(set) var slipped: String?
         private var aided = false
         private var measureQueue: [Item]?
         private let startedAt: Double
@@ -256,11 +258,16 @@ public enum Lessons {
         public mutating func press(_ key: String, at: Double) -> Bool {
             guard let item = current, let wanted = wantedKey else { return false }
             guard key == wanted || sameAs[wanted]?.contains(key) == true else {
-                if key == eraseKey, !wrong.isEmpty { return false }
+                if key == eraseKey, !wrong.isEmpty {
+                    slipped = nil
+                    return false
+                }
                 wrong.append(key)
+                slipped = key
                 glowAt = min(glowAt, at)  // light it now
                 return false
             }
+            slipped = nil
             if at >= glowAt { aided = true }
             pressed.append(key)
             typed += 1

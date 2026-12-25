@@ -48,16 +48,20 @@ struct LessonsTests {
         #expect(shown(try #require(items.first { $0.id == "key a" }), 0) == "A")
     }
 
-    /// Breaks when one slip leaves an item with no chance to be learned the same day.
+    /// Breaks when a slip is not shown until it is put right, or one leaves an item with no chance to be learned the same day.
     @Test func anItemMissedOnceCanStillBeLearnedToday() {
         let a = Lessons.Item(id: "key a", prompt: "A", keys: ["1,0"])
         var random = Fixed()
         var run = Lessons.Run(items: [a], progress: [:], at: 0, today: "d", eraseKey: "9,9")
         run.next(at: 0, using: &random)
         _ = run.press("1,5", at: 100)
+        #expect(run.slipped == "1,5")
         _ = run.press("9,9", at: 150)
+        #expect(run.slipped == nil)
+        _ = run.press("1,6", at: 170)
         _ = run.press("1,0", at: 200)
-        #expect(run.trials.last?.wrong == ["1,5"])
+        #expect(run.slipped == nil)
+        #expect(run.trials.last?.wrong == ["1,5", "1,6"])
         // Every press comes half a second after the item shows, which beats a glow only once it waits that long.
         for step in 1 ... 6 {
             run.next(at: Double(step) * 1000, using: &random)

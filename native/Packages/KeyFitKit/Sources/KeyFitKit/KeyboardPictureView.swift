@@ -63,7 +63,7 @@ public struct KeyboardPictureView: View {
                 let lit = screen.targetColors?[key.id].map { rgb in
                     Color(red: Double(rgb >> 16 & 0xFF) / 255, green: Double(rgb >> 8 & 0xFF) / 255, blue: Double(rgb & 0xFF) / 255)
                 } ?? .orange
-                let fill: Color = targets.contains(key.id) ? lit : dim.contains(key.id) ? .orange.opacity(0.3)
+                let fill: Color = key.id == screen.wrongKey ? .red : targets.contains(key.id) ? lit : dim.contains(key.id) ? .orange.opacity(0.3)
                     : others.contains(key.id) ? .blue : pressed.contains(key.id) ? .green : Self.keyColor
                 context.fill(outline, with: .color(fill))
                 context.stroke(outline, with: .color(targets.contains(key.id) ? lit : .secondary), lineWidth: targets.contains(key.id) ? 3 : 1)
@@ -118,7 +118,7 @@ public struct TutorPanel<Controls: View>: View {
                 }
                 Text(screen.typing?.warning ?? (screen.instruction.isEmpty ? "Start a lesson or a test when you are ready." : screen.instruction))
                     .font(screen.prompt != nil ? .title2 : screen.typing == nil ? .largeTitle : screen.typing?.warning == nil ? .title3 : .title2.bold()).lineLimit(screen.typing == nil && screen.prompt == nil ? 3 : 1).minimumScaleFactor(0.4)
-                    .foregroundStyle(screen.typing?.warning == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.orange))
+                    .foregroundStyle(screen.wrongKey != nil ? AnyShapeStyle(.red) : screen.typing?.warning == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.orange))
                 if let line = screen.typing { TypingLineView(line: line) }
                 Label("Practice mode: keys go only to the tutor", systemImage: "lock.fill")
                     .foregroundStyle(.orange).lineLimit(1).opacity(screen.keysHeld ? 1 : 0)
