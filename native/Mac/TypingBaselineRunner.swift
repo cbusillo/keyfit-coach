@@ -62,7 +62,7 @@ final class OtherKeyboardReader {
 extension Station {
     /// keyfit://baseline/start, baseline/stop.
     func startBaseline() {
-        guard baselineStartMs == nil, thumbRun == nil, lessonRun == nil else { return }
+        guard baselineStartMs == nil, thumbRun == nil, !drilling else { return }
         if recorder == nil { startSession() }
         baselineTyped = ""
         baselineCorrections = 0
@@ -116,7 +116,7 @@ struct TypingBaselineView: View {
                 Text("Typing baseline").font(.headline)
                 if station.baselineStartMs == nil {
                     Button("Start (5 minutes, on the Logi)") { station.startBaseline() }
-                        .disabled(station.thumbRun != nil || station.lessonRun != nil)
+                        .disabled(station.thumbRun != nil || station.drilling)
                 } else {
                     Button("Stop") { station.stopBaseline() }
                     Text("Logi key presses seen: \(station.baselineKeys)").font(.body.monospacedDigit()).foregroundStyle(.secondary)

@@ -22,9 +22,11 @@ import Testing
             (screen("Rest your right thumb on the ball, and nudge it to start.  (3 of 48)", layer: "Nav", labels: "Shift / Symbols"), ""),
             (screen(done, layer: "Symbols and numbers", labels: "#1 468 ms"), String(repeating: "Left half placed from 12 presses, 7 mm. ", count: 4)),
         ]
+        var passage = screen("R looked like your middle finger; it's meant for your index.", layer: "Base", keysHeld: true)
+        passage.passage = PassageTest.Line(done: "We decided to rent bicycles ", next: "a", rest: "nd ride along ", following: "the coast road. The first hill was steep, ")
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
         var frames: [CGRect] = []
-        for (shown, note) in cases {
+        for (shown, note) in cases + [(passage, "")] {
             var latest: CGRect?
             let panel = TutorPanel(drawing: drawing, screen: shown, controls: HStack { Button("Stop") {}; Text(note) }) { latest = $0 }
             window.contentView = NSHostingView(rootView: panel.padding(32))

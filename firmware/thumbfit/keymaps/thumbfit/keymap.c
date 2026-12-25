@@ -379,6 +379,8 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     uprintf("KEY %u %u %u %lu\n", record->event.key.row, record->event.key.col, record->event.pressed, timer_read32());
     switch (keycode) {
         case DRAG_SCROLL: drag_scroll = record->event.pressed; return false;
+        // Space held a little long before a B is flashing mode; a drill must not end there.
+        case QK_BOOT: if (practice) return false; break;
         case SNIPE: sniping = record->event.pressed; return false;
         case SPD_DN:
         case SPD_UP:

@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct StationView: View {
     @Bindable var station: Station
+    @AppStorage("showsTools") private var showsTools = false
 
     var body: some View {
         ScrollView {
@@ -39,9 +40,29 @@ struct StationView: View {
                 }
             }
             KeyboardView(station: station)
-            ThumbTestView(station: station)
+            if station.keysHeld {
+                Label("Practice mode: keys go only to the tutor", systemImage: "lock.fill").foregroundStyle(.orange)
+            }
             LessonView(station: station)
+            PassageView(station: station)
             TypingBaselineView(station: station)
+            DisclosureGroup("Thumb test, cameras and setup", isExpanded: Binding(
+                get: { showsTools || station.thumbRun != nil }, set: { showsTools = $0 }
+            )) { tools.padding(.top, 8) }
+            .font(.headline)
+            if !station.notice.isEmpty { Text(station.notice).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled) }
+        }
+        .padding()
+        }
+        .toolbar {
+            Button("Look for devices", systemImage: "arrow.clockwise") { Task { await station.refreshCandidates() } }
+        }
+    }
+
+    /// What learning to type does not need: the thumb measurements, the cameras, the LED check and the keymap.
+    private var tools: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            ThumbTestView(station: station)
             HStack(alignment: .top) {
                 ForEach(station.rows) { row in CameraPictureView(row: row, station: station) }
             }
@@ -72,16 +93,11 @@ struct StationView: View {
                     }
                 }
             }
-            Spacer()
             KeymapView(station: station)
             if let report = station.report { ReportView(report: report) }
-            if !station.notice.isEmpty { Text(station.notice).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled) }
         }
-        .padding()
-        }
-        .toolbar {
-            Button("Look for devices", systemImage: "arrow.clockwise") { Task { await station.refreshCandidates() } }
-        }
+        .font(.body)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var session: some View {

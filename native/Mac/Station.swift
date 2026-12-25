@@ -146,6 +146,14 @@ final class Station {
     /// A new best just set, shown with the next item.
     var lessonCallout = ""
     var lessonStartProgress: [String: Lessons.Progress] = [:]
+    /// The passage test while it runs (PassageRunner.swift), its last result, a finger note, and the session it records in.
+    var passageRun: PassageTest.Run?
+    var passageResult: PassageTest.Result?
+    var passageCallout = ""
+    @ObservationIgnored var passageSession: String?
+    @ObservationIgnored var passageOwnsSession = false
+    /// A drill has the keyboard: keys go only to the tutor, and no other drill starts.
+    var drilling: Bool { (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil || passageRun != nil }
     var targetColors: [String: UInt32] = [:] {
         didSet { updateLEDs() }
     }
@@ -292,6 +300,7 @@ final class Station {
             switch line {
             case let .key(row, col, pressed, boardMs):
                 thumbKey("\(row),\(col)", pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
+                passageKey("\(row),\(col)", pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
                 if pressed { lessonKey("\(row),\(col)", at: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                 if pressed { relayPress("\(row),\(col)", macMs: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                 if pressed {
@@ -652,6 +661,10 @@ final class Station {
             startLesson()
         case "lesson/stop":
             stopLesson()
+        case "passage/start":
+            startPassage()
+        case "passage/stop":
+            stopPassage()
         case "thumb/start":
             startThumbTest(rounds: query["rounds"].flatMap(Int.init) ?? 4, purpose: query["purpose"] ?? "measure", note: query["note"] ?? "")
         case "thumb/stop":
@@ -840,8 +853,8 @@ final class RecorderBox: @unchecked Sendable {
 
 extension Station {
     func fingerSeen(_ call: FingerCall, macMs: Double) {
-        let parts = call.key.split(separator: ",").compactMap { Int($0) }
-        let expected = parts.count == 2 ? wiring?.finger(row: parts[0], col: parts[1]) : nil
+        let expected = finger(of: call.key)
+        passageFinger(call, macMs: macMs)
         recentFingers.append((call, macMs))
         if recentFingers.count > 20 { recentFingers.removeFirst(recentFingers.count - 20) }
         guard let data = try? JSONEncoder().encode(call), var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any]

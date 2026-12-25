@@ -50,8 +50,10 @@ struct StatusView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 16) {
                             if model.screen.running {
-                                // The Mac stops the test, then the recording.
+                                // The Mac stops whatever runs, then the recording.
                                 Button("Stop") {
+                                    model.ask("keyfit://passage/stop")
+                                    model.ask("keyfit://lesson/stop")
                                     model.ask("keyfit://thumb/stop")
                                     model.ask("keyfit://session/stop")
                                 }
@@ -62,6 +64,7 @@ struct StatusView: View {
                                     model.ask("keyfit://thumb/start?rounds=4&purpose=measure&note=Vision%20Pro")
                                 }
                                 .buttonStyle(.borderedProminent)
+                                Button("Start the typing test") { model.ask("keyfit://passage/start") }
                             }
                             Spacer()
                             Text(model.placementNote).font(.footnote).foregroundStyle(.secondary)

@@ -57,7 +57,8 @@ extension Station {
 
     /// keyfit://lesson/start, lesson/stop: a set of about six minutes over the stages open now.
     func startLesson() {
-        guard thumbRun == nil, lessonRun == nil else { return }
+        guard thumbRun == nil, !drilling else { return }
+        passageResult = nil
         let stages = lessonStages
         guard !stages.isEmpty, liveKeymap != nil else {
             notice = "Lessons need the keyboard's keymap and drawing: is the keyboard plugged in, and the firmware folder set?"
@@ -232,7 +233,7 @@ struct LessonView: View {
             HStack {
                 Text("Typing lesson").font(.headline)
                 if station.lessonRun == nil {
-                    Button("Start a set (about 6 minutes)") { station.startLesson() }.disabled(station.thumbRun != nil)
+                    Button("Start a set (about 6 minutes)") { station.startLesson() }.disabled(station.thumbRun != nil || station.drilling)
                 } else {
                     Button("Stop") { station.stopLesson() }
                 }

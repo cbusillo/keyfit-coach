@@ -61,6 +61,7 @@ open -g -a KeyFit "keyfit://start?device=iPad&lens=wide&fps=120&shutter=0.002&is
 | `keyboard/target?keys=13,0;6,2&also=…&labels=…` | Light keys for an instruction. The `keys` form accepts `also` and `labels`. Use `row=13&col=0` for a single key, or omit the keys to clear them. |
 | `thumb/start?rounds=4&purpose=measure&note=…`, `thumb/stop` | The thumb test. |
 | `lesson/start`, `lesson/stop` | A lesson of about six minutes over the stages open now. |
+| `passage/start`, `passage/stop` | The five-minute typing test on the split keyboard, with a finger report from the headset; results go to `passage-runs.jsonl` in the sessions folder. |
 | `baseline/start`, `baseline/stop` | The five-minute typing baseline on the old keyboard; scores go to `baseline-runs.jsonl` in the sessions folder. |
 | `window/simulate?perSecond=1&seconds=1200` | Practice presses with nobody at the keyboard, for measuring press-window power. |
 | `debug/picture?device=…&folder=…` | One picture and the hands found in it, written to the folder for an alignment check; never part of a session. |

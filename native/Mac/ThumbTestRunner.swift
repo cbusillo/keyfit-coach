@@ -26,6 +26,8 @@ extension Station {
             notice = "The thumb test needs the keyboard drawing: set the firmware folder with keyfit://settings?firmware=<keyfit-coach checkout>."
             return
         }
+        guard passageRun == nil else { return }
+        passageResult = nil
         var random = SystemRandomNumberGenerator()
         let plan = ThumbTest.plan(thumbTargets, rounds: rounds, using: &random)
         let layout = liveKeymap.map { keymap in
@@ -214,9 +216,6 @@ struct ThumbTestView: View {
                 }
             }
             if !station.thumbStep.isEmpty { Text(station.thumbStep).font(.title3) }
-            if station.keysHeld {
-                Label("Practice mode: keys go only to the tutor", systemImage: "lock.fill").foregroundStyle(.orange)
-            }
             ThumbResultsView(station: station)
         }
     }

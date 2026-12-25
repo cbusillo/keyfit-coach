@@ -135,11 +135,15 @@ public struct TutorScreen: Codable, Equatable, Sendable {
     public var keysHeld: Bool
     /// The colour a lit target shows in, 0xRRGGBB, such as the finger that should press it; nil or absent is orange.
     public var targetColors: [String: UInt32]?
+    /// The passage test's text while it runs.
+    public var passage: PassageTest.Line?
 
     public init(
         instruction: String, layer: String, targets: [String], dimTargets: [String], otherTargets: [String], pressed: [String],
-        labels: [String: String], running: Bool, keysHeld: Bool = false, targetColors: [String: UInt32]? = nil
+        labels: [String: String], running: Bool, keysHeld: Bool = false, targetColors: [String: UInt32]? = nil,
+        passage: PassageTest.Line? = nil
     ) {
+        self.passage = passage
         self.targetColors = targetColors
         self.instruction = instruction
         self.layer = layer

@@ -88,8 +88,9 @@ public struct TutorPanel<Controls: View>: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(screen.instruction.isEmpty ? "Start the thumb test when you are ready." : screen.instruction)
-                    .font(.largeTitle).lineLimit(3).minimumScaleFactor(0.4)
+                Text(screen.instruction.isEmpty ? "Start a test when you are ready." : screen.instruction)
+                    .font(screen.passage == nil ? .largeTitle : .body).lineLimit(screen.passage == nil ? 3 : 1).minimumScaleFactor(0.4)
+                if let passage = screen.passage { PassageLineView(line: passage) }
                 Label("Practice mode: keys go only to the tutor", systemImage: "lock.fill")
                     .foregroundStyle(.orange).lineLimit(1).opacity(screen.keysHeld ? 1 : 0)
             }
@@ -101,5 +102,20 @@ public struct TutorPanel<Controls: View>: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, minHeight: Self.controlsHeight, maxHeight: Self.controlsHeight, alignment: .leading)
         }
+    }
+}
+
+/// The passage test's text: the line being typed with its next character marked, and the line after it.
+public struct PassageLineView: View {
+    let line: PassageTest.Line
+
+    public init(line: PassageTest.Line) { self.line = line }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("\(Text(line.done).foregroundStyle(.secondary))\(Text(line.next).bold().underline().foregroundStyle(.orange))\(Text(line.rest))")
+            Text(line.following.isEmpty ? " " : line.following).foregroundStyle(.tertiary)
+        }
+        .font(.title.monospaced()).lineLimit(1).minimumScaleFactor(0.5)
     }
 }
