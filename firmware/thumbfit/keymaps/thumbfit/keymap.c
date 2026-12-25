@@ -130,6 +130,23 @@ static void to_scroll(report_mouse_t *r, float x, float y) {
     r->x = 0; r->y = 0;
 }
 
+// While a mouse button is down the pointer stays put until the ball has clearly moved, so a click is not taken for a
+// drag. In five clicks on December 25 the ball moved up to 17 counts, and in the one drag 1956; 60 is about 1 mm of roll.
+#define DRAG_START_COUNTS 60.0f
+
+static bool holds_still(float x, float y) {
+    static float moved_x = 0, moved_y = 0;
+    static bool  dragging = false;
+    if (!mousekey_get_report().buttons) {
+        moved_x = moved_y = 0;
+        dragging = false;
+        return false;
+    }
+    moved_x += x; moved_y += y;
+    if (hypotf(moved_x, moved_y) >= DRAG_START_COUNTS) dragging = true;
+    return !dragging;
+}
+
 report_mouse_t pointing_device_task_combined_user(report_mouse_t left, report_mouse_t right) {
     float lx, ly, rx, ry;
     rotate(LEFT_BALL_ANGLE, left.x, left.y, &lx, &ly);
@@ -141,8 +158,11 @@ report_mouse_t pointing_device_task_combined_user(report_mouse_t left, report_mo
     // The left ball is off until v2 moves it aside: thumbs on the left keys kept rolling it and switching tabs.
     // Its motion still reaches the console, so the coach can see the thumb rest on it.
     left = (report_mouse_t){0};
+    bool still = holds_still(rx, ry);
     if (drag_scroll) {
         to_scroll(&right, rx, ry);
+    } else if (still) {
+        right.x = right.y = 0;
     } else if (sniping) {
         snipe_x += rx / SNIPE_DIVISOR; snipe_y += ry / SNIPE_DIVISOR;
         right.x = (int8_t)snipe_x; right.y = (int8_t)snipe_y;
