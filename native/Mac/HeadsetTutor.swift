@@ -23,7 +23,8 @@ extension Station {
             layer: layers.indices.contains(layer) ? layers[layer] + " layer" : "Layer \(layer)",
             targets: targets.sorted(), dimTargets: dimTargets.sorted(), otherTargets: otherTargets.sorted(),
             pressed: pressedKeys.sorted(), labels: labels, running: thumbRun != nil || busy, keysHeld: keysHeld,
-            targetColors: targetColors.isEmpty ? nil : targetColors, typing: typingLine
+            targetColors: targetColors.isEmpty ? nil : targetColors, typing: typingLine,
+            bumps: ["F", "J"].compactMap(lessonPosition)
         )
     }
 

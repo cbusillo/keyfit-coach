@@ -67,6 +67,12 @@ public struct KeyboardPictureView: View {
                     : others.contains(key.id) ? .blue : pressed.contains(key.id) ? .green : Self.keyColor
                 context.fill(outline, with: .color(fill))
                 context.stroke(outline, with: .color(targets.contains(key.id) ? lit : .secondary), lineWidth: targets.contains(key.id) ? 3 : 1)
+                if screen.bumps?.contains(key.id) == true {
+                    // Where the key's own bump is: a short bar near its lower edge.
+                    let width = Self.width(key) * scale, center = at(key.center)
+                    let bar = CGRect(x: center.x - width * 0.17, y: center.y + width * 0.33, width: width * 0.34, height: max(2, width * 0.07))
+                    context.fill(Path(roundedRect: bar, cornerRadius: bar.height / 2), with: .color(targets.contains(key.id) ? .black : .primary))
+                }
                 if let label = screen.labels[key.id] {
                     draw(label, at: at(key.center), width: Self.width(key) * scale, onLit: targets.contains(key.id), context: &context)
                 }
