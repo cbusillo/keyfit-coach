@@ -99,6 +99,10 @@ static bool  drag_scroll = false, sniping = false;
 #define POINTER_SPEED_MIN 25
 #define POINTER_SPEED_MAX 800
 static uint16_t speed_pct = 100;
+// Scroll speed in percent, tuned with the same two keys while ; is held. 100 was too fast (December 25).
+#define SCROLL_SPEED_MIN 10
+#define SCROLL_SPEED_MAX 400
+static uint16_t scroll_pct = 40;
 static float    move_x = 0, move_y = 0;
 static float scroll_h = 0, scroll_v = 0, snipe_x = 0, snipe_y = 0;
 // Ball motion and wheel steps since the last console line, for the coach (see "console lines" below).
@@ -115,10 +119,10 @@ static void rotate(float angle_deg, int16_t x, int16_t y, float *ox, float *oy) 
 // so a slightly crooked vertical roll never scrolls sideways.
 static void to_scroll(report_mouse_t *r, float x, float y) {
     if (fabsf(x) > 2.0f * fabsf(y)) {
-        scroll_h += x / SCROLL_DIVISOR;
+        scroll_h += x * scroll_pct / 100.0f / SCROLL_DIVISOR;
         scroll_v = 0;
     } else {
-        scroll_v += -y / SCROLL_DIVISOR;
+        scroll_v += -y * scroll_pct / 100.0f / SCROLL_DIVISOR;
         scroll_h = 0;
     }
     r->h = (int8_t)scroll_h; r->v = (int8_t)scroll_v;
@@ -163,6 +167,7 @@ report_mouse_t pointing_device_task_combined_user(report_mouse_t left, report_mo
 //   MOVE <L|R> <x> <y> <ms>             ball motion (after rotation) summed over the last 50 ms
 //   SCROLL <v> <h> <ms>                 wheel steps sent to the computer over the last 50 ms (right-ball drag scroll)
 //   SPEED <n>%                          pointer speed after U/I on the mouse layer
+//   SCROLLSPEED <n>%                    scroll speed after U/I while ; scrolls
 //   TICK <ms>                           once a second, so the coach knows the board is there and can sync clocks
 //   PRACTICE <0|1> <ms>                 practice mode turning off or on (see KEYFIT_PRACTICE)
 #define MOTION_LINE_MS 50
@@ -368,7 +373,10 @@ void keyboard_post_init_user(void) {
     transaction_register_rpc(USER_SYNC_LEDS, receive_leds);
     set_auto_mouse_enable(true);
     uint32_t saved = eeconfig_read_user();
-    if (saved >= POINTER_SPEED_MIN && saved <= POINTER_SPEED_MAX) speed_pct = saved;
+    // The pointer's speed in the low half, scrolling's in the high half; 0 there from before it could be tuned.
+    uint16_t pointer = saved & 0xFFFF, scroll = saved >> 16;
+    if (pointer >= POINTER_SPEED_MIN && pointer <= POINTER_SPEED_MAX) speed_pct = pointer;
+    if (scroll >= SCROLL_SPEED_MIN && scroll <= SCROLL_SPEED_MAX) scroll_pct = scroll;
 }
 
 bool is_mouse_record_user(uint16_t keycode, keyrecord_t *record) {
@@ -414,11 +422,13 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
         case SPD_DN:
         case SPD_UP:
             if (record->event.pressed) {
-                speed_pct = keycode == SPD_UP ? speed_pct * 5 / 4 : speed_pct * 4 / 5;
-                if (speed_pct < POINTER_SPEED_MIN) speed_pct = POINTER_SPEED_MIN;
-                if (speed_pct > POINTER_SPEED_MAX) speed_pct = POINTER_SPEED_MAX;
-                eeconfig_update_user(speed_pct);
-                uprintf("SPEED %u%%\n", speed_pct);
+                uint16_t *pct = drag_scroll ? &scroll_pct : &speed_pct;
+                uint16_t  min = drag_scroll ? SCROLL_SPEED_MIN : POINTER_SPEED_MIN;
+                uint16_t  max = drag_scroll ? SCROLL_SPEED_MAX : POINTER_SPEED_MAX;
+                *pct = keycode == SPD_UP ? *pct * 5 / 4 : *pct * 4 / 5;
+                *pct = *pct < min ? min : *pct > max ? max : *pct;
+                eeconfig_update_user((uint32_t)scroll_pct << 16 | speed_pct);
+                uprintf("%s %u%%\n", drag_scroll ? "SCROLLSPEED" : "SPEED", *pct);
             }
             return false;
     }
