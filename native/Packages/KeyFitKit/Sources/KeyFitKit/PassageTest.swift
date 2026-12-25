@@ -51,6 +51,29 @@ public enum PassageTest {
         public var following: String
     }
 
+    /// The line around a place in the text; nil past its end.
+    static func line(in text: [Character], lines: [Range<Int>], at index: Int) -> Line? {
+        guard let now = lines.firstIndex(where: { $0.contains(index) }) else { return nil }
+        let range = lines[now]
+        return Line(
+            done: String(text[range.lowerBound ..< index]), next: text[index] == " " ? "␣" : String(text[index]),
+            rest: String(text[(index + 1) ..< range.upperBound]),
+            following: now + 1 < lines.count ? String(text[lines[now + 1]]) : ""
+        )
+    }
+
+    /// Lines broken after spaces, so the text stays still while a line is typed.
+    static func lines(of text: [Character]) -> [Range<Int>] {
+        var lines: [Range<Int>] = [], start = 0
+        while start < text.count {
+            var end = min(start + lineLength, text.count)
+            if end < text.count, let space = text[start ..< end].lastIndex(of: " ") { end = space + 1 }
+            lines.append(start ..< end)
+            start = end
+        }
+        return lines
+    }
+
     public enum Outcome: Equatable, Sendable { case ignored, right, wrong }
 
     public struct Run: Sendable {
@@ -75,7 +98,7 @@ public enum PassageTest {
             self.strokes = strokes
             self.shiftKeys = shiftKeys
             self.ignoredKeys = ignoredKeys
-            lines = Self.lines(of: self.text)
+            lines = PassageTest.lines(of: self.text)
             lastAt = at
             ended = self.text.isEmpty
         }
@@ -123,25 +146,7 @@ public enum PassageTest {
         }
 
         public var line: Line? {
-            guard !ended, let now = lines.firstIndex(where: { $0.contains(index) }) else { return nil }
-            let range = lines[now]
-            return Line(
-                done: String(text[range.lowerBound ..< index]), next: text[index] == " " ? "␣" : String(text[index]),
-                rest: String(text[(index + 1) ..< range.upperBound]),
-                following: now + 1 < lines.count ? String(text[lines[now + 1]]) : ""
-            )
-        }
-
-        /// Lines broken after spaces, so the text stays still while a line is typed.
-        private static func lines(of text: [Character]) -> [Range<Int>] {
-            var lines: [Range<Int>] = [], start = 0
-            while start < text.count {
-                var end = min(start + PassageTest.lineLength, text.count)
-                if end < text.count, let space = text[start ..< end].lastIndex(of: " ") { end = space + 1 }
-                lines.append(start ..< end)
-                start = end
-            }
-            return lines
+            ended ? nil : PassageTest.line(in: text, lines: lines, at: index)
         }
 
         /// The result so far. `meant` gives the finger a key belongs to. Thumb keys are left out of the finger check:

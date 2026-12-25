@@ -52,6 +52,7 @@ struct StatusView: View {
                             if model.screen.running {
                                 // The Mac stops whatever runs, then the recording.
                                 Button("Stop") {
+                                    model.ask("keyfit://baseline/stop")
                                     model.ask("keyfit://passage/stop")
                                     model.ask("keyfit://lesson/stop")
                                     model.ask("keyfit://thumb/stop")
@@ -59,12 +60,16 @@ struct StatusView: View {
                                 }
                             } else {
                                 // A recorded session first, so the headset's hands are in it beside the cameras.
-                                Button("Start the thumb test") {
+                                Button("Start a lesson") {
+                                    model.ask("keyfit://session/start")
+                                    model.ask("keyfit://lesson/start")
+                                }
+                                .buttonStyle(.borderedProminent)
+                                Button("Typing test") { model.ask("keyfit://passage/start") }
+                                Button("Thumb test") {
                                     model.ask("keyfit://session/start")
                                     model.ask("keyfit://thumb/start?rounds=4&purpose=measure&note=Vision%20Pro")
                                 }
-                                .buttonStyle(.borderedProminent)
-                                Button("Start the typing test") { model.ask("keyfit://passage/start") }
                             }
                             Spacer()
                             Text(model.placementNote).font(.footnote).foregroundStyle(.secondary)

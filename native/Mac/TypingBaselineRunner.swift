@@ -64,6 +64,8 @@ extension Station {
     func startBaseline() {
         guard baselineStartMs == nil, thumbRun == nil, !drilling else { return }
         if recorder == nil { startSession() }
+        passageResult = nil
+        lessonStep = ""
         baselineTyped = ""
         baselineCorrections = 0
         baselineKeys = 0
@@ -95,6 +97,16 @@ extension Station {
         fields["session"] = recorder?.folder.lastPathComponent ?? NSNull()
         fields["at"] = ISO8601DateFormatter().string(from: Date())
         append(fields, to: "baseline-runs.jsonl")
+    }
+
+    /// For the headset, where the Mac's own screen is hard to read: the last words typed, then the score.
+    var baselineStep: String {
+        if baselineStartMs != nil {
+            let last = baselineTyped.suffix(40)
+            return last.isEmpty ? "Type this on the Logi, at your normal pace." : "You typed: …\(last)"
+        }
+        guard let score = baselineScore else { return "" }
+        return String(format: "Logi test done: %.0f words a minute, %.0f%% right.", score.wordsPerMinute, score.accuracy * 100)
     }
 
     private func otherKey(usage: Int, pressed: Bool, macMs: Double, productID: Int) {

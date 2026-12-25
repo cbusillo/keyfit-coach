@@ -48,6 +48,37 @@ public enum TypingBaseline {
         )
     }
 
+    private static let characters = Array(passage)
+    private static let lines = PassageTest.lines(of: characters)
+
+    /// The passage's line at the place typing has reached, for the headset.
+    public static func line(typed: String) -> PassageTest.Line? {
+        PassageTest.line(in: characters, lines: lines, at: place(typed: Array(typed), in: characters))
+    }
+
+    /// Where in the passage typing has reached: where its last few words fit best, so a dropped or doubled letter
+    /// does not leave the marker ahead or behind.
+    static func place(typed: [Character], in passage: [Character]) -> Int {
+        let recent = Array(typed.suffix(40))
+        guard !recent.isEmpty else { return 0 }
+        let start = max(0, min(passage.count, typed.count - recent.count - 20))
+        let near = Array(passage[start ..< max(start, min(passage.count, typed.count + 20))])
+        // Edit distance of the recent letters to every stretch of the passage nearby; the stretch may start anywhere.
+        var row = Array(repeating: 0, count: near.count + 1)
+        for i in 1 ... recent.count {
+            var diagonal = row[0]
+            row[0] = i
+            for j in stride(from: 1, through: near.count, by: 1) {
+                let above = row[j]
+                row[j] = min(above + 1, row[j - 1] + 1, diagonal + (recent[i - 1] == near[j - 1] ? 0 : 1))
+                diagonal = above
+            }
+        }
+        // Of equally good places, the one nearest the number of letters typed.
+        let best = row.indices.min { (row[$0], abs(start + $0 - typed.count)) < (row[$1], abs(start + $1 - typed.count)) }!
+        return start + best
+    }
+
     static func editDistance(_ a: [Character], _ b: [Character]) -> Int {
         guard !a.isEmpty else { return b.count }
         var row = Array(0 ... b.count)
