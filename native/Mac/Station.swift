@@ -291,6 +291,8 @@ final class Station {
         keyboard.onConnection = { [weak self] connected in
             guard let self else { return }
             keyboardConnected = connected
+            // A key held as the keyboard went away never says it came up.
+            pressedKeys = []
             boardClock.reset()
             recorder?.note("keyboard", ["connected": connected])
         }
