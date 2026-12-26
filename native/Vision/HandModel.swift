@@ -40,6 +40,7 @@ final class HandModel {
     /// The lit keys drawn over the real keyboard.
     @ObservationIgnored let overlay = KeyOverlay()
     private var power = DevicePower()
+    @ObservationIgnored private let worn = WornWatch()
 
     init(arguments: [String] = ProcessInfo.processInfo.arguments) {
         // Tracking starts at launch unless told otherwise, so nothing on the headset needs a tap.
@@ -127,15 +128,32 @@ final class HandModel {
     func spaceOpened() {
         spaceOpen = true
         HandSides.Side.allCases.forEach(forgetPlacement)
-        start()
+        status = "Waiting to be worn."
+        // No hands from a headset nobody is wearing: one on the desk took something for a hand.
+        worn.start(changed: { [weak self] in $0 ? self?.start() : self?.takenOff() }, problem: { [weak self] in
+            self?.note($0)
+            self?.start()
+        })
     }
 
-    func spaceClosed() {
-        spaceOpen = false
+    private func takenOff() {
+        stopHands()
+        status = "Not being worn."
+        reportTracking()
+        report("not worn")
+    }
+
+    private func stopHands() {
         session?.stop()
         session = nil
         sender?.cancel()
         sender = nil
+    }
+
+    func spaceClosed() {
+        spaceOpen = false
+        worn.stop()
+        stopHands()
         status = wantsTracking ? "The system closed the space; it opens again when the app is in front." : "Stopped."
         reportTracking()
         report("space closed")
@@ -169,6 +187,8 @@ final class HandModel {
             } catch {
                 return note("hand tracking failed to start: \(error.localizedDescription)")
             }
+            // Taken off again meanwhile.
+            guard self.session === session else { return session.stop() }
             status = "Tracking."
             reportTracking()
             report("tracking")

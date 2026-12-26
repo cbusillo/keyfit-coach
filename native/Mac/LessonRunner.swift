@@ -220,8 +220,8 @@ extension Station {
         try? encoder.encode(progress).write(to: lessonProgressURL, options: [.atomic])
     }
 
-    /// Fills in the finger the headset saw press the try's first key, then saves the try. A confident mismatch
-    /// becomes a gentle note (Lessons.fingerNote), never a miss.
+    /// Fills in the finger the headset saw press the try's first key, then saves the try. Nothing is said of it while
+    /// typing: these calls were often wrong, and the review after the lesson, from all presses together, was not.
     private func saveWithFinger(_ trial: Lessons.Trial) {
         var trial = trial
         let first = trial.pressed?.first
@@ -232,10 +232,6 @@ extension Station {
             trial.fingerConfidence = seen.call.confidence
         }
         saveLessonTrial(trial)
-        if lessonRun != nil, let note = Lessons.fingerNote(trial) {
-            lessonCallout = note
-            showLessonStep()
-        }
     }
 
     private func saveLessonTrial(_ trial: Lessons.Trial) {

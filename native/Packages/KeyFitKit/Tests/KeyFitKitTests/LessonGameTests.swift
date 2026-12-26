@@ -82,19 +82,6 @@ struct LessonGameTests {
         #expect(Lessons.onTheSame(tries("key a", true), before + tries("key a", false)) == nil)
     }
 
-    /// Breaks when an unsure or matching finger call makes a note, or a sure different one does not.
-    @Test func aDifferentFingerIsOnlyAGentleNote() {
-        var trial = Self.trial("measure", beforeGlow: true)
-        trial.finger = "index"
-        trial.fingerSeen = "middle"
-        trial.fingerConfidence = 0.5
-        #expect(Lessons.fingerNote(trial) == nil)
-        trial.fingerConfidence = 0.9
-        #expect(Lessons.fingerNote(trial)?.contains("middle") == true)
-        trial.fingerSeen = "index"
-        #expect(Lessons.fingerNote(trial) == nil)
-    }
-
     /// Breaks when the pinky Shift is a slip where the thumb Shift is wanted, counts as knowing the thumb one, or the try does not record which one was used.
     @Test func eitherShiftCountsAndTheOneUsedIsKept() {
         let shift = Lessons.Item(id: "key Shift", prompt: "Shift", keys: ["6,3"])

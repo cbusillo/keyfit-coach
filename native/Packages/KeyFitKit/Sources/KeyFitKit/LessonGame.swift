@@ -82,16 +82,6 @@ extension Lessons {
         }
     }
 
-    /// The finger the headset saw only becomes a gentle note, and only when it differs and the headset is fairly sure:
-    /// the call is not proven yet, so it never changes the score, a best or the glow.
-    public static let fingerNoteConfidence = 0.7
-
-    public static func fingerNote(_ trial: Trial) -> String? {
-        guard let meant = trial.finger, let seen = trial.fingerSeen, seen != meant,
-              (trial.fingerConfidence ?? 0) >= fingerNoteConfidence else { return nil }
-        return "The headset thinks your \(seen) finger pressed that; it's meant for your \(meant) (still checking this)"
-    }
-
     /// "2026-12-08" → "2026-12-07".
     public static func dayBefore(_ day: String) -> String? {
         let format = DateFormatter()
