@@ -134,30 +134,16 @@ public struct TutorPanel<Controls: View>: View {
     }
 }
 
-/// The typing test's sentence, marked in place, with what was typed under each wrong letter.
+/// The typing test's sentence, and under it what has been typed so far with a cursor, wrong letters red.
 public struct TypingLineView: View {
     let line: TypingTest.Line
 
     public init(line: TypingTest.Line) { self.line = line }
 
-    static func text(_ pieces: [TypingTest.Piece]) -> Text {
-        pieces.reduce(Text(verbatim: "")) { Text("\($0)\(text($1))") }
-    }
-
-    private static func text(_ piece: TypingTest.Piece) -> Text {
-        switch piece.state {
-        case .done: Text(piece.text).foregroundStyle(.secondary)
-        case .wrong: Text(piece.text).foregroundStyle(.red).underline()
-        case .skipped: Text(piece.text).foregroundStyle(.red)
-        case .next: Text(piece.text).foregroundStyle(.orange).bold().underline()
-        case .rest: Text(piece.text)
-        }
-    }
-
     public var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Self.text(line.pieces)
-            Text(verbatim: line.below).foregroundStyle(.red)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(verbatim: line.target)
+            Text("\(PromptView.text(line.typed))\(Text(verbatim: "▏").foregroundStyle(.orange))")
         }
         .font(.title.monospaced()).lineLimit(1).minimumScaleFactor(0.5)
     }
@@ -174,6 +160,19 @@ public struct PromptView: View {
     }
 
     public var body: some View {
-        TypingLineView.text(pieces).font(.system(size: size, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.4)
+        Self.text(pieces).font(.system(size: size, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.4)
+    }
+
+    static func text(_ pieces: [TypingTest.Piece]) -> Text {
+        pieces.reduce(Text(verbatim: "")) { Text("\($0)\(text($1))") }
+    }
+
+    private static func text(_ piece: TypingTest.Piece) -> Text {
+        switch piece.state {
+        case .done: Text(piece.text).foregroundStyle(.secondary)
+        case .wrong: Text(piece.text).foregroundStyle(.red).underline()
+        case .next: Text(piece.text).foregroundStyle(.orange).underline()
+        case .rest: Text(piece.text)
+        }
     }
 }

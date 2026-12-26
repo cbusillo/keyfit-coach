@@ -32,8 +32,8 @@ public enum TypingTest {
     /// A stretch of the sentence on screen.
     public struct Piece: Codable, Equatable, Sendable {
         public enum State: String, Codable, Sendable {
-            /// Typed right; typed wrong, or one letter too many; skipped; to type now; still to come.
-            case done, wrong, skipped, next, rest
+            /// Typed right; typed wrong; to type now; still to come.
+            case done, wrong, next, rest
         }
         public var text: String
         public var state: State
@@ -44,54 +44,45 @@ public enum TypingTest {
         }
     }
 
-    /// The sentence as shown: what to type, marked in place, and under each wrong letter the one that was typed.
+    /// What is on screen: the sentence, which never changes, and right under it what has been typed, as a text box
+    /// shows it. Marking the sentence itself was tried first: after a Backspace nothing disappeared, and it was hard to
+    /// tell what had been typed from what was still to type.
     public struct Line: Codable, Equatable, Sendable {
-        public var pieces: [Piece]
-        public var below: String
+        public var target: String
+        public var typed: [Piece]
         /// Something to notice before typing on, such as Caps Lock.
         public var warning: String?
     }
 
-    /// Marks what was typed. Words line up at spaces, so one slip does not turn the rest of the sentence wrong.
-    /// `right` says for each typed letter, in order, whether it was.
-    static func marked(_ target: String, typed: [Character]) -> (line: Line, right: [Bool]) {
-        var line = Line(pieces: [], below: ""), right: [Bool] = []
-        func add(_ character: Character, _ state: Piece.State, typed: Character = " ") {
-            if line.pieces.last?.state == state { line.pieces[line.pieces.count - 1].text.append(character) } else {
-                line.pieces.append(Piece(text: String(character), state: state))
-            }
-            line.below.append(typed)
-        }
+    /// Whether each typed character was right. Words line up at spaces, so one slip does not turn the rest of the
+    /// sentence wrong.
+    static func rightness(_ target: String, typed: [Character]) -> [Bool] {
         let words = target.split(separator: " ").map(Array.init)
-        let given = typed.split(separator: " ").map(Array.init)
-        let current = typed.isEmpty || typed.last == " " ? given.count : given.count - 1
-        for (i, word) in words.enumerated() {
-            let mine = i < given.count ? given[i] : []
-            for (j, letter) in word.enumerated() {
-                if j < mine.count {
-                    right.append(mine[j] == letter)
-                    if mine[j] == letter { add(letter, .done) } else { add(letter, .wrong, typed: mine[j]) }
-                } else {
-                    add(letter, i < current ? .skipped : i == current && j == mine.count ? .next : .rest)
-                }
+        var word = 0, place = 0
+        return typed.map { character in
+            let wanted = word < words.count ? words[word] : []
+            if character == " " {
+                let ended = place > 0 && place >= wanted.count
+                if place > 0 { word += 1 }
+                place = 0
+                return ended
             }
-            for extra in mine.dropFirst(word.count) {
-                right.append(false)
-                add(extra, .wrong, typed: extra)
-            }
-            let isLast = i == words.count - 1, due = i == current && mine.count >= word.count || isLast && i < current
-            if i < current, !isLast {
-                right.append(true)
-                add(" ", .done)
-            } else {
-                add(isLast ? "⏎" : due ? "␣" : " ", due ? .next : .rest)
+            defer { place += 1 }
+            return place < wanted.count && wanted[place] == character
+        }
+    }
+
+    static func line(_ target: String, typed: [Character]) -> Line {
+        var pieces: [Piece] = []
+        for (character, right) in zip(typed, rightness(target, typed: typed)) {
+            let state: Piece.State = right ? .rest : .wrong
+            // A wrong space would show as nothing.
+            let shown = !right && character == " " ? "␣" : character
+            if pieces.last?.state == state { pieces[pieces.count - 1].text.append(shown) } else {
+                pieces.append(Piece(text: String(shown), state: state))
             }
         }
-        for extra in given.dropFirst(words.count).joined() {
-            right.append(false)
-            add(extra, .wrong, typed: extra)
-        }
-        return (line, right)
+        return Line(target: target, typed: pieces)
     }
 
     /// One sentence as it was typed.
@@ -139,8 +130,8 @@ public enum TypingTest {
 
         public var target: String { ended ? "" : TypingTest.sentences[numbers[finished.count]] }
         public var warmingUp: Bool { finished.count < TypingTest.warmUps }
-        private var right: [Bool] { TypingTest.marked(target, typed: typed.map(\.character)).right }
-        public var line: Line? { ended ? nil : TypingTest.marked(target, typed: typed.map(\.character)).line }
+        private var right: [Bool] { TypingTest.rightness(target, typed: typed.map(\.character)) }
+        public var line: Line? { ended ? nil : TypingTest.line(target, typed: typed.map(\.character)) }
         public var handLooksShifted: Bool {
             !ended && !capsLock && right.reversed().prefix { !$0 }.count >= TypingTest.shiftedHand
         }

@@ -24,9 +24,13 @@ extension Station {
     /// A test from the results file, as far as the summary and the choice of sentences need it.
     private struct Earlier: Decodable {
         var keyboard: TypingTestSetup.Keyboard
+        /// How the typing was shown; tests before the text box do not compare with those after.
+        var view: String?
         var wordsPerMinute: Double
         var sentences: [TypingTest.Sentence]
     }
+
+    private static let typingView = "text box"
 
     private var earlierTests: [Earlier] {
         let url = sessionsRoot.appendingPathComponent("typing-tests.jsonl")
@@ -131,6 +135,7 @@ extension Station {
         guard let data = try? JSONEncoder().encode(result), var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return }
         fields["keyboard"] = setup.keyboard.rawValue
+        fields["view"] = Self.typingView
         fields["wordsPerMinute"] = result.wordsPerMinute
         fields["session"] = setup.session ?? NSNull()
         fields["at"] = ISO8601DateFormatter().string(from: Date())
@@ -141,7 +146,7 @@ extension Station {
 
     /// Each keyboard's finished tests: the middle speed, and the range once there are several.
     func refreshTypingHistory() {
-        let tests = earlierTests.filter { $0.sentences.count == TypingTest.scored }
+        let tests = earlierTests.filter { $0.sentences.count == TypingTest.scored && $0.view == Self.typingView }
         typingHistory = TypingTestSetup.Keyboard.allCases.compactMap { keyboard in
             let speeds = tests.filter { $0.keyboard == keyboard }.map(\.wordsPerMinute).sorted()
             guard let first = speeds.first, let last = speeds.last else { return nil }

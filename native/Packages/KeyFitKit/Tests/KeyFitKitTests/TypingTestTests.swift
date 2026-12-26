@@ -23,8 +23,9 @@ struct TypingTestTests {
         return (run, run.target)
     }
 
-    private func texts(_ line: TypingTest.Line, _ state: TypingTest.Piece.State) -> String {
-        line.pieces.filter { $0.state == state }.map(\.text).joined()
+    /// What the text box shows, wrong letters in brackets.
+    private func shown(_ line: TypingTest.Line) -> String {
+        line.typed.map { $0.state == .wrong ? "[\($0.text)]" : $0.text }.joined()
     }
 
     @Test func fixingAMistakeDoesNotChangeTheTotal() throws {
@@ -63,14 +64,20 @@ struct TypingTestTests {
     }
 
     @Test func aSlipMarksOnlyItsOwnWord() {
-        let missing = TypingTest.marked("the bus was late", typed: Array("th bus wss")).line
-        #expect(texts(missing, .skipped) == "e" && texts(missing, .wrong) == "a")
-        #expect(texts(missing, .next) == "␣" && texts(missing, .rest) == "late⏎")
-        #expect(missing.below == "         s       ")
-        let extra = TypingTest.marked("the bus", typed: Array("thee b")).line
-        #expect(texts(extra, .wrong) == "e" && texts(extra, .next) == "u")
-        #expect(texts(TypingTest.marked("the bus", typed: Array("the bus")).line, .next) == "⏎")
-        #expect(texts(TypingTest.marked("the bus", typed: []).line, .next) == "t")
+        func shown(_ typed: String) -> String { self.shown(TypingTest.line("the bus was late", typed: Array(typed))) }
+        #expect(shown("th bus wss la") == "th[␣]bus w[s]s la")
+        #expect(shown("thee bus") == "the[e] bus")
+        #expect(shown("the bus was late x") == "the bus was late [x]")
+        #expect(shown("") == "")
+    }
+
+    /// Breaks when Backspace leaves anything of what it erased, or the sentence to copy changes.
+    @Test func theBoxShowsExactlyWhatIsTyped() {
+        var (run, target) = warmRun()
+        type(&run, String(target.prefix(4)) + "#")
+        #expect(shown(run.line!) == String(target.prefix(4)) + "[#]" && run.line!.target == target)
+        type(&run, "<<")
+        #expect(shown(run.line!) == String(target.prefix(3)) && run.line!.target == target)
     }
 
     @Test func aHandOnTheWrongKeysIsNoticed() {
@@ -88,7 +95,7 @@ struct TypingTestTests {
         type(&run, "The\n")
         #expect(run.finished.isEmpty && run.early)
         run.erase(word: true, at: 0)
-        #expect(texts(run.line!, .next) == String(run.target.first!))
+        #expect(shown(run.line!) == "")
         type(&run, run.target + "\n")
         #expect(run.finished.count == 1 && run.finished[0].erased == 3)
         type(&run, run.target + "\n")

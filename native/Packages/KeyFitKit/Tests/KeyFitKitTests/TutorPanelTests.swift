@@ -23,7 +23,7 @@ import Testing
             (screen(done, layer: "Symbols and numbers", labels: "#1 468 ms"), String(repeating: "Left half placed from 12 presses, 7 mm. ", count: 4)),
         ]
         var typing = screen("Sentence 3 of 15. Read it, type it on the split keyboard, then press Enter.", layer: "Base", keysHeld: true)
-        typing.typing = TypingTest.marked(TypingTest.sentences.max { $0.count < $1.count }!, typed: Array("Tje elevatorr")).line
+        typing.typing = TypingTest.line(TypingTest.sentences.max { $0.count < $1.count }!, typed: Array("Tje elevatorr"))
         var warned = typing
         warned.typing?.warning = "Several wrong in a row. Check that your hands are on the home keys."
         var lesson = screen("Type this. Practice. New best: K in 640 ms. Score 72", layer: "Base", keysHeld: true)
