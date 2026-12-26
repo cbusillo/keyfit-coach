@@ -220,6 +220,8 @@ final class Station {
     @ObservationIgnored var askedFromHeadset = false
     /// What the last lesson began from, until something else begins.
     var lessonBefore: LessonBefore?
+    /// The left ball's trial, by day: `scroll-counts.json` in the sessions folder.
+    @ObservationIgnored var scrollCounts: [String: StrayScrolls]?
     @ObservationIgnored var stillsTask: Task<Void, Never>?
     var activityNote = ""
     var nextStep = NextStep(activity: nil, title: "One moment", reason: "Waiting for the keyboard.")
@@ -425,6 +427,7 @@ final class Station {
                 }
                 if pressed { relayPress("\(row),\(col)", macMs: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                 if pressed {
+                    countScrolls { $0.pressed(ms: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                     lastKey = (row, col)
                     pressedKeys.insert("\(row),\(col)")
                 } else {
@@ -434,6 +437,10 @@ final class Station {
             case let .layer(highest, _, _):
                 currentLayer = highest
                 updateLEDs()
+            case let .scroll(_, _, boardMs):
+                // Holding ; scrolls with the right ball: always meant, and not the ball on trial.
+                if let hold = lessonPosition(";"), pressedKeys.contains(hold) { break }
+                countScrolls { $0.scrolled(ms: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
             case let .move(side, _, _, boardMs):
                 thumbBall(side: side, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
             default:
@@ -1018,5 +1025,23 @@ extension Station {
         fields["clear"] = call.clear
         fields["confidence"] = call.confidence
         recorder?.note("finger", fields)
+    }
+}
+
+extension Station {
+    func countScrolls(_ change: (inout StrayScrolls) -> Void) {
+        let url = sessionsRoot.appendingPathComponent("scroll-counts.json")
+        var counts = scrollCounts ?? (try? JSONDecoder().decode([String: StrayScrolls].self, from: Data(contentsOf: url))) ?? [:]
+        let day = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate])
+        let before = counts[day] ?? StrayScrolls()
+        var now = before
+        change(&now)
+        counts[day] = now
+        scrollCounts = counts
+        // Most key presses change no count.
+        guard now != before else { return }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try? encoder.encode(counts).write(to: url, options: [.atomic])
     }
 }
