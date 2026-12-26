@@ -143,7 +143,13 @@ enum ViaKeyboard {
         deinit { buffer.deallocate() }
     }
 
+    /// The keyboard's answers go to everyone who has it open, so two sessions at once take each other's: two keymap reads together came
+    /// out shifted by a request, and looked like 190 changed keys.
+    private static let oneAtATime = NSLock()
+
     private static func session<T>(_ body: (_ send: ([UInt8]) throws -> [UInt8]) throws -> T) throws -> T {
+        oneAtATime.lock()
+        defer { oneAtATime.unlock() }
         let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
         let matching: [String: Any] = [
             kIOHIDVendorIDKey: vendorID, kIOHIDProductIDKey: productID, kIOHIDPrimaryUsagePageKey: usagePage,
