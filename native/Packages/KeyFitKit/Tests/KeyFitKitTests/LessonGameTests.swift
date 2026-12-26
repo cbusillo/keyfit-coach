@@ -56,12 +56,32 @@ struct LessonGameTests {
         #expect(level?.learned == 1)
     }
 
-    /// Breaks when the end-of-set line misses a rise in score, a new level, a learned item or a new best.
-    @Test func theEndLineNamesWhatImproved() {
-        let line = Lessons.improved(score: 72, same: (80, 74), newBests: [("key f", 400), ("key f", 380)],
-                                    newlyLearned: ["key j"], levelUp: "Top letter row") { $0.replacingOccurrences(of: "key ", with: "").uppercased() }
-        #expect(line == "Score 72. Same keys and words as last time: 80, up from 74. Level up: Top letter row is open. Learned: J. 1 new best.")
-        #expect(Lessons.improved(score: 72, same: nil, newBests: [], newlyLearned: [], levelUp: nil) { $0 } == "Score 72. A steady set.")
+    /// Breaks when the headline passes over a new level, something learned, going better or a key that keeps slipping, in that order.
+    @Test func theHeadlineIsTheOneThingMostWorthKnowing() {
+        let slips = (0 ..< Lessons.slipsWorthNaming).map { _ in Self.trial("measure", beforeGlow: false, wrong: ["x"]) }
+        func result(_ same: (now: Int, before: Int)?, _ learned: [String], _ level: String?, _ trials: [Lessons.Trial]) -> Lessons.Result {
+            Lessons.result(trials, same: same, newBests: [("a", 400), ("a", 380)], newlyLearned: learned, levelUp: level) { "<\($0)>" }
+        }
+        #expect(result((80, 74), ["key j"], "Top letter row", slips).headline.contains("Top letter row"))
+        #expect(result((80, 74), ["key j"], nil, slips).headline.contains("<key j>"))
+        let better = result((80, 74), [], nil, slips), worse = result((74, 80), [], nil, slips), steady = result(nil, [], nil, [])
+        #expect(!better.headline.contains(slips[0].item) && worse.headline.contains(slips[0].item))
+        #expect(steady.headline != worse.headline && steady.score == nil)
+        #expect(better.details.contains { $0.contains("80") && $0.contains("74") })
+    }
+
+    /// Breaks when lessons lit by different rules are compared: a slower light is easier to beat.
+    @Test func setsWithDifferentLightsAreNotCompared() {
+        func set(_ light: Lessons.LightRule?) -> [Lessons.Trial] {
+            (0 ..< Lessons.enoughShared).map { n in
+                var trial = Self.trial("measure", beforeGlow: true)
+                trial.item = "key \(n)"
+                trial.light = light
+                return trial
+            }
+        }
+        #expect(Lessons.onTheSame(set(.own), set(.own)) != nil && Lessons.onTheSame(set(.growing), set(nil)) != nil)
+        #expect(Lessons.onTheSame(set(.own), set(nil)) == nil)
     }
 
     /// Breaks when new letters, or a hard item practised more often, make a set look worse than the one before it.

@@ -158,6 +158,8 @@ final class Station {
     /// finger colour each lit key shows in.
     var lessonRun: Lessons.Run?
     var lessonStep = ""
+    /// What the last lesson showed, until something else begins.
+    var lessonResult: Lessons.Result?
     /// What to type now, shown large.
     var lessonPrompt: String? { lessonRun?.current?.shown }
     /// The word as typed so far, slips red, shown under it as a text box would; nil for a single key.
@@ -926,7 +928,7 @@ final class Station {
         let status: [String: Any] = [
             "macMs": Date().timeIntervalSince1970 * 1000, "devices": devices,
             "session": recorder?.folder.path ?? NSNull(), "notice": notice,
-            "says": [screen.prompt, screen.instruction].compactMap { $0 }.joined(separator: " | "), "next": "\(nextStep.title): \(nextStep.reason)",
+            "says": [screen.prompt, screen.result?.headline, screen.instruction].compactMap { $0 }.joined(separator: " | "), "next": "\(nextStep.title): \(nextStep.reason)",
             "keyboard": ["status": keyboardStatus, "clockErrorMs": boardClock.estimate?.errorMs ?? NSNull()] as [String: Any],
             "keyboard view": [
                 "drawn": drawing?.keys.count ?? 0, "layer": currentLayer, "targets": Array(targets),

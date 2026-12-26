@@ -141,6 +141,10 @@ public struct InstructionView: View {
     private var color: Color? { screen.wrongKey != nil ? .red : screen.typing?.warning != nil ? .orange : nil }
 
     public var body: some View {
+        if let result = screen.result, !screen.running { ResultView(result: result) } else { words }
+    }
+
+    private var words: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let prompt = screen.prompt {
                 PromptView(prompt: prompt, typed: screen.promptTyped).frame(maxWidth: .infinity)
@@ -158,6 +162,35 @@ public struct InstructionView: View {
         .overlay(alignment: .bottom) {
             if let progress = screen.progress { ProgressLine(share: progress).offset(y: 6) }
         }
+    }
+}
+
+/// After a lesson: the score and one plain sentence. What comes next is the button under it.
+struct ResultView: View {
+    let result: Lessons.Result
+    @State private var showsDetails = false
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 28) {
+            if let score = result.score {
+                VStack(spacing: 0) {
+                    Text("\(score)").font(.system(size: 72, weight: .bold, design: .rounded))
+                    Text("score").font(.title3).foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                Text(result.headline).font(.system(size: 34, weight: .semibold)).lineLimit(2).minimumScaleFactor(0.5)
+                if !result.details.isEmpty {
+                    Button("Details") { showsDetails = true }
+                        .popover(isPresented: $showsDetails) {
+                            VStack(alignment: .leading, spacing: 10) { ForEach(result.details, id: \.self) { Text($0) } }
+                                .font(.title3).frame(width: 460, alignment: .leading).padding(24)
+                        }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

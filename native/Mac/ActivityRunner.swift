@@ -14,6 +14,7 @@ extension Station {
         guard !busy, activityTask == nil, let activity = wanted ?? nextStep.activity else { return }
         if thumbRun != nil { stopThumbTest() }
         lessonStep = ""
+        lessonResult = nil
         lessonBefore = nil
         typingResult = nil
         holdResult = ""

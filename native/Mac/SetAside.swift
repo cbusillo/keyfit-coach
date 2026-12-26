@@ -40,6 +40,7 @@ extension Station {
                 let url = sessionsRoot.appendingPathComponent(name)
                 if let data { try data.write(to: url, options: [.atomic]) } else { try? FileManager.default.removeItem(at: url) }
             }
+            lessonResult = nil
             lessonStep = "That lesson does not count."
         } catch {
             notice = "Could not set the lesson aside: \(error)"

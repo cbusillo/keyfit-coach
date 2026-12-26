@@ -58,6 +58,7 @@ extension Station {
         }
         if thumbRun != nil { stopThumbTest() }
         lessonStep = ""
+        lessonResult = nil
         typingResult = nil
         holdResult = ""
         arrowResult = ""

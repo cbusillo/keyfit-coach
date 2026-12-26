@@ -92,7 +92,8 @@ extension Station {
         recorder?.note("lessonStop", ["tries": run.trials.count])
         saveLessonProgress(run.progress)
         lessonRun = nil
-        lessonStep = endLessonSet(run)
+        lessonStep = ""
+        lessonResult = endLessonSet(run)
         targetColors = [:]
         setTargets([])
     }
@@ -145,11 +146,12 @@ extension Station {
             finishing = true
             lessonRun = nil
             saveLessonProgress(run.progress)
-            lessonStep = endLessonSet(run)
+            lessonStep = ""
+            lessonResult = endLessonSet(run)
             targetColors = [:]
             setTargets([])
             try? await Task.sleep(for: .milliseconds(KeyboardPlacement.handLagMs + 500))
-            if let fingers = reviewFingers(spots: splitSpots, halves: true, of: "lesson"), !fingers.others.isEmpty { lessonStep += " " + fingers.line }
+            if let fingers = reviewFingers(spots: splitSpots, halves: true, of: "lesson"), !fingers.others.isEmpty { lessonResult?.details.append(fingers.line) }
             finishing = false
         }
     }
@@ -173,14 +175,14 @@ extension Station {
 
     /// Ends the game side of a set: the streak counts the day once the measured block is through, the score is kept
     /// for the next set to beat, and the line names what improved. A stopped set loses nothing.
-    private func endLessonSet(_ run: Lessons.Run) -> String {
+    private func endLessonSet(_ run: Lessons.Run) -> Lessons.Result {
         var record = loadLessonRecord()
         let score = Lessons.score(run.trials)
         let stages = lessonStages
         let wasOpen = Lessons.openStages(stages, progress: lessonStartProgress)
         let nowOpen = Lessons.openStages(stages, progress: run.progress)
         let learned = run.items.filter { !Lessons.learned(lessonStartProgress[$0.id]) && Lessons.learned(run.progress[$0.id]) }
-        let line = Lessons.improved(score: score, same: lastSet().flatMap { Lessons.onTheSame(run.trials, $0) }, newBests: run.newBests, newlyLearned: learned.map(\.id),
+        let result = Lessons.result(run.trials, same: lastSet().flatMap { Lessons.onTheSame(run.trials, $0) }, newBests: run.newBests, newlyLearned: learned.map(\.id),
                                     levelUp: nowOpen > wasOpen ? stages[nowOpen - 1].name : nil, prompt: prompt)
         if Lessons.measured(run), score != nil {
             let day = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate])
@@ -188,10 +190,10 @@ extension Station {
             record.finishedMs = (record.finishedMs ?? []).suffix(20) + [Self.nowMs]
             saveLessonRecord(record)
         }
-        recorder?.note("lessonSet", ["score": score ?? NSNull(), "line": line, "streak": record.streakDays])
+        recorder?.note("lessonSet", ["score": score ?? NSNull(), "line": result.headline, "details": result.details, "streak": record.streakDays])
         lessonCallout = ""
         refreshLessonLevel(run.progress)
-        return line
+        return result
     }
 
     /// The screen and LEDs: the item to type, and once its glow is due, its next key lit in the finger's colour.
