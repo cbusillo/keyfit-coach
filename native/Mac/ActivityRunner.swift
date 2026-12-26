@@ -52,8 +52,8 @@ extension Station {
             introPrompt = activity == .lesson ? nextLessonTitle : activity.title
             let ask = activity == .wristCheck ? "It keeps 4 pictures of your hands on this Mac for a day. Tap F if that is all right." : "Tap F to start."
             activityNote = ask
-            let quiet = waitsFree ? quietF() : nil
-            defer { if let quiet { NSEvent.removeMonitor(quiet) } }
+            let quiet = waitsFree ? quietWaitingKeys() : nil
+            defer { if let quiet { endQuiet(quiet) } }
             setTargets([home])
             // A new tap, made once the words are there and the keyboard holds its keys.
             drillTap = nil

@@ -36,10 +36,19 @@ extension Station {
         }
     }
 
-    /// Keeps the tap on F, which reaches the Mac while a drill waits, from being typed or beeping in KeyFit's window.
-    func quietF() -> Any? {
+    /// Keeps the tap on F and a held Esc, which reach the Mac while a drill waits, from being typed or beeping in KeyFit's window.
+    func quietWaitingKeys() -> Any? {
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            event.charactersIgnoringModifiers?.lowercased() == "f" && event.modifierFlags.isDisjoint(with: [.command, .control, .option]) ? nil : event
+            ["f", "\u{1B}"].contains(event.charactersIgnoringModifiers?.lowercased()) && event.modifierFlags.isDisjoint(with: [.command, .control, .option]) ? nil : event
+        }
+    }
+
+    /// Only once every key is up: Esc is still down, and repeating, as it ends the wait.
+    func endQuiet(_ monitor: Any) {
+        Task { [weak self] in
+            while let self, !pressedKeys.isEmpty { try? await Task.sleep(for: .milliseconds(50)) }
+            try? await Task.sleep(for: .milliseconds(100))
+            NSEvent.removeMonitor(monitor)
         }
     }
 }
