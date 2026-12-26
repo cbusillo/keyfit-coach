@@ -14,11 +14,15 @@ public struct TrackedHand: Codable, Equatable, Sendable {
     public var world: [[Double]]?
     /// Indexes of points in `world` that the headset placed without seeing them.
     public var inferred: [Int]?
+    /// The forearm's wrist end and elbow end in the same world, from the headset.
+    public var forearm: [[Double]]?
 
     public init(
         landmarks: [[Double]], thumb: ThumbPosture?, trackerLabel: String?, trackerScore: Double?,
-        side: HandSides.Side? = nil, world: [[Double]]? = nil, inferred: [Int]? = nil
+        side: HandSides.Side? = nil, world: [[Double]]? = nil, inferred: [Int]? = nil,
+        forearm: [[Double]]? = nil
     ) {
+        self.forearm = forearm
         self.landmarks = landmarks
         self.thumb = thumb
         self.trackerLabel = trackerLabel

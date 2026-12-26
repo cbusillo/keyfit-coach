@@ -38,6 +38,7 @@ struct StatusView: View {
             Text(model.status).font(.footnote.monospacedDigit())
             Text(model.linkNote).font(.footnote).foregroundStyle(.secondary)
             Spacer()
+            Text(model.placementNote).font(.footnote).foregroundStyle(.secondary)
             Button(model.wantsTracking ? "Pause hand tracking" : "Track hands") { model.wantsTracking.toggle() }.font(.footnote)
         }
     }
@@ -67,11 +68,9 @@ struct StatusView: View {
                                 .buttonStyle(.borderedProminent)
                                 Button("Test: Logi") { model.ask("keyfit://typing/start?keyboard=logi") }
                                 Button("Test: split") { model.ask("keyfit://typing/start?keyboard=split") }
-                                Button("Compare Shift") { model.ask("keyfit://hold/start?question=shift") }
-                                Button("Compare Command") { model.ask("keyfit://hold/start?question=command") }
                             }
                             Spacer()
-                            Text(model.placementNote).font(.footnote).foregroundStyle(.secondary)
+                            Text(model.wristNote).font(.title3.monospacedDigit())
                         }
                         statusRow
                     }

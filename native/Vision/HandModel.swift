@@ -33,6 +33,8 @@ final class HandModel {
     var placementNote = "Type a little with both hands to place the keyboard."
     var pairs: [HandSides.Side: [KeyboardPlacement.Pair]] = [:]
     var missesInARow: [HandSides.Side: Int] = [:]
+    /// How far each wrist is bent, over the last second.
+    private(set) var wristNote = ""
     /// The last second of each hand's joints, for finding the fingertip behind each press.
     let history = HandHistory()
     /// The lit keys drawn over the real keyboard.
@@ -53,6 +55,20 @@ final class HandModel {
                 try? await Task.sleep(for: .seconds(30))
             }
         }
+        Task { [weak self] in
+            while !Task.isCancelled {
+                self?.readWrists()
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+        }
+    }
+
+    private func readWrists() {
+        let words = HandSides.Side.allCases.compactMap { side in
+            WristBend.middle(history.recentBends(side: side)).map { "\(side.rawValue) \($0.words)" }
+        }
+        let note = words.isEmpty ? "" : "Wrists: " + words.joined(separator: "; ")
+        if note != wristNote { wristNote = note }
     }
 
     func note(_ text: String) {
@@ -248,13 +264,20 @@ private final class HandStream: Sendable {
                     world.append([Double(position.x), Double(position.y), Double(position.z)])
                     if !joint.isTracked { inferred.append(index) }
                 }
+                let forearm = [HandSkeleton.JointName.forearmWrist, .forearmArm].map { name -> [Double] in
+                    let position = (anchor.originFromAnchorTransform * skeleton.joint(name).anchorFromJointTransform).columns.3
+                    return [Double(position.x), Double(position.y), Double(position.z)]
+                }
                 let points = world.map { Point3(x: $0[0], y: $0[1], z: $0[2]) }
                 hands.append(TrackedHand(
                     landmarks: [], thumb: thumbPosture(world: points), trackerLabel: nil, trackerScore: nil,
-                    side: side, world: world, inferred: inferred.isEmpty ? nil : inferred
+                    side: side, world: world, inferred: inferred.isEmpty ? nil : inferred,
+                    forearm: forearm
                 ))
             }
-            if let world = hands.first?.world { history.add(side: side, ms: wallMs, points: world) }
+            if let hand = hands.first, let world = hand.world {
+                history.add(side: side, ms: wallMs, points: world, bend: hand.forearm.flatMap { WristBend(side: side, points: world, forearm: $0) })
+            }
             let tracked = !hands.isEmpty
             counts.withLock {
                 $0.updates += 1
