@@ -183,9 +183,9 @@ extension Station {
         let slip = run.slipped.map { key -> String in
             let parts = key.split(separator: ",").compactMap { Int($0) }
             let name = parts.count == 2 ? label(row: parts[0], col: parts[1], layer: 0).components(separatedBy: " / ")[0] : ""
-            return "You pressed \(name.isEmpty ? "another key" : name). Now press the lit key"
+            return "You pressed \(name.isEmpty ? "another key" : name). \(run.extra.isEmpty ? "Now press the lit key" : "Erase it with Backspace")"
         }
-        lessonStep = slip ?? [item.step(typed: run.typed), item.isFix ? "" : block, extras].filter { !$0.isEmpty }.map { $0.hasSuffix(".") ? String($0.dropLast()) : $0 }.joined(separator: ". ")
+        lessonStep = slip ?? [item.step, block, extras].filter { !$0.isEmpty }.map { $0.hasSuffix(".") ? String($0.dropLast()) : $0 }.joined(separator: ". ")
         guard let key = run.wantedKey, run.glowing(at: Self.nowMs) else {
             targetColors = [:]
             setTargets([])
@@ -255,7 +255,7 @@ struct LessonView: View {
                 }
             }
             if !station.lessonLevel.isEmpty { Text(station.lessonLevel).foregroundStyle(.secondary) }
-            if let prompt = station.lessonPrompt { PromptView(pieces: prompt, size: 60) }
+            if let prompt = station.lessonPrompt { PromptView(prompt: prompt, typed: station.lessonTyped) }
             if !station.lessonStep.isEmpty {
                 Text(station.lessonStep).font(.title3).foregroundStyle(station.lessonRun?.slipped == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.red))
             }

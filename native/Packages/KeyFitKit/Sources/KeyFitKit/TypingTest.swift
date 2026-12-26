@@ -32,8 +32,7 @@ public enum TypingTest {
     /// A stretch of the sentence on screen.
     public struct Piece: Codable, Equatable, Sendable {
         public enum State: String, Codable, Sendable {
-            /// Typed right; typed wrong; to type now; still to come.
-            case done, wrong, next, rest
+            case right, wrong
         }
         public var text: String
         public var state: State
@@ -75,7 +74,7 @@ public enum TypingTest {
     static func line(_ target: String, typed: [Character]) -> Line {
         var pieces: [Piece] = []
         for (character, right) in zip(typed, rightness(target, typed: typed)) {
-            let state: Piece.State = right ? .rest : .wrong
+            let state: Piece.State = right ? .right : .wrong
             // A wrong space would show as nothing.
             let shown = !right && character == " " ? "␣" : character
             if pieces.last?.state == state { pieces[pieces.count - 1].text.append(shown) } else {

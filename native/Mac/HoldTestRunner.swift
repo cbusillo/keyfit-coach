@@ -6,16 +6,21 @@ import SwiftUI
 /// mode keeps the keys from the Mac, so each key is tried where it is, whatever it does now. Every try and the verdict
 /// go into `hold-tests.jsonl` in the sessions folder.
 extension Station {
-    /// Shift where it is or on the Tab thumb key, and Command on the left pinky or on the Sym thumb key.
+    /// For capitals: the right pinky Shift held, or the thumb key now Tab tapped first. Holding either left thumb key
+    /// dragged the left hand 13 to 20 mm off home (December 26). For Command: the left pinky or the Sym thumb key, held.
     func holdQuestion(_ name: String) -> HoldTest.Question? {
-        let pinkyCommand = drawing?.keys.first { $0.angle == nil && label(row: $0.row, col: $0.col, layer: 0) == "Cmd" }?.id
-        let setup: (choices: [(String, String?)], letters: String) = name == "command"
-            ? ([("Pinky Command", pinkyCommand), ("Sym key", lessonPosition("Sym"))], "cvxzaswqtf")
-            : ([("Shift key", lessonPosition("Shift")), ("Tab key", lessonPosition("Tab"))], "qwertadgzv")
-        let choices = setup.choices.compactMap { name, key in key.map { HoldTest.Choice(name: name, key: $0) } }
-        let letters = setup.letters.compactMap { letter in lessonPosition(String(letter)).map { (letter.uppercased(), $0) } }
-        guard choices.count == 2, letters.count == setup.letters.count else { return nil }
-        return HoldTest.Question(name: name, choices: choices, letters: Dictionary(uniqueKeysWithValues: letters))
+        func pinky(_ label: String, _ side: HandSides.Side) -> String? {
+            drawing?.keys.first { $0.angle == nil && $0.side == side && self.label(row: $0.row, col: $0.col, layer: 0) == label }?.id
+        }
+        let command = name == "command"
+        let setup: [(name: String, key: String?, held: Bool)] = command
+            ? [("Pinky Command, held", pinky("Cmd", .left), true), ("Sym key, held", lessonPosition("Sym"), true)]
+            : [("Right pinky Shift, held", pinky("Shift", .right), true), ("Tab key, tapped first", lessonPosition("Tab"), false)]
+        let choices = setup.compactMap { choice in choice.key.map { HoldTest.Choice(name: choice.name, key: $0, held: choice.held) } }
+        let wanted = command ? "cvxzaswqtr" : "qwertadgzv"
+        let letters = wanted.compactMap { letter in lessonPosition(String(letter)).map { (String(letter), $0) } }
+        guard choices.count == 2, letters.count == wanted.count, let home = lessonPosition("F") else { return nil }
+        return HoldTest.Question(name: name, choices: choices, letters: Dictionary(uniqueKeysWithValues: letters), home: home)
     }
 
     /// keyfit://hold/start?question=shift|command, hold/stop.
@@ -32,7 +37,7 @@ extension Station {
         thumbFrames = [:]
         if recorder == nil { startSession() }
         var random = SystemRandomNumberGenerator()
-        holdRun = HoldTest.Run(question: question, at: Self.nowMs, using: &random)
+        holdRun = HoldTest.Run(question: question, using: &random)
         holdWrists = [:]
         recorder?.note("holdStart", ["question": name])
         showHoldStep()
@@ -97,25 +102,30 @@ extension Station {
 
     private func showHoldStep() {
         guard let run = holdRun else { return }
-        guard let (choice, letter) = run.current, run.ready, let key = run.question.letters[letter] else {
+        targetColors = [:]
+        guard let (choice, letter) = run.current, let key = run.question.letters[letter] else {
             setTargets([])
             return
         }
-        targetColors = [:]
+        guard run.ready else {
+            setTargets([run.question.home])
+            return
+        }
         setTargets([choice.key], others: [key])
     }
 
     /// The words on screen while it runs, and the result after.
     var holdStep: String {
         guard let run = holdRun else { return holdResult }
-        guard let (_, letter) = run.current else { return "Done. Working out the result." }
-        guard run.ready else { return "Let go of every key." }
-        return "Hold the orange key and press \(letter). \(run.trials.count + 1) of \(run.plan.count)"
+        guard let (choice, letter) = run.current else { return "Done. Working out the result." }
+        let count = "\(run.trials.count + 1) of \(run.plan.count)"
+        guard run.ready else { return "Settle on the home row, then tap F. \(count)" }
+        return (choice.held ? "Hold the orange key and press \(letter). " : "Tap the orange key, let go, then press \(letter). ") + count
     }
 
-    var holdPrompt: [TypingTest.Piece]? {
-        guard let run = holdRun, run.ready, let (_, letter) = run.current else { return nil }
-        return [TypingTest.Piece(text: letter, state: .rest)]
+    var holdPrompt: String? {
+        guard let run = holdRun, let (_, letter) = run.current else { return nil }
+        return run.ready ? letter : "f"
     }
 }
 
@@ -127,7 +137,7 @@ struct HoldTestView: View {
             HStack {
                 Text("Compare key positions").font(.headline)
                 if station.holdRun == nil {
-                    Button("Shift: here or on Tab") { station.startHoldTest("shift") }.disabled(station.busy)
+                    Button("Shift: hold or tap") { station.startHoldTest("shift") }.disabled(station.busy)
                     Button("Command: pinky or Sym key") { station.startHoldTest("command") }.disabled(station.busy)
                     Text("40 tries, about 2 minutes").foregroundStyle(.secondary)
                 } else {

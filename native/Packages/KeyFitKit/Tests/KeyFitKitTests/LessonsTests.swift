@@ -16,7 +16,7 @@ struct LessonsTests {
         return all.firstIndex(of: label).map { "1,\($0)" }
     }
 
-    /// Breaks when a letter is never taught, or a word or fix asks for a key no earlier stage taught.
+    /// Breaks when a letter is never taught, or a word asks for a key no earlier stage taught.
     @Test func everyStageUsesOnlyKeysAlreadyTaught() {
         let stages = Lessons.stages(position: Self.position)
         var taught = Set<String>()
@@ -28,25 +28,29 @@ struct LessonsTests {
         #expect(stages.flatMap(\.items).count == Set(stages.flatMap(\.items).map(\.id)).count)
     }
 
-    /// Breaks when a fix does not erase exactly the wrong letters and type the rest of the word.
-    @Test func aFixErasesTheWrongLettersOnly() throws {
-        let fix = try #require(Lessons.stages { $0 }.flatMap(\.items).first { $0.id == "fix had" })
-        #expect(fix.isFix && fix.keys == ["Bksp", "Bksp", "a", "d", "Space"])
+    /// Breaks when a slip in a word vanishes by itself, or the word can go on over it.
+    @Test func aSlipInAWordStaysUntilErased() {
+        let word = Lessons.Item(id: "word as", prompt: "as", keys: ["1,0", "1,1"], word: "as")
+        var random = Fixed()
+        var run = Lessons.Run(items: [word], progress: [:], at: 0, today: "d", eraseKey: "9,9")
+        run.next(at: 0, using: &random)
+        for key in ["1,0", "1,5", "1,1"] { _ = run.press(key, at: 100) }
+        #expect(run.extra == ["1,5", "1,1"] && run.wantedKey == "9,9" && run.glowing(at: 100))
+        _ = run.press("9,9", at: 200)
+        _ = run.press("9,9", at: 300)
+        #expect(run.extra.isEmpty && run.typed == 1 && run.wantedKey == "1,1")
+        let done = run.press("1,1", at: 400)
+        #expect(done)
+        #expect(run.trials.last?.wrong == ["1,5", "1,1"] && run.trials.last?.pressed == ["1,0", "1,1"])
+        #expect(run.progress["word as"]?.recent == [false])
     }
 
-    /// Breaks when a fix or word does not show the letters to erase, then the one to type next.
-    @Test func aFixShowsEachStep() throws {
+    /// Breaks when a named key is shown as a word, or a letter as a capital, which reads as Shift.
+    @Test func keysAreShownAsKeys() throws {
         let items = Lessons.stages { $0 }.flatMap(\.items)
-        let fix = try #require(items.first { $0.id == "fix had" })
-        func shown(_ item: Lessons.Item, _ typed: Int) -> String {
-            item.pieces(typed: typed).map { $0.state == .wrong ? "-\($0.text)" : $0.state == .next ? "[\($0.text)]" : $0.text }.joined()
-        }
-        #expect((0 ..< fix.keys.count).map { shown(fix, $0) } == ["h-sd", "h-s", "h[a]d␣", "ha[d]␣", "had[␣]"])
-        #expect(fix.step(typed: 0).contains("2 times") && fix.step(typed: 1).contains("once") && fix.step(typed: 4).contains("Space"))
-        let word = try #require(items.first { $0.id == "word ask" })
-        #expect((0 ..< word.keys.count).map { shown(word, $0) } == ["[a]sk␣", "a[s]k␣", "as[k]␣", "ask[␣]"])
-        #expect(shown(try #require(items.first { $0.id == "key a" }), 0) == "A")
-        #expect(shown(try #require(items.first { $0.id == "key Space" }), 0) == "[ Space ]")
+        #expect(try #require(items.first { $0.id == "key a" }).shown == "a")
+        #expect(try #require(items.first { $0.id == "key Space" }).shown == "[ Space ]")
+        #expect(try #require(items.first { $0.id == "word ask" }).shown == "ask")
     }
 
     /// Breaks when a slip is not shown until it is put right, or one leaves an item with no chance to be learned the same day.

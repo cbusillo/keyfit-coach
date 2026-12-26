@@ -135,7 +135,18 @@ final class Station {
     var lessonRun: Lessons.Run?
     var lessonStep = ""
     /// What to type now, shown large.
-    var lessonPrompt: [TypingTest.Piece]? { lessonRun.flatMap { run in run.current?.pieces(typed: run.typed) } }
+    var lessonPrompt: String? { lessonRun?.current?.shown }
+    /// The word as typed so far, slips red, shown under it as a text box would; nil for a single key.
+    var lessonTyped: [TypingTest.Piece]? {
+        guard let run = lessonRun, let word = run.current?.word else { return nil }
+        let slips = run.extra.map { key -> String in
+            let parts = key.split(separator: ",").compactMap { Int($0) }
+            let name = parts.count == 2 ? label(row: parts[0], col: parts[1], layer: 0) : ""
+            return name.count == 1 ? name.lowercased() : name.hasPrefix("Space") ? "␣" : "▯"
+        }
+        return [TypingTest.Piece(text: String(word.prefix(run.typed)), state: .right), TypingTest.Piece(text: slips.joined(), state: .wrong)]
+            .filter { !$0.text.isEmpty }
+    }
     var lessonStageNames: [String] = []
     /// The level line and streak for the lesson panel and the headset line.
     var lessonLevel = ""

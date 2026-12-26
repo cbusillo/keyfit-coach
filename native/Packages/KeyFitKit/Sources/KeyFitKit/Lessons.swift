@@ -1,7 +1,7 @@
 import Foundation
 
 /// Basic-typing lessons (cbusillo/keyfit-coach#32's design, with its proposed defaults while its four questions are
-/// open): stages from the home row to common words, each item a key, a word or a slip to fix; the target lights late, only after a
+/// open): stages from the home row to common words, each item a key or a word; the target lights late, only after a
 /// delay that grows as the item is learned (late glow); the first try of each item each day gets no glow at all
 /// (cold recall); and a set is about six minutes, a minute of warm-up, a shuffled measured block, then practice
 /// weighted toward slow or wrong items.
@@ -11,55 +11,19 @@ public enum Lessons {
         public var id: String
         public var prompt: String
         public var keys: [String]
-        /// The word to type, and for a fix the slip on screen to turn into it. nil for a single key.
+        /// The word to type; nil for a single key.
         public var word: String?
-        public var slip: String?
 
-        public init(id: String, prompt: String, keys: [String], word: String? = nil, slip: String? = nil) {
+        public init(id: String, prompt: String, keys: [String], word: String? = nil) {
             self.word = word
-            self.slip = slip
             self.id = id
             self.prompt = prompt
             self.keys = keys
         }
 
-        /// Wrong letters to erase and type again, rather than something to type.
-        public var isFix: Bool { slip != nil }
-
-        /// Letters the slip and the word start with alike, and how many Backspaces take the slip back to them.
-        private var kept: Int { slip.map { zip($0, word ?? "").prefix { $0 == $1 }.count } ?? 0 }
-        private func erasesLeft(_ typed: Int) -> Int { max(0, (slip?.count ?? 0) - kept - typed) }
-
-        /// What to show large after `typed` of its keys: the letters done, the one to type now, and in a fix the wrong
-        /// ones still to erase.
-        public func pieces(typed: Int) -> [TypingTest.Piece] {
-            // A named key looks like a key: shown bare, "Space" was typed out as a word.
-            guard let word else { return [TypingTest.Piece(text: prompt.count == 1 ? prompt : "[ \(prompt) ]", state: .rest)] }
-            var pieces: [TypingTest.Piece] = []
-            func add(_ text: some StringProtocol, _ state: TypingTest.Piece.State) {
-                if !text.isEmpty { pieces.append(TypingTest.Piece(text: String(text), state: state)) }
-            }
-            if let slip, erasesLeft(typed) > 0 {
-                let shown = slip.dropLast(typed)
-                add(shown.prefix(kept), .done)
-                add(shown.dropFirst(kept), .wrong)
-                return pieces
-            }
-            let done = typed - (slip.map { $0.count - kept } ?? 0) + kept
-            let all = word + (keys.count > (slip.map { $0.count - kept } ?? 0) + word.count - kept ? "␣" : "")
-            add(all.prefix(done), .done)
-            add(all.dropFirst(done).prefix(1), .next)
-            add(all.dropFirst(done + 1), .rest)
-            return pieces
-        }
-
-        /// What to do now, in words.
-        public func step(typed: Int) -> String {
-            guard let word, isFix else { return word != nil ? "Type this word, then Space" : prompt.count == 1 ? "Type this key" : "Press the \(prompt) key" }
-            let left = erasesLeft(typed)
-            if left > 0 { return "This should say \"\(word)\". Press Backspace \(left == 1 ? "once" : "\(left) times")." }
-            return typed < keys.count - 1 ? "Now type the marked letter." : "Now press Space."
-        }
+        /// What to type, shown large. A named key looks like a key: shown bare, "Space" was typed out as a word.
+        public var shown: String { word ?? (prompt.count == 1 ? prompt : "[ \(prompt) ]") }
+        public var step: String { word != nil ? "Type this word, then Space" : prompt.count == 1 ? "Type this key" : "Press the \(prompt) key" }
     }
 
     public struct Stage: Equatable, Sendable {
@@ -69,20 +33,18 @@ public enum Lessons {
 
     /// The letter rows with the keys typing needs beside them, and after each row the words it makes possible. Space
     /// and Backspace come first: they are in every word and every correction, and the thumbs have to learn them.
-    /// Words end with their Space. A fix shows a slip, to erase with Backspace and type right: correcting is a skill of
-    /// its own here, but nobody is asked to make a mistake on purpose.
-    static let plan: [(name: String, keys: [String], words: [String], fixes: [(slip: String, word: String)])] = [
-        ("Home row", "asdfghjkl;".map(String.init) + ["Space", "Bksp"], [], []),
-        ("Home-row words", [], ["as", "ask", "add", "all", "dad", "had", "has", "half", "glass", "flag"],
-         [("asj", "ask"), ("hsd", "had"), ("glasd", "glass")]),
-        ("Top letter row", "qwertyuiop".map(String.init) + ["Shift"], [], []),
-        ("Home and top words", [], ["the", "you", "are", "that", "this", "were", "said", "they", "just", "would", "their", "people"],
-         [("thr", "the"), ("yiu", "you"), ("thay", "they")]),
-        ("Bottom letter row", "zxcvbnm,./'".map(String.init) + ["Enter", "Tab", "Esc"], [], []),
+    /// Words end with their Space. Correcting is practised on real slips only: made-up ones were tried on December 25,
+    /// and the wrong letter on screen was typed again after it had been erased.
+    static let plan: [(name: String, keys: [String], words: [String])] = [
+        ("Home row", "asdfghjkl;".map(String.init) + ["Space", "Bksp"], []),
+        ("Home-row words", [], ["as", "ask", "add", "all", "dad", "had", "has", "half", "glass", "flag"]),
+        ("Top letter row", "qwertyuiop".map(String.init) + ["Shift"], []),
+        ("Home and top words", [], ["the", "you", "are", "that", "this", "were", "said", "they", "just", "would", "their", "people"]),
+        ("Bottom letter row", "zxcvbnm,./'".map(String.init) + ["Enter", "Tab", "Esc"], []),
         ("Common words", [], [
             "and", "for", "not", "but", "can", "one", "out", "get", "him", "how", "new", "now", "with", "have", "from", "will", "what",
             "when", "come", "back", "much", "very", "been", "make", "even", "next", "zoom",
-        ], [("anf", "and"), ("cam", "can"), ("fron", "from"), ("bacj", "back")]),
+        ]),
     ]
 
     /// The stages, from where each label sits on the base layer. `position` gives "row,col" for a key's label
@@ -96,18 +58,12 @@ public enum Lessons {
         let space = position("Space").map { [$0] } ?? []
         return plan.map { stage in
             let keys = stage.keys.compactMap { label in
-                position(label).map { Item(id: "key \(label)", prompt: label.count == 1 ? label.uppercased() : label, keys: [$0]) }
+                position(label).map { Item(id: "key \(label)", prompt: label, keys: [$0]) }
             }
             let words = stage.words.compactMap { word in
                 places(word).map { Item(id: "word \(word)", prompt: word, keys: $0 + space, word: word) }
             }
-            let fixes = stage.fixes.compactMap { fix -> Item? in
-                let kept = zip(fix.slip, fix.word).prefix { $0 == $1 }.count
-                guard let erase = position("Bksp"), let retype = places(fix.word.dropFirst(kept)) else { return nil }
-                return Item(id: "fix \(fix.word)", prompt: "fixing \(fix.word)",
-                            keys: Array(repeating: erase, count: fix.slip.count - kept) + retype + space, word: fix.word, slip: fix.slip)
-            }
-            return Stage(name: stage.name, items: keys + words + fixes)
+            return Stage(name: stage.name, items: keys + words)
         }.filter { !$0.items.isEmpty }
     }
 
@@ -197,6 +153,8 @@ public enum Lessons {
         private let sameAs: [String: Set<String>]
         private let eraseKey: String?
         private var wrong: [String] = []
+        /// Wrong keys in the word so far, still to erase.
+        public private(set) var extra: [String] = []
         /// The wrong key just pressed, until the right one or Backspace follows it.
         public private(set) var slipped: String?
         private var aided = false
@@ -205,7 +163,8 @@ public enum Lessons {
         private let today: String
 
         /// `sameAs` lists, per key, the other keys with the same label: pressing one of them counts as the key.
-        /// `eraseKey` is Backspace: reaching for it after a slip is right anywhere else, so here it is not another slip.
+        /// `eraseKey` is Backspace. In a word a slip stays until it is erased, as in any text; a single key's slip is not
+        /// kept, and reaching for Backspace after it is not another slip.
         public init(items: [Item], progress: [String: Progress], at: Double, today: String, sameAs: [String: Set<String>] = [:],
                     eraseKey: String? = nil) {
             self.eraseKey = eraseKey
@@ -241,6 +200,8 @@ public enum Lessons {
             typed = 0
             pressed = []
             wrong = []
+            extra = []
+            slipped = nil
             aided = false
             shownAt = at
             let p = progress[item.id] ?? Progress()
@@ -250,12 +211,34 @@ public enum Lessons {
         }
 
         public func glowing(at: Double) -> Bool { current != nil && at >= glowAt }
-        /// The key wanted next.
-        public var wantedKey: String? { current.flatMap { typed < $0.keys.count ? $0.keys[typed] : nil } }
+        /// The key wanted next: Backspace while a word has a slip to erase.
+        public var wantedKey: String? {
+            extra.isEmpty ? current.flatMap { typed < $0.keys.count ? $0.keys[typed] : nil } : eraseKey
+        }
 
         /// A key went down. Returns true when it finished the item.
         public mutating func press(_ key: String, at: Double) -> Bool {
             guard let item = current, let wanted = wantedKey else { return false }
+            if item.word != nil, let eraseKey {
+                if key == eraseKey {
+                    if extra.isEmpty {
+                        // Nothing wrong to erase: it takes a right letter, as it would in any text.
+                        if typed > 0 { typed -= 1; pressed.removeLast() }
+                    } else {
+                        extra.removeLast()
+                    }
+                    slipped = nil
+                    glowAt = wrong.isEmpty ? at + wait : at
+                    return false
+                }
+                if !extra.isEmpty || key != wanted && sameAs[wanted]?.contains(key) != true {
+                    extra.append(key)
+                    wrong.append(key)
+                    slipped = key
+                    glowAt = min(glowAt, at)
+                    return false
+                }
+            }
             guard key == wanted || sameAs[wanted]?.contains(key) == true else {
                 if key == eraseKey, !wrong.isEmpty {
                     slipped = nil

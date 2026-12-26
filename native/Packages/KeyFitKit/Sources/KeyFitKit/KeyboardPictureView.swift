@@ -114,7 +114,7 @@ public struct TutorPanel<Controls: View>: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 if let prompt = screen.prompt {
-                    PromptView(pieces: prompt, size: 72).frame(maxWidth: .infinity)
+                    PromptView(prompt: prompt, typed: screen.promptTyped).frame(maxWidth: .infinity)
                 }
                 Text(screen.typing?.warning ?? (screen.instruction.isEmpty ? "Start a lesson or a test when you are ready." : screen.instruction))
                     .font(screen.prompt != nil ? .title2 : screen.typing == nil ? .largeTitle : screen.typing?.warning == nil ? .title3 : .title2.bold()).lineLimit(screen.typing == nil && screen.prompt == nil ? 3 : 1).minimumScaleFactor(0.4)
@@ -149,30 +149,31 @@ public struct TypingLineView: View {
     }
 }
 
-/// The key or word a lesson asks for, large, with the letters done, due and wrong marked.
+/// The key or word a lesson asks for, large, and under a word what has been typed of it.
 public struct PromptView: View {
-    let pieces: [TypingTest.Piece]
-    let size: CGFloat
+    let prompt: String
+    let typed: [TypingTest.Piece]?
 
-    public init(pieces: [TypingTest.Piece], size: CGFloat) {
-        self.pieces = pieces
-        self.size = size
+    public init(prompt: String, typed: [TypingTest.Piece]?) {
+        self.prompt = prompt
+        self.typed = typed
     }
 
     public var body: some View {
-        Self.text(pieces).font(.system(size: size, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.4)
+        if let typed {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(verbatim: prompt)
+                Text("\(Self.text(typed))\(Text(verbatim: "▏").foregroundStyle(.orange))")
+            }
+            .font(.system(size: 36, weight: .bold, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.4)
+        } else {
+            Text(verbatim: prompt).font(.system(size: 72, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.4)
+        }
     }
 
     static func text(_ pieces: [TypingTest.Piece]) -> Text {
-        pieces.reduce(Text(verbatim: "")) { Text("\($0)\(text($1))") }
-    }
-
-    private static func text(_ piece: TypingTest.Piece) -> Text {
-        switch piece.state {
-        case .done: Text(piece.text).foregroundStyle(.secondary)
-        case .wrong: Text(piece.text).foregroundStyle(.red).underline()
-        case .next: Text(piece.text).foregroundStyle(.orange).underline()
-        case .rest: Text(piece.text)
+        pieces.reduce(Text(verbatim: "")) { all, piece in
+            Text("\(all)\(piece.state == .wrong ? Text(verbatim: piece.text).foregroundStyle(.red).underline() : Text(verbatim: piece.text))")
         }
     }
 }

@@ -4,8 +4,8 @@ import Testing
 /// Breaks when the hold test counts a press without its key held, or moves a key without clear evidence.
 struct HoldTestTests {
     private let question = HoldTest.Question(
-        name: "Shift", choices: [HoldTest.Choice(name: "Now", key: "now"), HoldTest.Choice(name: "Other", key: "other")],
-        letters: Dictionary(uniqueKeysWithValues: "qwertasdfg".map { (String($0), "key \($0)") })
+        name: "Shift", choices: [HoldTest.Choice(name: "Now", key: "now"), HoldTest.Choice(name: "Other", key: "other", held: false)],
+        letters: Dictionary(uniqueKeysWithValues: "qwertasdfg".map { (String($0), "key \($0)") }), home: "home"
     )
 
     /// Every trial done, taking `ms(choice, index of the letter)` with the wrist moving `wrist` millimetres.
@@ -18,29 +18,51 @@ struct HoldTestTests {
         }
     }
 
-    @Test func aTryNeedsTheKeyHeldAndStartsWithEveryKeyUp() {
+    /// Taps keys one after another, a tenth of a second each; returns whether the last one finished a try.
+    private func tap(_ run: inout HoldTest.Run, _ keys: [String], from: Double) -> Bool {
+        var done = false
+        for (i, key) in keys.enumerated() {
+            done = run.key(key, pressed: true, at: from + Double(i) * 100)
+            _ = run.key(key, pressed: false, at: from + Double(i) * 100 + 50)
+        }
+        return done
+    }
+
+    @Test func aHeldKeyMustBeDownAndEveryTryStartsFromHome() {
         var random = SystemRandomNumberGenerator()
-        var run = HoldTest.Run(question: question, at: 0, using: &random)
-        #expect(run.plan.count == 40)
-        let (choice, letter) = run.current!
-        let key = question.letters[letter]!
-        #expect(choice.key == "now")
-        let early = run.key(key, pressed: true, at: 100)
-        #expect(!early)
-        _ = run.key(key, pressed: false, at: 150)
-        _ = run.key(choice.key, pressed: true, at: 200)
-        let held = run.key(key, pressed: true, at: 500)
-        #expect(held)
-        #expect(run.trials[0].ms == 500 && run.trials[0].slips == 1)
-        _ = run.key(key, pressed: false, at: 600)
-        #expect(!run.ready)
-        _ = run.key(choice.key, pressed: false, at: 700)
+        var run = HoldTest.Run(question: question, using: &random)
+        #expect(run.plan.count == 40 && !run.ready)
+        let letter = question.letters[run.current!.letter]!
+        // Before the start nothing counts, not even a slip.
+        let early = tap(&run, ["now", letter], from: 0)
+        #expect(!early && !run.ready)
+        _ = tap(&run, ["home"], from: 950)
         #expect(run.ready)
-        _ = run.key(run.current!.choice.key, pressed: true, at: 800)
-        let next = question.letters[run.current!.letter]!
-        let second = run.key(next, pressed: true, at: 1000)
-        #expect(second)
-        #expect(run.trials[1].ms == 300 && run.trials[1].slips == 0)
+        let tapped = tap(&run, ["now", letter], from: 1100)
+        #expect(!tapped)
+        _ = run.key("now", pressed: true, at: 1300)
+        let held = run.key(letter, pressed: true, at: 1500)
+        #expect(held && !run.ready)
+        #expect(run.trials[0].ms == 500 && run.trials[0].slips == 1)
+    }
+
+    @Test func aTappedKeyNeedNotBeDown() {
+        var random = SystemRandomNumberGenerator()
+        var run = HoldTest.Run(question: question, using: &random)
+        for i in 0 ..< 10 {
+            let letter = question.letters[run.current!.letter]!
+            _ = tap(&run, ["home"], from: Double(i) * 1000)
+            _ = run.key("now", pressed: true, at: Double(i) * 1000 + 100)
+            _ = tap(&run, [letter], from: Double(i) * 1000 + 200)
+            _ = run.key("now", pressed: false, at: Double(i) * 1000 + 300)
+        }
+        #expect(run.current!.choice.name == "Other")
+        let letter = question.letters[run.current!.letter]!
+        _ = tap(&run, ["home"], from: 20000)
+        let untapped = tap(&run, [letter], from: 20100)
+        #expect(!untapped)
+        let done = tap(&run, ["other", letter], from: 20300)
+        #expect(done)
     }
 
     @Test func aKeyMovesOnlyOnClearEvidence() throws {

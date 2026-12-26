@@ -24,7 +24,7 @@ extension Station {
             targets: targets.sorted(), dimTargets: dimTargets.sorted(), otherTargets: otherTargets.sorted(),
             pressed: pressedKeys.sorted(), labels: labels, running: thumbRun != nil || busy, keysHeld: keysHeld,
             targetColors: targetColors.isEmpty ? nil : targetColors, typing: typingLine,
-            wrongKey: lessonRun?.slipped, prompt: lessonPrompt ?? holdPrompt, bumps: ["F", "J"].compactMap(lessonPosition)
+            wrongKey: lessonRun?.slipped, prompt: lessonPrompt ?? holdPrompt, promptTyped: lessonTyped, bumps: ["F", "J"].compactMap(lessonPosition)
         )
     }
 

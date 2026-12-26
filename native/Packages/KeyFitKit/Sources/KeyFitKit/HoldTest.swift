@@ -1,18 +1,22 @@
 import Foundation
 
-/// Which of two keys is better to hold while typing letters, such as Shift for
-/// capitals. The thumb test times a tap on its own; a held key also has to leave the hand free to reach. Both keys
-/// are tried where they are, whatever they do now, so nothing has to move to find out.
+/// Which of two ways to use a key with letters is better, such as Shift for capitals: held while the letter is typed,
+/// or tapped before it. The thumb test times a tap on its own; a held key also has to leave the hand free to reach.
+/// Keys are tried where they are, whatever they do now, so nothing has to move to find out. Every try starts from a
+/// tap on F: without it, on December 26, the hand never got back to the home row and the whole test felt like reaching.
 ///
 /// The rule is fixed before the test: the key in use now stays unless the other one is better on most letters.
 public enum HoldTest {
     public struct Choice: Codable, Equatable, Sendable {
         public var name: String
         public var key: String
+        /// Held while the letter is typed, rather than tapped before it.
+        public var held: Bool
 
-        public init(name: String, key: String) {
+        public init(name: String, key: String, held: Bool = true) {
             self.name = name
             self.key = key
+            self.held = held
         }
     }
 
@@ -22,8 +26,11 @@ public enum HoldTest {
         public var choices: [Choice]
         /// Letter to its key.
         public var letters: [String: String]
+        /// Tapped to start each try.
+        public var home: String
 
-        public init(name: String, choices: [Choice], letters: [String: String]) {
+        public init(name: String, choices: [Choice], letters: [String: String], home: String) {
+            self.home = home
             self.name = name
             self.choices = choices
             self.letters = letters
@@ -53,21 +60,22 @@ public enum HoldTest {
         private var down: Set<String> = []
         private var shownAt: Double?
         private var slips = 0
+        private var started = false
+        private var tapped = false
 
         /// Turns go first, second, second, first, so getting quicker or tired helps neither key.
-        public init(question: Question, at: Double, using random: inout some RandomNumberGenerator) {
+        public init(question: Question, using random: inout some RandomNumberGenerator) {
             self.question = question
             let letters = question.letters.keys.sorted()
             var plan: [(choice: Int, letter: String)] = []
             for choice in [0, 1, 1, 0] { plan += letters.shuffled(using: &random).map { (choice, $0) } }
             self.plan = plan
-            shownAt = at
         }
 
         public var current: (choice: Choice, letter: String)? {
             trials.count < plan.count ? (question.choices[plan[trials.count].choice], plan[trials.count].letter) : nil
         }
-        /// Every key is up, so the next one is on show and its time runs.
+        /// The try has started from the home key, so its letter is on show and its time runs.
         public var ready: Bool { shownAt != nil }
 
         /// Returns true when a trial is finished.
@@ -75,11 +83,16 @@ public enum HoldTest {
             if pressed { down.insert(key) } else { down.remove(key) }
             guard let current else { return false }
             guard let shown = shownAt else {
-                if down.isEmpty { shownAt = at }
+                if pressed { started = key == question.home && down.count == 1 }
+                if started, down.isEmpty { shownAt = at }
                 return false
             }
-            guard pressed, key != current.choice.key else { return false }
-            guard key == question.letters[current.letter], down.contains(current.choice.key) else {
+            guard pressed else { return false }
+            if key == current.choice.key {
+                tapped = true
+                return false
+            }
+            guard key == question.letters[current.letter], current.choice.held ? down.contains(current.choice.key) : tapped else {
                 slips += 1
                 return false
             }
@@ -87,6 +100,8 @@ public enum HoldTest {
                                 ms: at - shown, slips: slips))
             slips = 0
             shownAt = nil
+            started = false
+            tapped = false
             return true
         }
     }

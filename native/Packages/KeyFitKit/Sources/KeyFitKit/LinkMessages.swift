@@ -138,7 +138,9 @@ public struct TutorScreen: Codable, Equatable, Sendable {
     /// The wrong key just pressed in a lesson, drawn red.
     public var wrongKey: String?
     /// The letter or word to type now, shown large above everything else.
-    public var prompt: [TypingTest.Piece]?
+    public var prompt: String?
+    /// What has been typed of it, shown under it; nil when it is a single key.
+    public var promptTyped: [TypingTest.Piece]?
     /// The keys with a bump to find by feel, F and J, drawn with one too.
     public var bumps: [String]?
     /// The typing test's sentence while it runs.
@@ -148,10 +150,11 @@ public struct TutorScreen: Codable, Equatable, Sendable {
         instruction: String, layer: String, targets: [String], dimTargets: [String], otherTargets: [String], pressed: [String],
         labels: [String: String], running: Bool, keysHeld: Bool = false, targetColors: [String: UInt32]? = nil,
         typing: TypingTest.Line? = nil,
-        wrongKey: String? = nil, prompt: [TypingTest.Piece]? = nil, bumps: [String]? = nil
+        wrongKey: String? = nil, prompt: String? = nil, promptTyped: [TypingTest.Piece]? = nil, bumps: [String]? = nil
     ) {
         self.wrongKey = wrongKey
         self.prompt = prompt
+        self.promptTyped = promptTyped
         self.bumps = bumps
         self.typing = typing
         self.targetColors = targetColors
