@@ -374,6 +374,9 @@ final class Station {
             arrowRun?.releaseAll()
             boardClock.reset()
             recorder?.note("keyboard", ["connected": connected])
+            // It may be the other half now, with a keymap of its own: what the last one differed in must not be applied to it.
+            keymapDifferences = nil
+            if connected { Task { [weak self] in await self?.compareKeymap() } }
         }
         keyboard.onLine = { [weak self] text, macMs in
             guard let self, let line = KeyboardLine(text) else { return }
