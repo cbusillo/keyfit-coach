@@ -102,6 +102,22 @@ struct LessonsTests {
         }
     }
 
+    /// Breaks when the progress line moves while an item is typed, or does not reach the end with the set.
+    @Test func progressMovesWithEachItem() {
+        let items = ["a", "b"].map { Lessons.Item(id: "key \($0)", prompt: $0, keys: [$0]) }
+        var random = Fixed()
+        var run = Lessons.Run(items: items, progress: [:], at: 1000, today: "d")
+        run.next(at: 1000, using: &random)
+        #expect(run.share == 0)
+        let half = 1000 + Lessons.setSeconds * 500
+        _ = run.press("not it", at: half)
+        #expect(run.share == 0)
+        run.next(at: half, using: &random)
+        #expect(run.share == 0.5)
+        run.next(at: 1000 + Lessons.setSeconds * 999, using: &random)
+        #expect(run.share > 0.99 && !run.done)
+    }
+
     /// Breaks when a label the keymap does not have is not left out.
     @Test func missingKeysAreLeftOut() {
         let stages = Lessons.stages { $0 == "a" ? "1,0" : nil }

@@ -147,6 +147,8 @@ public struct TutorScreen: Codable, Equatable, Sendable {
     public var wrists: WristPicture?
     /// What to do once nothing runs.
     public var next: NextStep?
+    /// How far a lesson has come, 0 to 1; nil when nothing shows it.
+    public var progress: Double?
     /// The typing test's sentence while it runs.
     public var typing: TypingTest.Line?
 
@@ -155,9 +157,10 @@ public struct TutorScreen: Codable, Equatable, Sendable {
         labels: [String: String], running: Bool, keysHeld: Bool = false, targetColors: [String: UInt32]? = nil,
         typing: TypingTest.Line? = nil,
         wrongKey: String? = nil, prompt: String? = nil, promptTyped: [TypingTest.Piece]? = nil, bumps: [String]? = nil,
-        next: NextStep? = nil, wrists: WristPicture? = nil
+        next: NextStep? = nil, wrists: WristPicture? = nil, progress: Double? = nil
     ) {
         self.wrists = wrists
+        self.progress = progress
         self.next = next
         self.wrongKey = wrongKey
         self.prompt = prompt

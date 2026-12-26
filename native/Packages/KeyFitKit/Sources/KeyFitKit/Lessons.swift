@@ -212,6 +212,9 @@ public enum Lessons {
             glowAt = at + wait
         }
 
+        /// How much of the set's time had gone when the item came up, 0 to 1: it moves once per item, never while typing one.
+        public var share: Double { min(1, max(0, (shownAt - startedAt) / 1000 / setSeconds)) }
+
         public func glowing(at: Double) -> Bool { current != nil && at >= glowAt }
         /// The key wanted next: Backspace while a word has a slip to erase.
         public var wantedKey: String? {

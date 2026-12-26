@@ -28,6 +28,7 @@ import Testing
         warned.typing?.warning = "Several wrong in a row. Check that your hands are on the home keys."
         var lesson = screen("Type this. Practice. New best: K in 640 ms. Score 72", layer: "Base", keysHeld: true)
         lesson.prompt = "glass"
+        lesson.progress = 0.4
         var word = lesson
         word.promptTyped = [TypingTest.Piece(text: "glas", state: .right), TypingTest.Piece(text: "d", state: .wrong)]
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 640), styleMask: [.titled], backing: .buffered, defer: false)

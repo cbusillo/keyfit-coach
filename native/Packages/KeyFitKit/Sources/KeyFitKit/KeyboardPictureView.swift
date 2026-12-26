@@ -153,6 +153,27 @@ public struct InstructionView: View {
             Label("Practice mode: keys go only to the tutor", systemImage: "lock.fill")
                 .foregroundStyle(.orange).lineLimit(1).opacity(screen.keysHeld ? 1 : 0)
         }
+        // In the gap under the words, so it takes no room from them and nothing moves when it comes or goes.
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .bottom) {
+            if let progress = screen.progress { ProgressLine(share: progress).offset(y: 6) }
+        }
+    }
+}
+
+/// How far a lesson has come: a thin grey line that fills, with no numbers to read.
+struct ProgressLine: View {
+    let share: Double
+
+    var body: some View {
+        GeometryReader { room in
+            ZStack(alignment: .leading) {
+                Capsule().fill(.secondary.opacity(0.25))
+                Capsule().fill(.secondary).frame(width: room.size.width * share)
+            }
+        }
+        .frame(height: 4)
+        .accessibilityElement().accessibilityLabel("Lesson progress").accessibilityValue("\(Int(share * 100)) percent")
     }
 }
 
