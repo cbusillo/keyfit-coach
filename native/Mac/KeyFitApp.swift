@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct StationView: View {
     @Bindable var station: Station
     @AppStorage("showsTools") private var showsTools = false
+    @AppStorage("showsKeyboardSettings") private var showsKeyboardSettings = false
 
     var body: some View {
         ScrollView {
@@ -48,8 +49,12 @@ struct StationView: View {
             ActivityView(station: station)
             KeyboardView(station: station)
             TypingRecorderView(recorder: station.typingRecorder)
-            DisclosureGroup("Progress, cameras and setup", isExpanded: Binding(
-                get: { showsTools || station.thumbRun != nil || station.keymapDifferences?.isEmpty == false }, set: { showsTools = $0 }
+            DisclosureGroup("Keyboard settings", isExpanded: Binding(
+                get: { showsKeyboardSettings || station.keymapDifferences?.isEmpty == false }, set: { showsKeyboardSettings = $0 }
+            )) { keyboardSettings.padding(.top, 8) }
+            .font(.headline)
+            DisclosureGroup("Progress, cameras and tests", isExpanded: Binding(
+                get: { showsTools || station.thumbRun != nil }, set: { showsTools = $0 }
             )) { tools.padding(.top, 8) }
             .font(.headline)
             if !station.notice.isEmpty { Text(station.notice).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled) }
@@ -61,13 +66,22 @@ struct StationView: View {
         }
     }
 
-    /// What learning to type does not need: levels and past tests, the thumb measurements, the cameras, the LED check and the keymap.
+    /// Everything that changes the keyboard itself.
+    private var keyboardSettings: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HalvesView(station: station)
+            Toggle("Lights follow the screen", isOn: $station.ledsOn)
+            KeymapView(station: station)
+        }
+        .font(.body)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// What learning to type does not need: levels and past tests, the thumb measurements, the cameras and the LED check.
     private var tools: some View {
         VStack(alignment: .leading, spacing: 16) {
             LessonView(station: station)
             TypingHistoryView(station: station)
-            KeymapView(station: station)
-            HalvesView(station: station)
             ThumbTestView(station: station)
             HStack(alignment: .top) {
                 ForEach(station.rows) { row in CameraPictureView(row: row, station: station) }
@@ -75,7 +89,6 @@ struct StationView: View {
             .frame(maxHeight: 240)
             HStack {
                 Toggle("Live camera pictures (shown only, never saved)", isOn: $station.showPictures)
-                Toggle("Keyboard LEDs follow the screen", isOn: $station.ledsOn)
                 Text(station.ledNote).font(.footnote).foregroundStyle(.secondary)
                 Spacer()
                 Button("Check every LED with the camera (about 5 minutes)") {

@@ -87,7 +87,7 @@ offsets and notes.
 
 ## The keyboard's two halves
 
-Each half has its own firmware, keymap and speeds, and uses them while the cable is in it. The window's "Keyboard halves" row says
+Each half has its own firmware, keymap and speeds, and uses them while the cable is in it. **Keyboard settings** in the window says
 when one is behind the files, sets the pointer and scroll speeds on both, and turns the left ball's scrolling on or off. **Apply**
 writes the layout to both halves. **Update** flashes the half with the cable once `firmware/flash.sh left --build-only` and
 `right --build-only` have built it; a half with firmware from before December 26, 2026 has to be flashed by `flash.sh` first.

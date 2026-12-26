@@ -115,7 +115,7 @@ struct HalvesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Keyboard halves").font(.headline)
+                Text("Speeds and halves").font(.headline)
                 Text(station.halvesNote).foregroundStyle(.secondary)
                 Spacer()
                 if station.canUpdate, let side = station.halves?.side {
