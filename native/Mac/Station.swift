@@ -163,6 +163,12 @@ final class Station {
     var typingCapsLock = false
     /// The split keyboard's Shift keys held down.
     @ObservationIgnored var typingShifts: Set<String> = []
+    /// What the person started (ActivityRunner.swift): its task, its name while it counts down, a line about it, and
+    /// what comes next.
+    var activityTask: Task<Void, Never>?
+    var introPrompt: String?
+    var activityNote = ""
+    var nextStep = NextStep(activity: nil, title: "One moment", reason: "Waiting for the keyboard.")
     /// The wrist check while it runs (WristCheckRunner.swift): the pose on screen and the line under it.
     var wristTask: Task<Void, Never>?
     var wristPrompt: String?
@@ -176,7 +182,7 @@ final class Station {
         (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil || holdRun != nil || typingSetup?.keyboard == .split
     }
     /// Something is running that no other drill or test may interrupt.
-    var busy: Bool { drilling || typingRun != nil || wristTask != nil }
+    var busy: Bool { drilling || typingRun != nil || wristTask != nil || introPrompt != nil }
     var targetColors: [String: UInt32] = [:] {
         didSet { updateLEDs() }
     }
@@ -685,11 +691,10 @@ final class Station {
             startLesson()
         case "lesson/stop":
             stopLesson()
-        case "wrists/check":
-            guard let folder = query["folder"] else { return }
-            startWristCheck(folder: URL(fileURLWithPath: folder, isDirectory: true))
-        case "wrists/stop":
-            stopWristCheck()
+        case "begin":
+            begin(query["activity"].flatMap(Activity.init))
+        case "halt":
+            halt()
         case "hold/start":
             startHoldTest(query["question"] ?? "shift")
         case "hold/stop":
@@ -766,6 +771,7 @@ final class Station {
         while !Task.isCancelled {
             writeStatus()
             checkLEDBuild()
+            refreshNextStep()
             if let clock = boardClock.estimate {
                 recorder?.note("clock", ["device": "keyboard", "offsetMs": clock.offsetMs, "errorMs": clock.errorMs])
             }
@@ -807,6 +813,7 @@ final class Station {
         let status: [String: Any] = [
             "macMs": Date().timeIntervalSince1970 * 1000, "devices": devices,
             "session": recorder?.folder.path ?? NSNull(), "notice": notice,
+            "says": [screen.prompt, screen.instruction].compactMap { $0 }.joined(separator: " | "), "next": "\(nextStep.title): \(nextStep.reason)",
             "keyboard": ["status": keyboardStatus, "clockErrorMs": boardClock.estimate?.errorMs ?? NSNull()] as [String: Any],
             "keyboard view": [
                 "drawn": drawing?.keys.count ?? 0, "layer": currentLayer, "targets": Array(targets),

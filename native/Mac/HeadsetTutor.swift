@@ -18,13 +18,14 @@ extension Station {
         }
         let layers = ["Base", "Nav", "Sym", "Mouse"]
         return TutorScreen(
-            instruction: [[wristTask == nil ? "" : wristStep, holdStep, typingStep, lessonStep, thumbStep].first { !$0.isEmpty }, holdProblemDuringTest].compactMap { $0 }
+            instruction: [[activityNote, wristStep, holdStep, typingStep, lessonStep, thumbStep].first { !$0.isEmpty }, holdProblemDuringTest].compactMap { $0 }
                 .filter { !$0.isEmpty }.joined(separator: " "),
             layer: layers.indices.contains(layer) ? layers[layer] + " layer" : "Layer \(layer)",
             targets: targets.sorted(), dimTargets: dimTargets.sorted(), otherTargets: otherTargets.sorted(),
-            pressed: pressedKeys.sorted(), labels: labels, running: thumbRun != nil || busy, keysHeld: keysHeld,
+            pressed: pressedKeys.sorted(), labels: labels, running: thumbRun != nil || busy || activityTask != nil, keysHeld: keysHeld,
             targetColors: targetColors.isEmpty ? nil : targetColors, typing: typingLine,
-            wrongKey: lessonRun?.slipped, prompt: wristPrompt ?? lessonPrompt ?? holdPrompt, promptTyped: lessonTyped, bumps: ["F", "J"].compactMap(lessonPosition)
+            wrongKey: lessonRun?.slipped, prompt: introPrompt ?? wristPrompt ?? lessonPrompt ?? holdPrompt, promptTyped: lessonTyped, bumps: ["F", "J"].compactMap(lessonPosition),
+            next: nextStep
         )
     }
 
@@ -63,10 +64,7 @@ extension Station {
     }
 
     /// The links a headset's controls may run: starting and stopping a recorded run. Anything else is refused.
-    static let headsetCommands: Set<String> = [
-        "session/start", "session/stop", "thumb/start", "thumb/stop", "lesson/start", "lesson/stop", "typing/start",
-        "typing/stop", "hold/start", "hold/stop", "wrists/stop",
-    ]
+    static let headsetCommands: Set<String> = ["begin", "halt"]
 
     func runHeadsetCommand(_ text: String, from row: DeviceRow) {
         guard row.role == .headset, let url = URL(string: text), url.scheme == "keyfit",

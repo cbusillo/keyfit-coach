@@ -38,7 +38,6 @@ struct StatusView: View {
             Text(model.status).font(.footnote.monospacedDigit())
             Text(model.linkNote).font(.footnote).foregroundStyle(.secondary)
             Spacer()
-            Text(model.placementNote).font(.footnote).foregroundStyle(.secondary)
             Button(model.wantsTracking ? "Pause hand tracking" : "Track hands") { model.wantsTracking.toggle() }.font(.footnote)
         }
     }
@@ -49,31 +48,14 @@ struct StatusView: View {
                 // Everything that changes during a test sits in the panel's fixed bands, so the drawing keeps its size.
                 TutorPanel(drawing: drawing, screen: model.screen) {
                     VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 16) {
-                            if model.screen.running {
-                                // The Mac stops whatever runs, then the recording.
-                                Button("Stop") {
-                                    model.ask("keyfit://typing/stop")
-                                    model.ask("keyfit://hold/stop")
-                                    model.ask("keyfit://wrists/stop")
-                                    model.ask("keyfit://lesson/stop")
-                                    model.ask("keyfit://thumb/stop")
-                                    model.ask("keyfit://session/stop")
-                                }
-                            } else {
-                                // A recorded session first, so the headset's hands are in it beside the cameras.
-                                Button("Start a lesson") {
-                                    model.ask("keyfit://session/start")
-                                    model.ask("keyfit://lesson/start")
-                                }
-                                .buttonStyle(.borderedProminent)
-                                Button("Test: Logi") { model.ask("keyfit://typing/start?keyboard=logi") }
-                                Button("Test: split") { model.ask("keyfit://typing/start?keyboard=split") }
-                            }
-                            Spacer()
+                        NextStepBar(
+                            screen: model.screen, begin: { model.ask("keyfit://begin?activity=\($0.rawValue)") }, stop: { model.ask("keyfit://halt") }
+                        )
+                        HStack {
                             Text(model.wristNote).font(.title3.monospacedDigit())
+                            Spacer()
+                            Text(model.placementNote).font(.footnote).foregroundStyle(.secondary)
                         }
-                        statusRow
                     }
                 }
             } else {

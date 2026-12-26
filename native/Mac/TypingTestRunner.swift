@@ -26,6 +26,7 @@ extension Station {
         var keyboard: TypingTestSetup.Keyboard
         /// How the typing was shown; tests before the text box do not compare with those after.
         var view: String?
+        var at: String?
         var wordsPerMinute: Double
         var sentences: [TypingTest.Sentence]
     }
@@ -36,6 +37,12 @@ extension Station {
         let url = sessionsRoot.appendingPathComponent("typing-tests.jsonl")
         guard let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
         return text.split(separator: "\n").compactMap { try? JSONDecoder().decode(Earlier.self, from: Data($0.utf8)) }
+    }
+
+    /// When each finished test in the present view was taken.
+    func typingTestDays(_ keyboard: TypingTestSetup.Keyboard) -> [Date] {
+        earlierTests.filter { $0.keyboard == keyboard && $0.view == Self.typingView && $0.sentences.count == TypingTest.scored }
+            .compactMap { $0.at.flatMap { ISO8601DateFormatter().date(from: $0) } }
     }
 
     /// keyfit://typing/start?keyboard=logi|split, typing/stop.
@@ -174,24 +181,14 @@ extension Station {
     }
 }
 
-struct TypingTestView: View {
+/// Each keyboard's tests so far.
+struct TypingHistoryView: View {
     let station: Station
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Typing test").font(.headline)
-                if station.typingRun == nil {
-                    Button("Start on the Logi") { station.startTypingTest(on: .logi) }.disabled(station.busy)
-                    Button("Start on the split keyboard") { station.startTypingTest(on: .split) }.disabled(station.busy)
-                    Text("\(TypingTest.scored) short sentences, about 3 minutes").foregroundStyle(.secondary)
-                } else {
-                    Button("Stop") { station.stopTypingTest() }
-                }
-            }
-            if !station.typingHistory.isEmpty { Text(station.typingHistory).foregroundStyle(.secondary) }
-            if !station.typingStep.isEmpty { Text(station.typingStep).font(.title3).textSelection(.enabled) }
-            if let line = station.typingLine { TypingLineView(line: line) }
+            Text("Typing tests").font(.headline)
+            Text(station.typingHistory.isEmpty ? "None finished yet." : station.typingHistory).foregroundStyle(.secondary)
         }
         .task { station.refreshTypingHistory() }
     }

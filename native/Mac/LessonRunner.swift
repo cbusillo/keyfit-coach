@@ -164,6 +164,7 @@ extension Station {
         if Lessons.measured(run), let score {
             let day = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate])
             record.count(day: day)
+            record.finishedMs = (record.finishedMs ?? []).suffix(20) + [Self.nowMs]
             record.lastScore = score
             record.bestScore = max(record.bestScore ?? score, score)
             saveLessonRecord(record)
@@ -245,20 +246,11 @@ struct LessonView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Typing lesson").font(.headline)
-                if station.lessonRun == nil {
-                    Button("Start a set (about 6 minutes)") { station.startLesson() }.disabled(station.thumbRun != nil || station.busy)
-                } else {
-                    Button("Stop") { station.stopLesson() }
-                }
                 if !station.lessonStageNames.isEmpty {
                     Text("Open: " + station.lessonStageNames.joined(separator: ", ")).foregroundStyle(.secondary)
                 }
             }
             if !station.lessonLevel.isEmpty { Text(station.lessonLevel).foregroundStyle(.secondary) }
-            if let prompt = station.lessonPrompt { PromptView(prompt: prompt, typed: station.lessonTyped) }
-            if !station.lessonStep.isEmpty {
-                Text(station.lessonStep).font(.title3).foregroundStyle(station.lessonRun?.slipped == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.red))
-            }
         }
         .task(id: station.liveKeymap != nil && station.drawing != nil) { station.refreshLessonLevel() }
     }

@@ -39,14 +39,9 @@ struct StationView: View {
                     Text(String(format: "clock ±%.1f ms", clock.errorMs)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                 }
             }
+            ActivityView(station: station)
             KeyboardView(station: station)
-            if station.keysHeld {
-                Label("Practice mode: keys go only to the tutor", systemImage: "lock.fill").foregroundStyle(.orange)
-            }
-            LessonView(station: station)
-            TypingTestView(station: station)
-            HoldTestView(station: station)
-            DisclosureGroup("Thumb test, cameras and setup", isExpanded: Binding(
+            DisclosureGroup("Progress, cameras and setup", isExpanded: Binding(
                 get: { showsTools || station.thumbRun != nil || station.keymapDifferences?.isEmpty == false }, set: { showsTools = $0 }
             )) { tools.padding(.top, 8) }
             .font(.headline)
@@ -59,9 +54,11 @@ struct StationView: View {
         }
     }
 
-    /// What learning to type does not need: the thumb measurements, the cameras, the LED check and the keymap.
+    /// What learning to type does not need: levels and past tests, the thumb measurements, the cameras, the LED check and the keymap.
     private var tools: some View {
         VStack(alignment: .leading, spacing: 16) {
+            LessonView(station: station)
+            TypingHistoryView(station: station)
             KeymapView(station: station)
             ThumbTestView(station: station)
             HStack(alignment: .top) {

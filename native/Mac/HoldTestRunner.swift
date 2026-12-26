@@ -1,6 +1,5 @@
 import Foundation
 import KeyFitKit
-import SwiftUI
 
 /// The hold test (HoldTest in KeyFitKit): compares two places for Shift or Command before anything is moved. Practice
 /// mode keeps the keys from the Mac, so each key is tried where it is, whatever it does now. Every try and the verdict
@@ -126,25 +125,5 @@ extension Station {
     var holdPrompt: String? {
         guard let run = holdRun, let (_, letter) = run.current else { return nil }
         return run.ready ? letter : "f"
-    }
-}
-
-struct HoldTestView: View {
-    let station: Station
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Compare key positions").font(.headline)
-                if station.holdRun == nil {
-                    Button("Shift: hold or tap") { station.startHoldTest("shift") }.disabled(station.busy)
-                    Button("Command: pinky or Sym key") { station.startHoldTest("command") }.disabled(station.busy)
-                    Text("40 tries, about 2 minutes").foregroundStyle(.secondary)
-                } else {
-                    Button("Stop") { station.stopHoldTest() }
-                }
-            }
-            if !station.holdStep.isEmpty { Text(station.holdStep).font(.title3).textSelection(.enabled) }
-        }
     }
 }

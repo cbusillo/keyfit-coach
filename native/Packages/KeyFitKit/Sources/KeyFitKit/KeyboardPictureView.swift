@@ -112,17 +112,7 @@ public struct TutorPanel<Controls: View>: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                if let prompt = screen.prompt {
-                    PromptView(prompt: prompt, typed: screen.promptTyped).frame(maxWidth: .infinity)
-                }
-                Text(screen.typing?.warning ?? (screen.instruction.isEmpty ? "Start a lesson or a test when you are ready." : screen.instruction))
-                    .font(screen.prompt != nil ? .title2 : screen.typing == nil ? .largeTitle : screen.typing?.warning == nil ? .title3 : .title2.bold()).lineLimit(screen.typing == nil && screen.prompt == nil ? 3 : 1).minimumScaleFactor(0.4)
-                    .foregroundStyle(screen.wrongKey != nil ? AnyShapeStyle(.red) : screen.typing?.warning == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.orange))
-                if let line = screen.typing { TypingLineView(line: line) }
-                Label("Practice mode: keys go only to the tutor", systemImage: "lock.fill")
-                    .foregroundStyle(.orange).lineLimit(1).opacity(screen.keysHeld ? 1 : 0)
-            }
+            InstructionView(screen: screen)
             .frame(maxWidth: .infinity, minHeight: Self.instructionHeight, maxHeight: Self.instructionHeight, alignment: .topLeading)
             KeyboardPictureView(drawing: drawing, screen: screen)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -130,6 +120,72 @@ public struct TutorPanel<Controls: View>: View {
             controls
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, minHeight: Self.controlsHeight, maxHeight: Self.controlsHeight, alignment: .leading)
+        }
+    }
+}
+
+/// What to do now, in words: the letter or sentence to type, large, and one line about it.
+public struct InstructionView: View {
+    let screen: TutorScreen
+
+    public init(screen: TutorScreen) { self.screen = screen }
+
+    private var font: Font {
+        if screen.prompt != nil { return .title2 }
+        if let typing = screen.typing { return typing.warning == nil ? .title3 : .title2.bold() }
+        return .title
+    }
+
+    private var color: Color? { screen.wrongKey != nil ? .red : screen.typing?.warning != nil ? .orange : nil }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let prompt = screen.prompt {
+                PromptView(prompt: prompt, typed: screen.promptTyped).frame(maxWidth: .infinity)
+            }
+            Text(screen.typing?.warning ?? (screen.instruction.isEmpty ? "Ready when you are." : screen.instruction))
+                .font(font).foregroundStyle(color.map(AnyShapeStyle.init) ?? AnyShapeStyle(.primary))
+                .lineLimit(screen.typing == nil && screen.prompt == nil ? 4 : 1).minimumScaleFactor(0.4)
+                .frame(maxWidth: .infinity, alignment: screen.prompt == nil ? .leading : .center)
+            if let line = screen.typing { TypingLineView(line: line) }
+            Label("Practice mode: keys go only to the tutor", systemImage: "lock.fill")
+                .foregroundStyle(.orange).lineLimit(1).opacity(screen.keysHeld ? 1 : 0)
+        }
+    }
+}
+
+/// The controls, the same everywhere: one button for the next step with its reason, or Stop while something runs, and
+/// everything else in a menu.
+public struct NextStepBar: View {
+    let screen: TutorScreen
+    let begin: (Activity) -> Void
+    let stop: () -> Void
+
+    public init(screen: TutorScreen, begin: @escaping (Activity) -> Void, stop: @escaping () -> Void) {
+        self.screen = screen
+        self.begin = begin
+        self.stop = stop
+    }
+
+    public var body: some View {
+        HStack(spacing: 16) {
+            if screen.running {
+                Button("Stop", action: stop).controlSize(.large)
+            } else {
+                if let next = screen.next {
+                    if let activity = next.activity {
+                        Button("Start: \(next.title)") { begin(activity) }.buttonStyle(.borderedProminent).controlSize(.large)
+                    } else {
+                        Text(next.title).font(.title3.bold())
+                    }
+                    Text(next.reason).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Menu("More") {
+                    ForEach(Activity.allCases, id: \.self) { activity in Button(activity.title) { begin(activity) } }
+                }
+                .fixedSize()
+            }
         }
     }
 }

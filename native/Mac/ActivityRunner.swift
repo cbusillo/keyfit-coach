@@ -1,0 +1,104 @@
+import Foundation
+import KeyFitKit
+import SwiftUI
+
+/// Runs whatever the person starts, always the same way: its name and what to do, a countdown, the activity, its result,
+/// then the next step (DayPlan in KeyFitKit). Records a session around it.
+extension Station {
+    private static let countdown = 5
+
+    private var activityRunning: Bool { lessonRun != nil || typingRun != nil || holdRun != nil || wristTask != nil }
+
+    /// keyfit://begin?activity=…; without one, whatever is next.
+    func begin(_ wanted: Activity?) {
+        guard !busy, activityTask == nil, let activity = wanted ?? nextStep.activity else { return }
+        if thumbRun != nil { stopThumbTest() }
+        lessonStep = ""
+        typingResult = nil
+        holdResult = ""
+        wristStep = ""
+        activityNote = ""
+        let ownsSession = recorder == nil
+        startSession()
+        activityTask = Task { [weak self] in
+            await self?.run(activity)
+            guard let self else { return }
+            introPrompt = nil
+            if ownsSession, recorder != nil { stopSession() }
+            activityTask = nil
+            refreshNextStep()
+        }
+    }
+
+    private func run(_ activity: Activity) async {
+        introPrompt = activity == .lesson ? nextLessonTitle : activity.title
+        for left in (1 ... Self.countdown).reversed() {
+            activityNote = "\(activity.howTo) Starting in \(left)."
+            try? await Task.sleep(for: .seconds(1))
+            if Task.isCancelled {
+                activityNote = ""
+                return
+            }
+        }
+        introPrompt = nil
+        activityNote = ""
+        switch activity {
+        case .lesson: startLesson()
+        case .logiTest: startTypingTest(on: .logi)
+        case .splitTest: startTypingTest(on: .split)
+        case .wristCheck: startWristCheck(folder: Self.wristStills)
+        case .compareShift: startHoldTest("shift")
+        case .compareCommand: startHoldTest("command")
+        }
+        // It says in the notice why it did not start.
+        if !activityRunning { activityNote = notice }
+        while activityRunning { try? await Task.sleep(for: .milliseconds(200)) }
+    }
+
+    /// keyfit://halt: stops whatever runs.
+    func halt() {
+        if introPrompt != nil { activityTask?.cancel() }
+        stopLesson()
+        stopTypingTest()
+        stopHoldTest()
+        stopWristCheck()
+        if thumbRun != nil { stopThumbTest() }
+        if activityTask == nil { stopSession() }
+    }
+
+    private var nextLessonTitle: String {
+        Lessons.level(lessonStages, progress: loadLessonProgress()).map { "\($0.name) lesson" } ?? Activity.lesson.title
+    }
+
+    func refreshNextStep() {
+        guard !busy, activityTask == nil, !lessonStages.isEmpty else { return }
+        let calendar = Calendar.current, now = Date()
+        func daysAgo(_ date: Date) -> Int {
+            calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
+        }
+        let stages = lessonStages, progress = loadLessonProgress()
+        let logi = typingTestDays(.logi).map(daysAgo), split = typingTestDays(.split).map(daysAgo)
+        let next = DayPlan.next(DayPlan.Day(
+            nowMs: now.timeIntervalSince1970 * 1000,
+            lessonEndsMs: (loadLessonRecord().finishedMs ?? []).filter { daysAgo(Date(timeIntervalSince1970: $0 / 1000)) == 0 },
+            logiDays: Set(logi).count, sinceLogi: logi.min(),
+            level: Lessons.level(stages, progress: progress)?.name,
+            // The last stage is words only, open once every letter has been learned.
+            lettersTaught: Lessons.openStages(stages, progress: progress) == stages.count, sinceSplit: split.min()
+        ))
+        if next != nextStep { nextStep = next }
+    }
+}
+
+/// What the headset shows above the keyboard, for the Mac's window: the same words, wherever the person looks.
+struct ActivityView: View {
+    let station: Station
+
+    var body: some View {
+        let screen = station.screen
+        VStack(alignment: .leading, spacing: 8) {
+            InstructionView(screen: screen)
+            NextStepBar(screen: screen, begin: { station.begin($0) }, stop: { station.halt() })
+        }
+    }
+}

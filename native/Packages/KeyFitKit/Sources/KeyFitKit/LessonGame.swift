@@ -45,6 +45,8 @@ extension Lessons {
         public var streakDay: String?
         public var lastScore: Int?
         public var bestScore: Int?
+        /// When the latest sets ended, for the day's plan.
+        public var finishedMs: [Double]?
 
         public init() {}
 
