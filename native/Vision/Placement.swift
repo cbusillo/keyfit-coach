@@ -43,16 +43,7 @@ extension HandModel {
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(KeyboardPlacement.handLagMs + 250))
             self?.placeNow(press)
-            self?.placePicture()
         }
-    }
-
-    /// The hands are on the keys at a press: the picture goes just past them, and stays until they go elsewhere.
-    private func placePicture() {
-        guard let left = history.recent(side: .left).last?.points[0], let right = history.recent(side: .right).last?.points[0],
-              let place = PicturePlace(left: left, right: right), picturePlace?.stillFits(place) != true else { return }
-        picturePlace = place
-        report("keyboard picture placed")
     }
 
     private func placeNow(_ press: KeyPress) {

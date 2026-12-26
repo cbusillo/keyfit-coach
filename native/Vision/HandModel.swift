@@ -33,8 +33,6 @@ final class HandModel {
     var placementNote = "Type a little with both hands to place the keyboard."
     var pairs: [HandSides.Side: [KeyboardPlacement.Pair]] = [:]
     var missesInARow: [HandSides.Side: Int] = [:]
-    /// Where the keyboard picture stands, from the first press on; until then it is in the window.
-    var picturePlace: PicturePlace?
     /// How far each wrist is bent, over the last second.
     private(set) var wristNote = ""
     /// The last second of each hand's joints, for finding the fingertip behind each press.
@@ -128,14 +126,12 @@ final class HandModel {
     /// placed again.
     func spaceOpened() {
         spaceOpen = true
-        picturePlace = nil
         HandSides.Side.allCases.forEach(forgetPlacement)
         start()
     }
 
     func spaceClosed() {
         spaceOpen = false
-        picturePlace = nil
         session?.stop()
         session = nil
         sender?.cancel()
