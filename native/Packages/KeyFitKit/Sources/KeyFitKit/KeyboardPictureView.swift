@@ -79,7 +79,8 @@ public struct KeyboardPictureView: View {
             }
         }
         .overlay(alignment: .topLeading) {
-            Text(screen.layer).font(.headline).padding(6)
+            // Only while a layer key is held: the letters need no name.
+            if !screen.layer.isEmpty { Text(screen.layer).font(.headline).padding(6) }
         }
     }
 }
@@ -149,13 +150,12 @@ public struct InstructionView: View {
             if let prompt = screen.prompt {
                 PromptView(prompt: prompt, typed: screen.promptTyped).frame(maxWidth: .infinity)
             }
-            Text(screen.typing?.warning ?? (screen.instruction.isEmpty && !screen.running ? "Ready when you are." : screen.instruction))
+            Text(screen.typing?.warning ?? screen.instruction)
                 .font(font).foregroundStyle(color.map(AnyShapeStyle.init) ?? AnyShapeStyle(.primary))
                 .lineLimit(screen.typing == nil && screen.prompt == nil ? 4 : 1).minimumScaleFactor(0.4)
                 .frame(maxWidth: .infinity, alignment: screen.prompt == nil ? .leading : .center)
             if let line = screen.typing { TypingLineView(line: line) }
-            Label("Keys go only to the tutor. Hold Esc to stop.", systemImage: "lock.fill")
-                .foregroundStyle(.orange).lineLimit(1).opacity(screen.keysHeld ? 1 : 0)
+            Text("Hold Esc to stop").foregroundStyle(.secondary).lineLimit(1).opacity(screen.keysHeld ? 1 : 0)
         }
         // In the gap under the words, so it takes no room from them and nothing moves when it comes or goes.
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -246,7 +246,7 @@ struct ProgressLine: View {
     }
 }
 
-/// The controls, the same everywhere: one button for the next step with its reason, or Stop while something runs, and
+/// The controls, the same everywhere: one button for the next step, or Stop while something runs, and
 /// everything else in a menu.
 public struct NextStepBar: View {
     let screen: TutorScreen
@@ -264,13 +264,8 @@ public struct NextStepBar: View {
             if screen.running {
                 Button("Stop", action: stop).controlSize(.large)
             } else {
-                if let next = screen.next {
-                    if let activity = next.activity {
-                        Button("Start: \(next.title)") { begin(activity) }.buttonStyle(.borderedProminent).controlSize(.large)
-                    } else {
-                        Text(next.title).font(.title3.bold())
-                    }
-                    Text(next.reason).foregroundStyle(.secondary)
+                if let next = screen.next, let activity = next.activity {
+                    Button(activity == .lesson ? "Start" : next.title) { begin(activity) }.buttonStyle(.borderedProminent).controlSize(.large)
                 }
                 Spacer()
                 Menu("More") {

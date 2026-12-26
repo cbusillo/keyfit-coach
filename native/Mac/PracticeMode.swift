@@ -8,6 +8,8 @@ import KeyFitKit
 /// A seize from macOS was tried first and refused ("not privileged") for an ordinary app.
 extension Station {
     static let practiceEveryMs = 500
+    /// The one thing about practice mode that is said: the drill takes no presses until the keyboard keeps them.
+    static let keysReachTheMac = "Paused. Keys are still going to the Mac."
 
     /// Keeps practice mode on exactly while a drill is under way; not while one started here only waits for its first tap (WayOut.swift).
     func followPracticeMode() {
@@ -41,14 +43,14 @@ extension Station {
             keysHeld = now
             // From when it was asked: the keyboard's own two seconds began no earlier.
             practiceHeardMs = askedMs
-            practiceProblem = wanted && !now ? "The keyboard did not go into practice mode, so the drill waits." : nil
+            practiceProblem = wanted && !now ? Self.keysReachTheMac : nil
         case let .failure(error):
             // One missed answer changes nothing while the keyboard still holds its keys from the last one.
             guard !practiceHolds else { return }
             keysHeld = false
-            practiceProblem = wanted ? "The drill waits: keys would still reach the Mac. \(error)" : nil
+            practiceProblem = wanted ? Self.keysReachTheMac : nil
+            if wanted { notice = "The keyboard did not keep its keys from the Mac: \(error)" }
         }
-        if let practiceProblem { notice = practiceProblem }
     }
 }
 

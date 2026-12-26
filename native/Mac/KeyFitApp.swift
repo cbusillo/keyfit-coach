@@ -46,15 +46,6 @@ struct StationView: View {
     var body: some View {
         ScrollView {
         VStack(alignment: .leading, spacing: 16) {
-            session
-            HStack {
-                Text("Keyboard").font(.headline)
-                Text(station.keyboardStatus).foregroundStyle(station.keyboardConnected ? .primary : .secondary)
-                Spacer()
-                if let clock = station.keyboardClock {
-                    Text(String(format: "clock ±%.1f ms", clock.errorMs)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
-                }
-            }
             ActivityView(station: station)
             KeyboardView(station: station)
             // Under the keyboard, so opening it moves nothing a lesson shows.
@@ -102,6 +93,15 @@ struct StationView: View {
     /// What learning to type does not need: levels and past tests, the thumb measurements and the LED check.
     private var tools: some View {
         VStack(alignment: .leading, spacing: 16) {
+            session
+            HStack {
+                Text("Keyboard").font(.headline)
+                Text(station.keyboardStatus).foregroundStyle(station.keyboardConnected ? .primary : .secondary)
+                Spacer()
+                if let clock = station.keyboardClock {
+                    Text(String(format: "clock ±%.1f ms", clock.errorMs)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                }
+            }
             LessonView(station: station)
             TypingHistoryView(station: station)
             ThumbTestView(station: station)

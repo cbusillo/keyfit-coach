@@ -17,11 +17,11 @@ extension Station {
             let label = targetLabels[key.id] ?? label(row: key.row, col: key.col, layer: layer)
             if !label.isEmpty { labels[key.id] = label }
         }
-        let layers = ["Base", "Nav", "Sym", "Mouse"]
+        let layers = ["Nav", "Sym", "Mouse"], held = layer - 1
         return TutorScreen(
             instruction: stopping ? "Keep holding Esc to stop." : [[activityNote, wristStep, holdStep, arrowStep, typingStep, lessonStep, thumbStep].first { !$0.isEmpty }, holdProblemDuringTest].compactMap { $0 }
-                .filter { !$0.isEmpty }.joined(separator: " "),
-            layer: layers.indices.contains(layer) ? layers[layer] + " layer" : "Layer \(layer)",
+                .filter { !$0.isEmpty }.joined(separator: " ").ifEmpty(keyboardConnected ? "" : "Plug in the keyboard."),
+            layer: layer == 0 ? "" : layers.indices.contains(held) ? layers[held] : "Layer \(layer)",
             targets: targets.sorted(), dimTargets: dimTargets.sorted(), otherTargets: otherTargets.sorted(),
             pressed: pressedKeys.sorted(), labels: labels, running: thumbRun != nil || busy || activityTask != nil, keysHeld: keysHeld,
             targetColors: targetColors.isEmpty ? nil : targetColors, typing: typingLine,
@@ -84,4 +84,8 @@ extension Station {
     func startHeadsets() {
         for row in headsets where row.camera?.running != true { start(row) }
     }
+}
+
+private extension String {
+    func ifEmpty(_ other: String) -> String { isEmpty ? other : self }
 }
