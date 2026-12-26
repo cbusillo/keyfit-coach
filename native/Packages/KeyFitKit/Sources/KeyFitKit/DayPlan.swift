@@ -31,11 +31,12 @@ public struct NextStep: Codable, Equatable, Sendable {
 }
 
 /// Picks the next step from what has been done: the old keyboard's test before practice, on three days for a baseline
-/// and then weekly; short lessons with rests between; and an end to the day. The numbers are judgement, not research:
-/// lessons still got faster in their sixth minute, and four of them was a full first day.
+/// and then weekly; short lessons with rests between; and an end to the day. Typists taught for an hour a day learned
+/// most from each hour, and those taught longer finished in fewer days (Baddeley and Longman 1978), so six lessons, some 36
+/// minutes, are well inside what still pays. The hour between them is for the hands, and is judgement.
 public enum DayPlan {
-    public static let lessonsADay = 4
-    public static let restMinutes = 10.0
+    public static let lessonsADay = 6
+    public static let restMinutes = 60.0
     public static let baselineDays = 3
     public static let retestDays = 7
 

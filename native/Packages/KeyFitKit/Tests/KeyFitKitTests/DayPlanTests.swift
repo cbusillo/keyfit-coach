@@ -20,7 +20,7 @@ struct DayPlanTests {
 
     @Test func lessonsHaveRestsAndAnEnd() {
         #expect(next().title == "Home row lesson")
-        let resting = next(lessons: [996.5])
+        let resting = next(lessons: [1000 - DayPlan.restMinutes + 6.5])
         #expect(resting.activity == nil && resting.reason.contains("7 minutes"))
         #expect(next(lessons: [1000 - DayPlan.restMinutes]).activity == .lesson)
         #expect(next(lessons: Array(repeating: 100, count: DayPlan.lessonsADay)).title == "Done for today")
