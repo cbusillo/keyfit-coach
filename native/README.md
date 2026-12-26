@@ -96,8 +96,9 @@ writes the layout to both halves. **Update** flashes the half with the cable onc
 
 Off until someone turns on **Record my typing** in the window or the menu bar; no link can turn it on. It needs macOS's Input
 Monitoring permission. Every key on every keyboard is kept with its time and the app in front, encrypted, for 30 days in
-`~/Library/Application Support/KeyFit/typing-log`. The Keychain gives the key to KeyFit alone. Counts made from it, which hold
-no text, go to `typing-counts.json` in the sessions folder and stay.
+`~/Library/Application Support/KeyFit/typing-log`. The Keychain gives the key to KeyFit alone. Counts made from it go to
+`typing-counts.json` in the sessions folder and stay. They are totals: nothing longer than a pair of letters, and no pair
+typed only a few times, so no text can be read back.
 
 It pauses for password boxes, for password apps, and while a terminal on this Mac takes a line it does not show, as `sudo`
 and `ssh` do. It cannot tell when another computer asks for a password over ssh, or a program that reads key by key does:

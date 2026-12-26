@@ -90,6 +90,9 @@ public struct TypingSlips: Codable, Equatable, Sendable {
     /// One wrong key put right: "r for t" or "3 for e", how often.
     public var letterFixes: [String: Int] = [:]
 
+    /// When the presses came. nil in counts from before it was kept.
+    public var timing: TypingTiming?
+
     public static let closeMs = 30.0
     /// A longer gap than this ends a run of steady typing, and a much longer one a correction.
     static let steadyGapMs = 2000.0
@@ -125,13 +128,23 @@ public struct TypingSlips: Codable, Equatable, Sendable {
         return readers.mapValues { reader in
             var reader = reader
             reader.forget()
-            return reader.slips
+            var slips = reader.slips
+            slips.timing = reader.samples.totals()
+            return slips
         }
     }
 
     /// Follows one keyboard's text just closely enough to see what was put right.
     private struct Reader {
         var slips = TypingSlips()
+        var samples = TypingTiming.Samples()
+        /// Beside each character of `text` and `erased`: when it came.
+        private var moments: [TypingTiming.Moment] = []
+        private var erasedMoments: [TypingTiming.Moment] = []
+        /// The key of the last character, and the one before it still down when it came, waiting to come up.
+        private var lastUsage: Int?
+        private var runsInto: (usage: Int, join: TypingTiming.Join, ms: Double)?
+        private var lastErasedMs: Double?
         private var down: Set<Int> = []
         private var text: [Character] = []
         private var erased: [Character] = []
@@ -155,12 +168,20 @@ public struct TypingSlips: Codable, Equatable, Sendable {
             lastMs = nil
             backspaceAt = nil
             down = []
+            moments = []
+            erasedMoments = []
+            lastErasedMs = nil
+            runsInto = nil
         }
 
         mutating func take(_ event: TypingLog.Event) {
             guard let usage = event.usage else { return }
             guard event.down else {
                 down.remove(usage)
+                if let first = runsInto, first.usage == usage {
+                    samples.joins[first.join]!.ms.append(event.ms - first.ms)
+                    runsInto = nil
+                }
                 if TypingSlips.shifts.contains(usage), down.isDisjoint(with: TypingSlips.shifts) { shiftUpMs = event.ms }
                 if usage == TypingSlips.backspace {
                     // It repeated: what is left on screen is not known.
@@ -196,7 +217,9 @@ public struct TypingSlips: Codable, Equatable, Sendable {
             }
             if usage == TypingSlips.backspace {
                 backspaceAt = event.ms
+                if erased.isEmpty || !retyped.isEmpty, let lastMs { samples.beforeFixing.append(event.ms - lastMs) }
                 erase()
+                lastErasedMs = event.ms
                 // Speed is of typing between corrections: neither their keys nor their time.
                 lastMs = nil
                 return
@@ -214,6 +237,9 @@ public struct TypingSlips: Codable, Equatable, Sendable {
 
         private mutating func restart() {
             text = []
+            moments = []
+            erasedMoments = []
+            lastErasedMs = nil
             erased = []
             retyped = []
             word = []
@@ -223,8 +249,9 @@ public struct TypingSlips: Codable, Equatable, Sendable {
             slips.erased += 1
             word = []
             if !retyped.isEmpty { judge() }
-            guard let last = text.popLast() else { erased = []; return }
+            guard let last = text.popLast(), let moment = moments.popLast() else { erased = []; erasedMoments = []; return }
             erased.insert(last, at: 0)
+            erasedMoments.insert(moment, at: 0)
         }
 
         private mutating func type(_ plain: Character, shifted: Bool, _ event: TypingLog.Event) {
@@ -232,7 +259,10 @@ public struct TypingSlips: Codable, Equatable, Sendable {
                 slips.steadyCharacters += 1
                 slips.steadyMs += event.ms - lastMs
             }
+            let moment = time(plain, shifted: shifted, event)
             lastMs = event.ms
+            lastUsage = event.usage
+            lastErasedMs = nil
             if plain.isLetter, !event.capsLock {
                 // The second letter shows whether Shift was let go in time; a third in small letters, that it was not an
                 // abbreviation.
@@ -245,23 +275,61 @@ public struct TypingSlips: Codable, Equatable, Sendable {
             }
             let character = shifted ? Character(plain.uppercased()) : plain
             text.append(character)
-            if text.count > 200 { text.removeFirst(100) }
+            moments.append(moment)
+            if text.count > 200 {
+                text.removeFirst(100)
+                moments.removeFirst(100)
+            }
             if !erased.isEmpty {
                 retyped.append(character)
                 if retyped.count == erased.count + 1 { judge() }
             }
         }
 
+        /// Times a character against the one before it, still last in `text`.
+        private mutating func time(_ plain: Character, shifted: Bool, _ event: TypingLog.Event) -> TypingTiming.Moment {
+            if let lastErasedMs { samples.afterFixing.append(event.ms - lastErasedMs) }
+            guard let lastMs, let before = text.last else { return .init() }
+            let gap = event.ms - lastMs, overlapped = lastUsage.map(down.contains) ?? false && lastUsage != event.usage
+            let join: TypingTiming.Join? = before.isLetter && plain.isLetter ? .letters : before.isLetter && plain == " " ? .letterThenSpace
+                : before == " " && plain.isLetter ? .spaceThenLetter : nil
+            // A capital waits for Shift, which is another matter.
+            if let join, !shifted, !before.isUppercase {
+                switch join {
+                case .letters where gap <= TypingSlips.steadyGapMs:
+                    samples.keys[plain, default: []].append(gap)
+                    samples.pairs["\(before)\(plain)", default: []].append(gap)
+                case .letters: break
+                case .letterThenSpace: samples.intoSpace.append(gap)
+                case .spaceThenLetter: samples.intoWord.append(gap)
+                }
+                samples.joins[join, default: (0, 0, [])].pairs += 1
+                if overlapped, let lastUsage {
+                    samples.joins[join]!.overlapped += 1
+                    runsInto = (lastUsage, join, event.ms)
+                }
+            }
+            return .init(gap: gap, overlapped: overlapped)
+        }
+
         /// What the last correction put right, from what was erased and what was typed in its place.
         private mutating func judge() {
-            defer { erased = []; retyped = [] }
+            defer { erased = []; retyped = []; erasedMoments = [] }
             let new = Array(retyped.prefix(erased.count))
             guard !erased.isEmpty, new.count == erased.count, new != erased else { return }
             slips.fixes += 1
             let old = erased, at = zip(old, new).enumerated().first { $0.element.0 != $0.element.1 }!.offset
             if String(old).lowercased() == String(new).lowercased() { slips.caseFixes += 1; return }
-            if old.contains(" ") || new.contains(" "), old[at] == " " || new[at] == " " { slips.spaceFixes += 1; return }
-            if at + 1 < old.count, old[at] == new[at + 1], old[at + 1] == new[at] { slips.swapFixes += 1; return }
+            if old.contains(" ") || new.contains(" "), old[at] == " " || new[at] == " " {
+                slips.spaceFixes += 1
+                samples.spaceFixed(old: old, new: new, at: at, moments: erasedMoments)
+                return
+            }
+            if at + 1 < old.count, old[at] == new[at + 1], old[at + 1] == new[at] {
+                slips.swapFixes += 1
+                samples.letterSlips.append(erasedMoments[at + 1])
+                return
+            }
             // More than one letter changed: another word, not a slip.
             guard zip(old, new).filter({ $0 != $1 }).count == 1 else { return }
             slips.letterFixes["\(old[at].lowercased()) for \(new[at].lowercased())", default: 0] += 1
