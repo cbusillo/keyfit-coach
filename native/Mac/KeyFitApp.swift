@@ -26,6 +26,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         urls.forEach(station.open)
     }
 
+    /// The same commands from `scripts/link.sh`, which reach the app without macOS bringing its window up as it does for a link.
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.shinycomputers.keyfit.link"), object: nil, queue: .main) { [weak self] note in
+            guard let url = (note.object as? String).flatMap(URL.init(string:)) else { return }
+            MainActor.assumeIsolated { self?.station.open(url) }
+        }
+    }
+
     func applicationWillTerminate(_ notification: Notification) { station.typingRecorder.quit() }
 }
 
