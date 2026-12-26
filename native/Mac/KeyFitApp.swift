@@ -157,9 +157,6 @@ struct DeviceView: View {
                         .foregroundStyle(microphone ? .primary : .secondary)
                 }
                 Spacer()
-                if let clock = row.clock {
-                    Text(String(format: "clock ±%.1f ms", clock.errorMs)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
-                }
             }
             if row.connected {
                 HStack {
@@ -171,8 +168,6 @@ struct DeviceView: View {
                         ForEach([30, 60, 120, 240], id: \.self) { Text("\($0) fps").tag($0) }
                     }
                     .fixedSize()
-                    TextField("Shutter s", value: $row.wanted.shutter, format: .number).frame(width: 80)
-                    TextField("ISO", value: $row.wanted.iso, format: .number).frame(width: 70)
                     Spacer()
                     Button(row.camera?.running == true ? "Apply" : "Start") {
                         // The person's own now: KeyFit will not turn it off.
@@ -180,6 +175,14 @@ struct DeviceView: View {
                         station.start(row)
                     }
                     if row.camera?.running == true { Button("Stop") { station.stop(row) } }
+                }
+                HStack {
+                    TextField("Shutter s", value: $row.wanted.shutter, format: .number).frame(width: 80)
+                    TextField("ISO", value: $row.wanted.iso, format: .number).frame(width: 70)
+                    Spacer()
+                    if let clock = row.clock {
+                        Text(String(format: "clock ±%.1f ms", clock.errorMs)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                    }
                 }
                 if let stats = row.stats {
                     Text(String(

@@ -93,7 +93,7 @@ struct CameraPictureView: View {
                             Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
                                 .frame(width: view.size.width, height: view.size.height)
                             Canvas { context, _ in
-                                for tracked in row.pictureHands { draw(tracked, in: fit, context: &context) }
+                                for tracked in row.role?.watchesHands ?? true ? row.pictureHands : [] { draw(tracked, in: fit, context: &context) }
                             }
                         }
                     }
