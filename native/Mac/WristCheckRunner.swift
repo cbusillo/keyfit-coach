@@ -36,7 +36,7 @@ extension Station {
 
     func stopWristCheck() { wristTask?.cancel() }
 
-    private var handsSeen: Set<HandSides.Side> { Set(headsets.flatMap(\.hands).compactMap(\.side)) }
+    private var handsSeen: Set<HandSides.Side> { headsets.reduce(into: []) { $0.formUnion($1.handsInView) } }
 
     /// Waits until the headset sees both hands, saying which is missing. False when the check was stopped.
     private func waitForBothHands() async -> Bool {

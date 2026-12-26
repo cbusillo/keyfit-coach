@@ -18,8 +18,15 @@ final class DeviceRow: @MainActor Identifiable {
     var picture: Data?
     /// The tracked hand's 21 points from the latest frame, nil when it found none.
     var hand: [[Double]]?
-    /// Every hand in the latest frame.
+    /// Every hand in the latest frame. The headset sends each hand in frames of its own, so this never holds both of its.
     var hands: [TrackedHand] = []
+    /// When each hand was last seen, by a tracker that knows which is which (the headset).
+    @ObservationIgnored var handSeenMs: [HandSides.Side: Double] = [:]
+    /// The hands seen within the last half second.
+    var handsInView: Set<HandSides.Side> {
+        let now = Date().timeIntervalSince1970 * 1000
+        return Set(handSeenMs.filter { now - $0.value < 500 }.keys)
+    }
     /// The hands found in the frame the current picture shows; drawn over that picture and nothing else.
     var pictureHands: [TrackedHand] = []
     /// How long after its capture the current picture reached the Mac, by the link's clock.
@@ -400,6 +407,7 @@ final class Station {
                 Task { @MainActor [weak row, weak self] in
                     row?.hand = frame.landmarks ?? frame.hands?.first?.landmarks
                     row?.hands = frame.hands ?? []
+                    for side in (frame.hands ?? []).compactMap(\.side) { row?.handSeenMs[side] = Date().timeIntervalSince1970 * 1000 }
                     if let clock { self?.keepThumbFrames(frame, offsetMs: clock.offsetMs) }
                 }
             case let .grid(grid):
@@ -796,6 +804,7 @@ final class Station {
                 let side = (hand.side ?? row.handSides?.hand(hand))?.rawValue ?? "unlabelled"
                 return String(format: "%@ (wrist x %.2f, tracker says %@)", side, hand.wristX ?? -1, hand.trackerLabel ?? "?")
             }
+            if row.role == .headset { fields["handsInView"] = row.handsInView.map(\.rawValue).sorted() }
             if let sides = row.handSides { fields["rightHandOn"] = sides.rightHandOn.rawValue }
             if let delay = row.pictureDelayMs { fields["pictureDelayMs"] = (delay * 10).rounded() / 10 }
             fields["pictureHands"] = row.pictureHands.count
