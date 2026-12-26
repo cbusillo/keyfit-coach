@@ -35,10 +35,14 @@ public struct TypingTiming: Codable, Equatable, Sendable {
     public var letters = Overlap(pairs: 0, overlapped: 0)
     public var letterThenSpace = Overlap(pairs: 0, overlapped: 0)
     public var spaceThenLetter = Overlap(pairs: 0, overlapped: 0)
-    /// Corrections of a Space: pressed one key too soon, one too late, left out, or something else.
+    /// Corrections of a Space: pressed one key too soon, one too late, left out, put in where none belonged, or pressed though the word
+    /// went on (which can also be a change of mind); and anything else.
     public var spaceTooSoon = 0
     public var spaceTooLate = 0
     public var spaceLeftOut = 0
+    /// These two are nil in totals from before they were told apart; days whose log is gone keep the totals they had.
+    public var spaceExtra: Int?
+    public var spaceThenMore: Int?
     public var spaceOther = 0
     /// For a Space too soon or too late: the time between the two presses that came in the wrong order, and how many of them overlapped.
     public var spaceSlipGap: Spot?
@@ -65,7 +69,7 @@ public struct TypingTiming: Codable, Equatable, Sendable {
         var pairs: [String: [Double]] = [:]
         var intoSpace: [Double] = [], intoWord: [Double] = [], beforeFixing: [Double] = [], afterFixing: [Double] = []
         var joins: [Join: (pairs: Int, overlapped: Int, ms: [Double])] = [:]
-        var tooSoon = 0, tooLate = 0, leftOut = 0, other = 0
+        var tooSoon = 0, tooLate = 0, leftOut = 0, extra = 0, thenMore = 0, other = 0
         var spaceSlips: [Moment] = [], letterSlips: [Moment] = []
 
         /// Space put right: `old` was erased and `new` typed instead, and they first differ at `at`.
@@ -76,6 +80,10 @@ public struct TypingTiming: Codable, Equatable, Sendable {
                 spaceSlips.append(moments[at + 1])
             } else if new[at] == " ", at + 1 == old.count || old[at] == new[at + 1] {
                 leftOut += 1
+            } else if old[at] == " ", at + 1 == old.count {
+                thenMore += 1
+            } else if old[at] == " ", new[at...].starts(with: old[(at + 1)...]) {
+                extra += 1
             } else { other += 1 }
         }
 
@@ -105,7 +113,8 @@ public struct TypingTiming: Codable, Equatable, Sendable {
             all.letters = overlap(.letters)
             all.letterThenSpace = overlap(.letterThenSpace)
             all.spaceThenLetter = overlap(.spaceThenLetter)
-            (all.spaceTooSoon, all.spaceTooLate, all.spaceLeftOut, all.spaceOther) = (tooSoon, tooLate, leftOut, other)
+            (all.spaceTooSoon, all.spaceTooLate, all.spaceLeftOut) = (tooSoon, tooLate, leftOut)
+            (all.spaceExtra, all.spaceThenMore, all.spaceOther) = (extra, thenMore, other)
             all.spaceSlipGap = spot(spaceSlips.compactMap(\.gap))
             all.spaceSlipsOverlapped = spaceSlips.filter(\.overlapped).count
             all.letterSlipGap = spot(letterSlips.compactMap(\.gap))

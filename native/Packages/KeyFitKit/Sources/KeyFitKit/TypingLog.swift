@@ -179,7 +179,12 @@ public struct TypingSlips: Codable, Equatable, Sendable {
             guard event.down else {
                 down.remove(usage)
                 if let first = runsInto, first.usage == usage {
-                    samples.joins[first.join]!.ms.append(event.ms - first.ms)
+                    // One report can hold a key going down and the last one coming up, in either order: that is no overlap.
+                    if event.ms - first.ms >= 1 {
+                        samples.joins[first.join]!.overlapped += 1
+                        samples.joins[first.join]!.ms.append(event.ms - first.ms)
+                        if !moments.isEmpty { moments[moments.count - 1].overlapped = true }
+                    }
                     runsInto = nil
                 }
                 if TypingSlips.shifts.contains(usage), down.isDisjoint(with: TypingSlips.shifts) { shiftUpMs = event.ms }
@@ -290,7 +295,7 @@ public struct TypingSlips: Codable, Equatable, Sendable {
         private mutating func time(_ plain: Character, shifted: Bool, _ event: TypingLog.Event) -> TypingTiming.Moment {
             if let lastErasedMs { samples.afterFixing.append(event.ms - lastErasedMs) }
             guard let lastMs, let before = text.last else { return .init() }
-            let gap = event.ms - lastMs, overlapped = lastUsage.map(down.contains) ?? false && lastUsage != event.usage
+            let gap = event.ms - lastMs, stillDown = lastUsage.map(down.contains) ?? false && lastUsage != event.usage
             let join: TypingTiming.Join? = before.isLetter && plain.isLetter ? .letters : before.isLetter && plain == " " ? .letterThenSpace
                 : before == " " && plain.isLetter ? .spaceThenLetter : nil
             // A capital waits for Shift, which is another matter.
@@ -304,12 +309,9 @@ public struct TypingSlips: Codable, Equatable, Sendable {
                 case .spaceThenLetter: samples.intoWord.append(gap)
                 }
                 samples.joins[join, default: (0, 0, [])].pairs += 1
-                if overlapped, let lastUsage {
-                    samples.joins[join]!.overlapped += 1
-                    runsInto = (lastUsage, join, event.ms)
-                }
+                if stillDown, let lastUsage { runsInto = (lastUsage, join, event.ms) }
             }
-            return .init(gap: gap, overlapped: overlapped)
+            return .init(gap: gap)
         }
 
         /// What the last correction put right, from what was erased and what was typed in its place.

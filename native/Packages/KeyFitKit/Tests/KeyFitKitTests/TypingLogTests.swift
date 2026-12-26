@@ -76,6 +76,10 @@ struct TypingLogTests {
         #expect(slips.wordsErased == 2 && slips.erased == 1)
         var old = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(slips)) as? [String: Any])
         old["wordsErased"] = nil
+        var timing = try #require(old["timing"] as? [String: Any])
+        timing["spaceExtra"] = nil
+        timing["spaceThenMore"] = nil
+        old["timing"] = timing
         #expect(try JSONDecoder().decode(TypingSlips.self, from: JSONSerialization.data(withJSONObject: old)).erased == 1)
     }
 

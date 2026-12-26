@@ -46,6 +46,9 @@ struct TypingTimingTests {
         let timing = timing(String(repeating: "ab ", count: 10), held: { $0 == "b" ? 130 : 40 })
         #expect(timing.letterThenSpace == TypingTiming.Overlap(pairs: 10, overlapped: 10, ms: 30))
         #expect(timing.letters.overlapped == 0 && timing.spaceThenLetter.overlapped == 0)
+        // Up and down in the same moment is not an overlap, whichever is listed first.
+        let events = [(4, true, 0.0), (5, true, 100), (4, false, 100), (5, false, 140)].map { TypingLog.Event(ms: $0.2, keyboard: "k", usage: $0.0, down: $0.1) }
+        #expect(TypingSlips.count(events)["k"]?.timing?.letters == TypingTiming.Overlap(pairs: 1, overlapped: 0))
     }
 
     /// Breaks when a Space slip is put down to the wrong order.
@@ -53,6 +56,8 @@ struct TypingTimingTests {
         #expect(timing("th ecat<<<<<e cat ").spaceTooSoon == 1)
         #expect(timing("thec at<<<<" + " cat ").spaceTooLate == 1)
         #expect(timing("thecat<<<" + " cat ").spaceLeftOut == 1)
+        #expect(timing("wor <d a").spaceThenMore == 1)
+        #expect(timing("wo rd<<<rd and").spaceExtra == 1)
         let quick = timing("thec at<<<< cat ", held: { $0 == "c" ? 60 : 20 }, gap: { before, key in before == "c" && key == " " ? 25 : 100 })
         #expect(quick.spaceSlipGap?.ms == 25 && quick.spaceSlipsOverlapped == 1)
     }
