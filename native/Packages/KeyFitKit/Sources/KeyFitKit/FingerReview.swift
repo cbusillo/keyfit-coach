@@ -2,7 +2,7 @@ import Foundation
 
 /// Which finger pressed each key, judged after a lesson or test from all of its presses together. The live call
 /// (FingerCall) has to judge each press from the few before it, and left about one in ten open; placing the keyboard
-/// from the whole run settled 822 of 824 finger-key presses in December 25's three lessons. On the old keyboard the
+/// from the presses on both sides of each one settled nearly all finger-key presses in December 25's three lessons. On the old keyboard the
 /// same review found the same other fingers on two days (B with the right index each time), so it does see them.
 /// Thumbs are left out: the method has not been checked on them.
 public enum FingerReview {
@@ -39,6 +39,10 @@ public enum FingerReview {
     static let nearMetres = 0.020, gapMetres = 0.007
     /// Fewer presses than this do not place a keyboard.
     static let enough = 10
+    /// Each press is judged on the keyboard as placed from this many presses around it, about a minute of a lesson. A
+    /// half can slide: on December 26 the right one moved about 6 cm in five minutes, and one placement for the whole
+    /// lesson left a third of the presses open.
+    static let around = 30
 
     /// The finger behind each press, nil where it is not clear. `halves`: the two sides of the keyboard move on their
     /// own, and each is only pressed by its own hand.
@@ -54,11 +58,14 @@ public enum FingerReview {
                 }
             }
             let points = group.map { spots[presses[$0].key]!.point }
-            guard let pose = place(points, tips: tips, meant: group.map { index in
+            let meant = group.map { index in
                 let spot = spots[presses[index].key]!
                 return Call(side: spot.side, finger: spot.finger)
-            }) else { continue }
+            }
             for (i, index) in group.enumerated() {
+                let start = max(0, min(i - around / 2, group.count - around))
+                let window = start ..< min(group.count, start + around)
+                guard let pose = place(Array(points[window]), tips: Array(tips[window]), meant: Array(meant[window])) else { continue }
                 let near = nearest(points[i], pose: pose, tips: tips[i])
                 guard near.count > 1, near[0].1 <= nearMetres, near[1].1 - near[0].1 >= gapMetres else { continue }
                 calls[index] = near[0].0

@@ -49,6 +49,16 @@ struct FingerReviewTests {
         #expect(FingerReview.calls(Array(ordinary.prefix(5)), spots: spots, halves: false).allSatisfy { $0 == nil })
     }
 
+    /// A half that slides a little with every press is still followed.
+    @Test func aSlidingKeyboardIsFollowed() {
+        var presses = ordinary + ordinary + ordinary + [press("b", .right, .index)]
+        for i in presses.indices {
+            presses[i].hands = presses[i].hands.mapValues { $0.map { [$0[0] + Double(i) * 0.0008, $0[1], $0[2]] } }
+        }
+        let result = FingerReview.result(presses, spots: spots, halves: false)
+        #expect(Double(result.clear) >= 0.9 * Double(result.presses) && result.others.map(\.key) == ["b"])
+    }
+
     /// The split halves lie anywhere: each is placed on its own.
     @Test func eachHalfIsPlacedOnItsOwn() {
         var moved = ordinary
