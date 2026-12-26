@@ -21,8 +21,11 @@ public enum Lessons {
             self.keys = keys
         }
 
-        /// What to type, shown large. A named key looks like a key: shown bare, "Space" was typed out as a word.
-        public var shown: String { word ?? (prompt.count == 1 ? prompt : "[ \(prompt) ]") }
+        /// What to type, shown large. A word shows the Space that ends it: without the mark nothing said the word was not
+        /// over, and the hands stopped there. A named key looks like a key: shown bare, "Space" was typed out as a word.
+        public var shown: String {
+            word.map { $0 + (keys.count > $0.count ? "␣" : "") } ?? (prompt.count == 1 ? prompt : "[ \(prompt) ]")
+        }
     }
 
     public struct Stage: Equatable, Sendable {

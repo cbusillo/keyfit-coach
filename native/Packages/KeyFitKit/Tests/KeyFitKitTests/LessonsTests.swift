@@ -50,7 +50,7 @@ struct LessonsTests {
         let items = Lessons.stages { $0 }.flatMap(\.items)
         #expect(try #require(items.first { $0.id == "key a" }).shown == "a")
         #expect(try #require(items.first { $0.id == "key Space" }).shown == "[ Space ]")
-        #expect(try #require(items.first { $0.id == "word ask" }).shown == "ask")
+        #expect(try #require(items.first { $0.id == "word ask" }).shown == "ask␣")
     }
 
     /// Breaks when a slip is not shown until it is put right, or one leaves an item with no chance to be learned the same day.
