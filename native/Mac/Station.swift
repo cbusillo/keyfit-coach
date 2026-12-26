@@ -118,6 +118,10 @@ final class Station {
     var halvesWanted: UInt32?
     var halvesNote = ""
     var halvesBusy = false
+    @ObservationIgnored var speedsToSend: Halves.Speeds?
+    @ObservationIgnored var speedsTask: Task<Void, Never>?
+    /// The last press a drill was allowed to take, for the tap that starts one.
+    @ObservationIgnored var drillTap: (key: String, ms: Double)?
     /// Both halves to draw, from the outline files; nil if they could not be read.
     private(set) var drawing: KeyboardDrawing?
     /// The highest active layer, from the keyboard's LAYER lines.
@@ -251,7 +255,7 @@ final class Station {
     let ledSender = LEDSender()
     /// Live pictures from the cameras in the window. They are never stored, but for the wrist check's four, which it asks about first.
     var showPictures = true {
-        didSet { for row in rows where row.connected { row.link.send(.pictures(showPictures)) } }
+        didSet { for row in rows where row.connected { row.link.send(.pictures(showPictures || wristTask != nil)) } }
     }
     /// Where sessions and status.json go, and the keyfit-coach checkout the keyboard is drawn from. Both are the app's
     /// own stored settings (keyfit://settings), so every launch, by macOS, Finder or a script, opens the same working
@@ -363,6 +367,9 @@ final class Station {
             // A key held as the keyboard went away never says it came up.
             pressedKeys = []
             typingShifts = []
+            // Whatever was plugged in now has not said that it holds its keys.
+            keysHeld = false
+            practiceHeardMs = 0
             holdRun?.releaseAll()
             arrowRun?.releaseAll()
             boardClock.reset()
@@ -380,7 +387,10 @@ final class Station {
                     holdKey(key, pressed: pressed, at: at)
                     arrowKey(key, pressed: pressed, at: at)
                     typingKey(row: row, col: col, pressed: pressed, at: at)
-                    if pressed { lessonKey(key, at: at) }
+                    if pressed {
+                        lessonKey(key, at: at)
+                        drillTap = (key, Self.nowMs)
+                    }
                 }
                 if pressed { relayPress("\(row),\(col)", macMs: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                 if pressed {
@@ -484,7 +494,7 @@ final class Station {
             Task { @MainActor [weak row, weak self] in
                 row?.linked(connected, note: note)
                 // Pictures flow only while this window is showing them.
-                if connected, let row, self?.showPictures == true { row.link.send(.pictures(true)) }
+                if connected, let row, self?.showPictures == true || self?.wristTask != nil { row.link.send(.pictures(true)) }
                 if connected, let row { self?.greet(row) }
                 if !connected { row?.picture = nil }
             }
@@ -617,8 +627,11 @@ final class Station {
             try await Task.detached { try ViaKeyboard.write(keys) }.value
             logLayout("apply", ["keys": differences.map { ["layer": $0.layerName, "position": $0.position, "from": $0.liveName, "to": $0.wantedName] }])
             await compareKeymap()
-            let copied = await copyToOtherHalf()
-            keymapNote = (keymapDifferences?.isEmpty ?? false)
+            await readHalves()
+            // Only a layout read back and found right goes to the other half.
+            let right = keymapDifferences?.isEmpty ?? false
+            let copied = if right, let side = halves?.side { await copyToOtherHalf(from: side) } else { false }
+            keymapNote = right
                 ? "Applied \(differences.count) change\(differences.count == 1 ? "" : "s"); the read-back matches the firmware files on every layer, on "
                     + (copied ? "both halves." : "this half only: the other half did not take it.")
                 : "Applied, but the read-back still differs in \(keymapDifferences?.count ?? 0) place(s)."
@@ -828,6 +841,7 @@ final class Station {
         while !Task.isCancelled {
             writeStatus()
             checkLEDBuild()
+            if wristTask == nil { Self.dropOldWristStills() }
             refreshNextStep()
             if let clock = boardClock.estimate {
                 recorder?.note("clock", ["device": "keyboard", "offsetMs": clock.offsetMs, "errorMs": clock.errorMs])

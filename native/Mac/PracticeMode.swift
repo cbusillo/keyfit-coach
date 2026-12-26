@@ -35,13 +35,16 @@ extension Station {
 
     /// Tells the keyboard what is wanted now, and records what it says it is.
     private func askPractice() async {
-        let (wanted, result) = await practiceLine.ask()
+        let (wanted, askedMs, result) = await practiceLine.ask()
         switch result {
         case let .success(now):
             keysHeld = now
-            practiceHeardMs = Self.nowMs
+            // From when it was asked: the keyboard's own two seconds began no earlier.
+            practiceHeardMs = askedMs
             practiceProblem = wanted && !now ? "The keyboard did not go into practice mode, so the drill waits." : nil
         case let .failure(error):
+            // One missed answer changes nothing while the keyboard still holds its keys from the last one.
+            guard !practiceHolds else { return }
             keysHeld = false
             practiceProblem = wanted ? "The drill waits: keys would still reach the Mac. \(error)" : nil
         }
@@ -59,11 +62,11 @@ final class PracticeLine: @unchecked Sendable {
         set { lock.withLock { wish = newValue } }
     }
 
-    func ask() async -> (Bool, Result<Bool, any Error>) {
+    func ask() async -> (wanted: Bool, askedMs: Double, result: Result<Bool, any Error>) {
         await withCheckedContinuation { answer in
             queue.async { [self] in
-                let wanted = wanted
-                answer.resume(returning: (wanted, Result { try ViaKeyboard.practice(wanted) }))
+                let wanted = wanted, askedMs = Date().timeIntervalSince1970 * 1000
+                answer.resume(returning: (wanted, askedMs, Result { try ViaKeyboard.practice(wanted) }))
             }
         }
     }

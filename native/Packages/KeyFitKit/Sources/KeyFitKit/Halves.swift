@@ -31,9 +31,27 @@ public struct Halves: Equatable, Sendable {
     public var sameKeymap: Bool
     public var pointerPercent: Int, scrollPercent: Int
     public var leftBallScrolls: Bool
-    /// Keymap bytes still to be copied to the other half.
+    /// How much is still to be copied to the other half; 0 when done, or given up.
     public var toCopy: Int
     public var sameSpeeds: Bool
+
+    /// The speeds as the person sets them, within what the firmware takes.
+    public struct Speeds: Equatable, Sendable {
+        public var pointer: Int, scroll: Int
+        public var leftBallScrolls: Bool
+
+        public init(pointer: Int, scroll: Int, leftBallScrolls: Bool) {
+            self.pointer = min(max(pointer, 25), 800)
+            self.scroll = min(max(scroll, 10), 400)
+            self.leftBallScrolls = leftBallScrolls
+        }
+    }
+
+    public mutating func take(_ speeds: Speeds) {
+        pointerPercent = speeds.pointer
+        scrollPercent = speeds.scroll
+        leftBallScrolls = speeds.leftBallScrolls
+    }
 
     /// nil when it is not that answer, as from firmware that does not know the question.
     public init?(_ reply: [UInt8]) {
@@ -52,18 +70,19 @@ public struct Halves: Equatable, Sendable {
     }
 
     /// The halves whose firmware is not `wanted`.
-    public func behind(_ wanted: UInt32) -> [HandSides.Side] {
+    func behind(_ wanted: UInt32) -> [HandSides.Side] {
         let other: HandSides.Side = side == .left ? .right : .left
         return (build == wanted ? [] : [side]) + (otherAnswers && otherBuild == wanted ? [] : [other])
     }
 
-    /// What to say about the firmware and the keymaps; nil when all is well.
-    public func problem(wanted: UInt32) -> String? {
-        let behind = behind(wanted)
+    /// What to say about the firmware and the keymaps; nil when all is well. `wanted` is nil when the firmware files could not be read.
+    public func problem(wanted: UInt32?) -> String? {
+        let behind = wanted.map { self.behind($0) } ?? []
         if behind.count == 2 { return "Both halves have older firmware." }
         if let one = behind.first {
             return "The \(one.rawValue) half has older firmware." + (one == side ? "" : " Move the cable to it to update it.")
         }
+        if !otherAnswers { return "The other half does not answer." }
         if toCopy > 0 { return "Copying the layout to the other half." }
         return sameKeymap && sameSpeeds ? nil : "The two halves have different \(sameKeymap ? "speeds" : "layouts")."
     }

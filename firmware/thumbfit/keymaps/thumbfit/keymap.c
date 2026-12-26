@@ -5,6 +5,7 @@
 #include "transactions.h"
 #include "raw_hid.h"
 #include "split_util.h"
+#include "synchronization_util.h"
 #include <math.h>
 #include <stdlib.h>
 
@@ -267,12 +268,19 @@ static void set_led(uint8_t index, uint8_t red, uint8_t green, uint8_t blue, boo
 // Everything goes through the one message the halves already have. A new one would change how they greet each other, and a
 // half with older firmware would fall silent until it was flashed too. LED batches start with a count of at most 7; the
 // first byte of these is higher. Older firmware takes such a message for LEDs that do not exist, and answers nothing.
+//
+// The serial link does not check what it carries, so these messages end in a checksum of their own. A keymap is gathered
+// whole, checked against its sum and only then stored: a garbled or broken-off copy changes nothing.
 #define OTHER_ASK 0xF0
-#define OTHER_KEYMAP 0xF1 // offset high, offset low, size, then the keys as stored
-#define OTHER_SPEEDS 0xF2 // the 4 stored bytes
+#define OTHER_KEYS 0xF1   // offset high, offset low, then OTHER_PART bytes of the keymap as stored
+#define OTHER_STORE 0xF2  // the keymap's sum: everything has been sent
+#define OTHER_SPEEDS 0xF3 // the 4 stored bytes
 #define OTHER_ANSWER 0x4B
+#define OTHER_SIZE 32
+#define OTHER_PART 26
+#define OTHER_EVERY_MS 5  // between messages of a copy, so typing is never held up
+#define OTHER_TRIES 50    // in a row, then the copy is given up; the Mac sees that the halves still differ
 #define KEYMAP_BYTES (DYNAMIC_KEYMAP_LAYER_COUNT * MATRIX_ROWS * MATRIX_COLS * 2)
-#define KEYMAP_CHUNK 28
 
 // Which firmware this is: flash.sh sums its source, and the coach sums the same files to know whether a half is behind.
 #ifndef KEYFIT_BUILD
@@ -281,21 +289,50 @@ static void set_led(uint8_t index, uint8_t red, uint8_t green, uint8_t blue, boo
 
 typedef struct __attribute__((packed)) {
     uint8_t  answer; // OTHER_ANSWER from firmware that knows these messages
-    uint8_t  taken;  // the last write has been stored, so the next may come
+    uint8_t  taken;  // the message just sent arrived whole and was accepted
     uint32_t build;
     uint32_t keymap;
     uint32_t speeds;
+    uint16_t check;
 } half_t;
 
-static half_t  this_half = {.answer = OTHER_ANSWER, .taken = 1, .build = KEYFIT_BUILD};
-static half_t  other_half; // answer is 0 until the other half has said anything
-static uint8_t to_store[32];
-static volatile bool store_waiting;
-static uint16_t copy_from = KEYMAP_BYTES; // where the copy to the other half has got to
+// What this half says of itself. The link's own thread reads it, so it is written under the link's lock.
+static half_t this_half = {.answer = OTHER_ANSWER, .build = KEYFIT_BUILD};
+static half_t other_half; // answer is 0 until the other half has said anything
+
+// What came from the other half. The link's thread fills these under the lock; once `to_store` is set they are housekeeping's
+// alone until it is cleared.
+static uint8_t  gathered[KEYMAP_BYTES];
+static uint32_t gathered_sum, gathered_speeds;
+static uint8_t  to_store; // OTHER_STORE or OTHER_SPEEDS, or 0
+
+// What this half is telling the other.
+static uint16_t copy_from = KEYMAP_BYTES + 1; // the next byte to send; KEYMAP_BYTES when only OTHER_STORE is left
 static bool     share_speeds;
 
-static uint32_t stored_speeds(void) {
-    return (uint32_t)left_scrolls << 31 | (uint32_t)scroll_pct << 16 | speed_pct;
+static uint16_t check_of(const uint8_t *data, uint8_t size) { // Fletcher-16
+    uint16_t a = 1, b = 0;
+    for (uint8_t i = 0; i < size; i++) {
+        a = (a + data[i]) % 255;
+        b = (b + a) % 255;
+    }
+    return b << 8 | a;
+}
+
+static uint32_t sum_of(uint32_t sum, const uint8_t *data, uint16_t size) { // FNV-1a
+    for (uint16_t i = 0; i < size; i++) sum = (sum ^ data[i]) * 16777619u;
+    return sum;
+}
+
+static uint32_t keymap_sum(void) {
+    uint32_t sum = 2166136261u;
+    uint8_t  part[28];
+    for (uint16_t at = 0; at < KEYMAP_BYTES; at += sizeof(part)) {
+        uint8_t size = MIN(sizeof(part), KEYMAP_BYTES - at);
+        dynamic_keymap_get_buffer(at, size, part);
+        sum = sum_of(sum, part, size);
+    }
+    return sum;
 }
 
 static void use_speeds(uint32_t saved) {
@@ -305,26 +342,27 @@ static void use_speeds(uint32_t saved) {
     if (known) speed_pct = pointer;
     if (scroll >= SCROLL_SPEED_MIN && scroll <= SCROLL_SPEED_MAX) scroll_pct = scroll;
     if (known) left_scrolls = saved >> 31;
-    this_half.speeds = stored_speeds();
+}
+
+static uint32_t stored_speeds(void) {
+    return (uint32_t)left_scrolls << 31 | (uint32_t)scroll_pct << 16 | speed_pct;
+}
+
+// After anything stored here has changed.
+static void describe_this_half(void) {
+    uint32_t keymap = keymap_sum(), speeds = stored_speeds();
+    split_shared_memory_lock();
+    this_half.keymap = keymap;
+    this_half.speeds = speeds;
+    split_shared_memory_unlock();
 }
 
 static void save_speeds(void) {
-    this_half.speeds = stored_speeds();
-    eeconfig_update_user(this_half.speeds);
+    eeconfig_update_user(stored_speeds());
+    describe_this_half();
 }
 
-static void sum_keymap(void) {
-    uint32_t sum = 2166136261u; // FNV-1a
-    uint8_t  part[KEYMAP_CHUNK];
-    for (uint16_t at = 0; at < KEYMAP_BYTES; at += KEYMAP_CHUNK) {
-        uint8_t size = MIN(KEYMAP_CHUNK, KEYMAP_BYTES - at);
-        dynamic_keymap_get_buffer(at, size, part);
-        for (uint8_t i = 0; i < size; i++) sum = (sum ^ part[i]) * 16777619u;
-    }
-    this_half.keymap = sum;
-}
-
-// Runs while the other half waits for the answer: anything slow is left for housekeeping.
+// Runs in the link's thread, under its lock, while the other half waits: it only copies memory. Storing is housekeeping's.
 static void receive_from_other(uint8_t in_length, const void *in_data, uint8_t out_length, void *out_data) {
     const uint8_t *data = in_data;
     if (data[0] < OTHER_ASK) {
@@ -334,71 +372,96 @@ static void receive_from_other(uint8_t in_length, const void *in_data, uint8_t o
         }
         return;
     }
-    if (data[0] != OTHER_ASK) {
-        if (store_waiting) {
-            this_half.taken = 0;
-        } else {
-            memcpy(to_store, data, MIN(in_length, sizeof(to_store)));
-            store_waiting = true;
-            this_half.taken = 1;
+    if (out_length != sizeof(half_t)) return;
+    bool whole = in_length == OTHER_SIZE && check_of(data, OTHER_SIZE - 2) == (data[OTHER_SIZE - 2] << 8 | data[OTHER_SIZE - 1]);
+    bool taken = false;
+    if (whole && !to_store) {
+        if (data[0] == OTHER_KEYS) {
+            uint16_t at = data[1] << 8 | data[2];
+            if (at < KEYMAP_BYTES) {
+                memcpy(&gathered[at], &data[3], MIN(OTHER_PART, KEYMAP_BYTES - at));
+                taken = true;
+            }
+        } else if (data[0] == OTHER_STORE || data[0] == OTHER_SPEEDS) {
+            memcpy(data[0] == OTHER_STORE ? &gathered_sum : &gathered_speeds, &data[1], 4);
+            to_store = data[0];
+            taken = true;
         }
     }
-    if (out_length == sizeof(half_t)) memcpy(out_data, &this_half, sizeof(half_t));
+    half_t answer = this_half;
+    answer.taken = taken;
+    answer.check = check_of((const uint8_t *)&answer, sizeof(answer) - 2);
+    memcpy(out_data, &answer, sizeof(answer));
 }
 
 static void store_what_came(void) {
-    if (!store_waiting) return;
-    if (to_store[0] == OTHER_KEYMAP) {
-        uint16_t at = to_store[1] << 8 | to_store[2];
-        if (to_store[3] <= KEYMAP_CHUNK && at + to_store[3] <= KEYMAP_BYTES) dynamic_keymap_set_buffer(at, to_store[3], &to_store[4]);
-        sum_keymap();
-    } else if (to_store[0] == OTHER_SPEEDS) {
-        uint32_t saved;
-        memcpy(&saved, &to_store[1], sizeof(saved));
-        use_speeds(saved);
+    split_shared_memory_lock();
+    uint8_t what = to_store;
+    split_shared_memory_unlock();
+    if (!what) return;
+    if (what == OTHER_STORE) {
+        if (sum_of(2166136261u, gathered, KEYMAP_BYTES) == gathered_sum) dynamic_keymap_set_buffer(0, KEYMAP_BYTES, gathered);
+        describe_this_half();
+    } else {
+        use_speeds(gathered_speeds);
         save_speeds();
     }
-    store_waiting = false;
+    split_shared_memory_lock();
+    to_store = 0;
+    split_shared_memory_unlock();
 }
 
-static bool tell_other(const uint8_t *message) {
+// Sends one message and keeps what the other half says of itself. True when it took the message.
+static bool tell_other(uint8_t *message) {
+    uint16_t check = check_of(message, OTHER_SIZE - 2);
+    message[OTHER_SIZE - 2] = check >> 8;
+    message[OTHER_SIZE - 1] = check & 0xFF;
     half_t answer = {0};
-    bool   heard  = transaction_rpc_exec(USER_SYNC_LEDS, 32, message, sizeof(answer), &answer) && answer.answer == OTHER_ANSWER;
-    if (heard) other_half = answer;
-    return heard && answer.taken;
+    if (!transaction_rpc_exec(USER_SYNC_LEDS, OTHER_SIZE, message, sizeof(answer), &answer)) return false;
+    if (answer.answer != OTHER_ANSWER || answer.check != check_of((const uint8_t *)&answer, sizeof(answer) - 2)) return false;
+    other_half = answer;
+    return answer.taken;
 }
 
-// On the USB half: one message a pass at most, so typing is never held up.
+// On the USB half.
 static void talk_to_other(void) {
-    static uint32_t asked = 0;
+    static uint32_t asked = 0, told = 0;
+    static uint8_t  refused = 0;
     if (!is_keyboard_master()) return;
-    if (other_half.answer == OTHER_ANSWER && is_transport_connected()) {
-        uint8_t message[32] = {0};
-        if (share_speeds) {
+    bool telling = other_half.answer == OTHER_ANSWER && (share_speeds || copy_from <= KEYMAP_BYTES);
+    if (telling && timer_elapsed32(told) >= OTHER_EVERY_MS) {
+        uint8_t message[OTHER_SIZE] = {0};
+        bool    speeds = share_speeds;
+        if (speeds) {
+            uint32_t now = stored_speeds();
             message[0] = OTHER_SPEEDS;
-            memcpy(&message[1], &this_half.speeds, sizeof(this_half.speeds));
-            if (tell_other(message)) share_speeds = false;
-            return;
-        }
-        if (copy_from < KEYMAP_BYTES) {
-            uint8_t size = MIN(KEYMAP_CHUNK, KEYMAP_BYTES - copy_from);
-            message[0] = OTHER_KEYMAP;
+            memcpy(&message[1], &now, 4);
+        } else if (copy_from < KEYMAP_BYTES) {
+            message[0] = OTHER_KEYS;
             message[1] = copy_from >> 8;
             message[2] = copy_from & 0xFF;
-            message[3] = size;
-            dynamic_keymap_get_buffer(copy_from, size, &message[4]);
-            if (tell_other(message)) copy_from += size;
-            return;
+            dynamic_keymap_get_buffer(copy_from, MIN(OTHER_PART, KEYMAP_BYTES - copy_from), &message[3]);
+        } else {
+            uint32_t sum = keymap_sum();
+            message[0] = OTHER_STORE;
+            memcpy(&message[1], &sum, 4);
         }
+        if (tell_other(message)) {
+            refused = 0;
+            if (speeds) share_speeds = false;
+            else copy_from = copy_from < KEYMAP_BYTES ? MIN(copy_from + OTHER_PART, KEYMAP_BYTES) : KEYMAP_BYTES + 1;
+        } else if (++refused >= OTHER_TRIES) {
+            refused = 0;
+            share_speeds = false;
+            copy_from = KEYMAP_BYTES + 1;
+        }
+        told = timer_read32();
     }
     if (timer_elapsed32(asked) < 1000) return;
     asked = timer_read32();
-    if (!is_transport_connected()) {
-        other_half.answer = 0;
-        return;
-    }
-    uint8_t ask[32];
-    memset(ask, 0xFF, sizeof(ask)); // LED numbers older firmware does not have
+    // All ones after the first byte: LED numbers older firmware does not have.
+    uint8_t ask[OTHER_SIZE];
+    memset(ask, 0xFF, sizeof(ask));
     ask[0] = OTHER_ASK;
     other_half.answer = 0;
     tell_other(ask);
@@ -409,7 +472,7 @@ static void put32(uint8_t *to, uint32_t value) {
 }
 
 // [.., side (1 left), answers (1 when the other half does), builds here and there, keymap sums here and there, pointer %,
-// scroll %, left ball scrolls, keymap bytes still to copy, speeds are the same on both], numbers high byte first.
+// scroll %, left ball scrolls, what is still to be copied (0 when done or given up), speeds are the same on both], numbers high byte first.
 static void report_halves(uint8_t *data) {
     data[1] = is_keyboard_left();
     data[2] = other_half.answer == OTHER_ANSWER;
@@ -420,7 +483,8 @@ static void report_halves(uint8_t *data) {
     data[19] = speed_pct >> 8; data[20] = speed_pct & 0xFF;
     data[21] = scroll_pct >> 8; data[22] = scroll_pct & 0xFF;
     data[23] = left_scrolls;
-    data[24] = (KEYMAP_BYTES - copy_from) >> 8; data[25] = (KEYMAP_BYTES - copy_from) & 0xFF;
+    uint16_t left = KEYMAP_BYTES + 1 - copy_from;
+    data[24] = left >> 8; data[25] = left & 0xFF;
     data[26] = other_half.speeds == this_half.speeds;
 }
 
@@ -490,7 +554,7 @@ static bool update_asked;
 bool via_command_kb(uint8_t *data, uint8_t length) {
     switch (data[0]) {
         case KEYFIT_COPY_KEYMAP:
-            sum_keymap();
+            describe_this_half();
             copy_from = 0;
             share_speeds = true;
             report_halves(data);
@@ -505,7 +569,7 @@ bool via_command_kb(uint8_t *data, uint8_t length) {
             break;
         }
         case KEYFIT_STATUS:
-            sum_keymap();
+            describe_this_half();
             report_halves(data);
             break;
         case KEYFIT_UPDATE:
@@ -615,7 +679,7 @@ void keyboard_post_init_user(void) {
     transaction_register_rpc(USER_SYNC_LEDS, receive_from_other);
     set_auto_mouse_enable(true);
     use_speeds(eeconfig_read_user());
-    sum_keymap();
+    describe_this_half();
 }
 
 bool is_mouse_record_user(uint16_t keycode, keyrecord_t *record) {
@@ -673,7 +737,8 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
         case SNIPE: sniping = record->event.pressed; return false;
         case SPD_DN:
         case SPD_UP:
-            if (record->event.pressed) {
+            // Not in a drill: U and I are letters there, and a brush of the ball turns this layer on.
+            if (record->event.pressed && !practice) {
                 uint16_t *pct = drag_scroll ? &scroll_pct : &speed_pct;
                 uint16_t  min = drag_scroll ? SCROLL_SPEED_MIN : POINTER_SPEED_MIN;
                 uint16_t  max = drag_scroll ? SCROLL_SPEED_MAX : POINTER_SPEED_MAX;

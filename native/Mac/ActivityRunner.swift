@@ -36,11 +36,17 @@ extension Station {
     }
 
     private func run(_ activity: Activity) async {
-        if [.lesson, .splitTest, .wristCheck].contains(activity), let home = lessonPosition("F") {
+        if [.lesson, .splitTest, .wristCheck].contains(activity) {
+            guard let home = lessonPosition("F") else {
+                activityNote = "This starts with a tap on F, and KeyFit does not know where F is yet. Is the keyboard plugged in?"
+                return
+            }
             introPrompt = activity == .lesson ? nextLessonTitle : activity.title
             activityNote = activity == .wristCheck ? "It keeps 4 pictures of your hands on this Mac for a day. Tap F if that is all right." : "Tap F to start."
             setTargets([home])
-            while !practiceHolds || !pressedKeys.contains(home) {
+            // A new tap, made once the words are there and the keyboard holds its keys.
+            drillTap = nil
+            while drillTap?.key != home {
                 try? await Task.sleep(for: .milliseconds(20))
                 if Task.isCancelled { break }
             }

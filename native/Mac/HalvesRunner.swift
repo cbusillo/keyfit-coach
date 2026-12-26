@@ -30,28 +30,47 @@ extension Station {
         halvesWanted = wantedBuild()
         switch await Task.detached(operation: { Result { try ViaKeyboard.halves() } }).value {
         case let .success(found):
+            // A speed just clicked and not sent yet stays on show.
             halves = found
-            halvesNote = found == nil ? "This half's firmware is from before it could be updated from here." : halvesWanted.flatMap { found?.problem(wanted: $0) } ?? "Both halves match."
-        case let .failure(error): halvesNote = "\(error)"
+            if let speeds = speedsToSend { halves?.take(speeds) }
+            halvesNote = found.map { $0.problem(wanted: halvesWanted) ?? "Both halves match." } ?? "This half's firmware is from before it could be updated from here."
+        case let .failure(error):
+            // Never judged by what it said before.
+            halves = nil
+            halvesNote = "\(error)"
         }
     }
 
-    func setSpeeds(pointer: Int, scroll: Int, leftBallScrolls: Bool) async {
-        let result = await Task.detached { Result { try ViaKeyboard.setSpeeds(pointer: pointer, scroll: scroll, leftBallScrolls: leftBallScrolls) } }.value
-        if case let .failure(error) = result { notice = "Could not set the speeds: \(error)" }
-        recorder?.note("speeds", ["pointer": pointer, "scroll": scroll, "leftBallScrolls": leftBallScrolls])
-        try? await Task.sleep(for: .milliseconds(1200))
-        await readHalves()
+    /// Each click changes what is on show at once; the last of several quick ones is what gets sent.
+    func setSpeeds(pointer: Int = 0, scroll: Int = 0, leftBallScrolls: Bool? = nil) {
+        guard let now = halves else { return }
+        let speeds = Halves.Speeds(pointer: now.pointerPercent + pointer, scroll: now.scrollPercent + scroll, leftBallScrolls: leftBallScrolls ?? now.leftBallScrolls)
+        halves?.take(speeds)
+        speedsToSend = speeds
+        speedsTask?.cancel()
+        speedsTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled, let self, let speeds = speedsToSend else { return }
+            speedsToSend = nil
+            let result = await Task.detached { Result { try ViaKeyboard.setSpeeds(pointer: speeds.pointer, scroll: speeds.scroll, leftBallScrolls: speeds.leftBallScrolls) } }.value
+            if case let .failure(error) = result { notice = "Could not set the speeds: \(error)" }
+            recorder?.note("speeds", ["pointer": speeds.pointer, "scroll": speeds.scroll, "leftBallScrolls": speeds.leftBallScrolls])
+            // The other half is asked once a second.
+            try? await Task.sleep(for: .milliseconds(1300))
+            if !Task.isCancelled { await readHalves() }
+        }
     }
 
-    /// Copies the layout and speeds of the half with the cable to the other one, and says whether they then match.
-    func copyToOtherHalf() async -> Bool {
+    /// Copies the layout and speeds of the `side` half to the other one, and says whether they then match.
+    func copyToOtherHalf(from side: HandSides.Side) async -> Bool {
         do {
-            try await Task.detached { try ViaKeyboard.copyToOtherHalf() }.value
-            for _ in 0 ..< 20 {
-                try await Task.sleep(for: .milliseconds(600))
+            try await Task.detached { try ViaKeyboard.copyToOtherHalf(from: side) }.value
+            for _ in 0 ..< 10 {
+                // Long enough for the other half to have been asked again.
+                try await Task.sleep(for: .milliseconds(1100))
                 await readHalves()
-                if let halves, halves.otherAnswers, halves.toCopy == 0, halves.sameKeymap, halves.sameSpeeds { return true }
+                guard let halves, halves.side == side else { return false }
+                if halves.otherAnswers, halves.toCopy == 0 { return halves.sameKeymap && halves.sameSpeeds }
             }
         } catch { notice = "Could not copy to the other half: \(error)" }
         return false
@@ -60,18 +79,23 @@ extension Station {
     /// Flashes the half with the cable. Its keymap and speeds are kept: the build says so to VIA (`SKIP_VERSION` in flash.sh).
     func updateHalf() async {
         guard let side = halves?.side, let file = builtFirmware(for: side), let wanted = halvesWanted else { return }
+        let drive = Self.drive, info = drive.appendingPathComponent("INFO_UF2.TXT").path
+        guard !FileManager.default.fileExists(atPath: drive.path) else {
+            halvesNote = "Another board is in flashing mode. Unplug it first."
+            return
+        }
         halvesBusy = true
         defer { halvesBusy = false }
         halvesNote = "Updating the \(side.rawValue) half. Leave the cable in."
         do {
-            try await Task.detached { try ViaKeyboard.startUpdate() }.value
-            try await wait(20, for: "The keyboard did not go into flashing mode.") { FileManager.default.fileExists(atPath: Self.drive.appendingPathComponent("INFO_UF2.TXT").path) }
+            try await Task.detached { try ViaKeyboard.startUpdate(of: side) }.value
+            try await wait(20, for: "The keyboard did not go into flashing mode.") { FileManager.default.fileExists(atPath: info) }
             // The keyboard restarts as the last block lands, so the copy itself can end in an error.
-            try? await Task.detached { try Data(contentsOf: file).write(to: Self.drive.appendingPathComponent("firmware.uf2")) }.value
-            try await wait(20, for: "The keyboard did not come back. Unplug the cable and plug it in again.") { self.keyboardConnected }
+            try? await Task.detached { try Data(contentsOf: file).write(to: drive.appendingPathComponent("firmware.uf2")) }.value
+            try await wait(20, for: "The keyboard did not come back. Unplug the cable and plug it in again.") { !FileManager.default.fileExists(atPath: drive.path) && self.keyboardConnected }
             try await Task.sleep(for: .seconds(2))
             await readHalves()
-            if halves?.build != wanted { halvesNote = "The \(side.rawValue) half still has older firmware." }
+            if halves?.build != wanted || halves?.side != side { halvesNote = "The \(side.rawValue) half still has older firmware." }
         } catch { halvesNote = "\(error)" }
     }
 
@@ -98,22 +122,23 @@ struct HalvesView: View {
                     Button("Update the \(side.rawValue) half") { Task { await station.updateHalf() } }.buttonStyle(.borderedProminent)
                 }
                 if let halves = station.halves, halves.otherAnswers, !(halves.sameKeymap && halves.sameSpeeds) {
-                    Button("Copy the \(halves.side.rawValue) half to the other") { Task { _ = await station.copyToOtherHalf() } }
+                    Button("Copy the \(halves.side.rawValue) half to the other") { Task { if await !station.copyToOtherHalf(from: halves.side) { station.halvesNote = "The other half did not take it." } } }
                 }
             }
             if let halves = station.halves {
                 HStack(spacing: 24) {
-                    Stepper("Pointer speed \(halves.pointerPercent)%", onIncrement: { set(halves, pointer: 5) }, onDecrement: { set(halves, pointer: -5) }).fixedSize()
-                    Stepper("Scroll speed \(halves.scrollPercent)%", onIncrement: { set(halves, scroll: 2) }, onDecrement: { set(halves, scroll: -2) }).fixedSize()
-                    Toggle("Left ball scrolls up and down (trial)", isOn: Binding(get: { halves.leftBallScrolls }, set: { set(halves, leftBall: $0) }))
+                    Stepper("Pointer speed \(halves.pointerPercent)%", onIncrement: { station.setSpeeds(pointer: 5) }, onDecrement: { station.setSpeeds(pointer: -5) }).fixedSize()
+                    Stepper("Scroll speed \(halves.scrollPercent)%", onIncrement: { station.setSpeeds(scroll: 2) }, onDecrement: { station.setSpeeds(scroll: -2) }).fixedSize()
+                    Toggle("Left ball scrolls up and down (trial)", isOn: Binding(get: { halves.leftBallScrolls }, set: { station.setSpeeds(leftBallScrolls: $0) }))
                 }
             }
         }
         .disabled(station.halvesBusy || station.busy)
-        .task(id: station.keyboardConnected) { await station.readHalves() }
-    }
-
-    private func set(_ halves: Halves, pointer: Int = 0, scroll: Int = 0, leftBall: Bool? = nil) {
-        Task { await station.setSpeeds(pointer: halves.pointerPercent + pointer, scroll: halves.scrollPercent + scroll, leftBallScrolls: leftBall ?? halves.leftBallScrolls) }
+        .task(id: station.keyboardConnected) {
+            await station.readHalves()
+            // A keyboard just plugged in has not asked its other half yet.
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { await station.readHalves() }
+        }
     }
 }

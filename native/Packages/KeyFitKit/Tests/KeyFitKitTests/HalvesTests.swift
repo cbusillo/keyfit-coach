@@ -26,8 +26,18 @@ struct HalvesTests {
         #expect(try problem(reply(builds: (6, 7)))?.contains("right") == true)
         // Firmware too old to answer is behind too.
         #expect(try problem(reply(answers: 0, builds: (7, 7)))?.contains("left") == true)
+        // Without the files to go by, a difference is still said, and silence is not called a match.
+        #expect(try #require(Halves(reply(keymaps: (9, 8)))).problem(wanted: nil)?.contains("layouts") == true)
+        #expect(try #require(Halves(reply(answers: 0))).problem(wanted: nil) != nil)
         #expect(try problem(reply(keymaps: (9, 8)))?.contains("layouts") == true)
         #expect(try problem(reply(sameSpeeds: 0))?.contains("speeds") == true)
+    }
+
+    /// Breaks when a speed the firmware would refuse is sent, or a click does not show at once.
+    @Test func speedsStayInRange() throws {
+        var halves = try #require(Halves(reply()))
+        halves.take(.init(pointer: 9999, scroll: 0, leftBallScrolls: false))
+        #expect(halves.pointerPercent == 800 && halves.scrollPercent == 10 && !halves.leftBallScrolls)
     }
 
     #if os(macOS)

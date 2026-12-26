@@ -51,7 +51,7 @@ struct ArrowTestTests {
         #expect(plan.first?.choice == plan.last?.choice)
     }
 
-    @Test func onlyAClearWinnerMoves() {
+    @Test func onlyAClearWinnerMoves() throws {
         #expect(verdict { choice, _ in choice == 2 ? 600 : 900 }.winner == 2)
         #expect(verdict { choice, _ in choice == 0 ? 600 : 900 }.winner == nil)
         #expect(verdict { _, i in Double(600 + i * 37 % 90) }.winner == nil)
@@ -60,14 +60,17 @@ struct ArrowTestTests {
         // Two that both beat the set in use, and tie.
         let tie = verdict { choice, i in choice == 0 ? 900 : Double(600 + i * 37 % 90) }
         #expect(tie.winner == nil && tie.better == [1, 2])
-        // The second beats the one in use, but loses to the third, which slips too often to beat it itself.
-        var odd: [ArrowTest.Trial] = []
-        for (choice, ms) in [(0, 900.0), (1, 800.0), (2, 700.0)] {
-            for turn in 0 ..< 2 { for arrow in ArrowTest.Arrow.allCases {
-                odd.append(.init(choice: choice, turn: turn, arrow: arrow, counts: true, shownMacMs: 0, doneMacMs: 0, ms: ms,
-                                 slips: choice == 1 && turn == 0 || choice == 2 && turn == 0 && arrow != .left ? 0 : choice == 0 ? 0 : 1))
-            } }
+        // The second set beats the one in use, on 7 of 8. The third is quicker than it on only 6, so it is not in the running; but
+        // the second has not beaten the third either, so it is not clearly the best.
+        let now = [Double](repeating: 900, count: 8), second = [Double](repeating: 800, count: 7) + [950]
+        let third = [Double](repeating: 700, count: 6) + [950, 960]
+        let made = [now, second, third].enumerated().flatMap { choice, times in
+            times.enumerated().map { i, ms in
+                ArrowTest.Trial(choice: choice, turn: i / 4, arrow: ArrowTest.Arrow.allCases[i % 4], counts: true, shownMacMs: 0, doneMacMs: 0,
+                                ms: ms, slips: 0)
+            }
         }
-        #expect(ArrowTest.verdict(odd, choices: 3)?.winner == nil)
+        let odd = try #require(ArrowTest.verdict(made, choices: 3))
+        #expect(odd.better == [1] && odd.winner == nil)
     }
 }
