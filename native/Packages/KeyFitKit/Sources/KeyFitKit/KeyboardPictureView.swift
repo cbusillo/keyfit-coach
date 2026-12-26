@@ -90,6 +90,8 @@ public struct KeyboardPictureView: View {
 public struct TutorPanel<Controls: View>: View {
     let drawing: KeyboardDrawing
     let screen: TutorScreen
+    /// The keyboard picture stands in the room instead (PicturePlace); its room here stays empty.
+    let drawnElsewhere: Bool
     let controls: Controls
     /// Where the drawing is laid out, for the test that it never moves.
     var drawingFrame: ((CGRect) -> Void)?
@@ -97,14 +99,16 @@ public struct TutorPanel<Controls: View>: View {
     public static var instructionHeight: CGFloat { 150 }
     public static var controlsHeight: CGFloat { 100 }
 
-    public init(drawing: KeyboardDrawing, screen: TutorScreen, @ViewBuilder controls: () -> Controls) {
+    public init(drawing: KeyboardDrawing, screen: TutorScreen, drawnElsewhere: Bool = false, @ViewBuilder controls: () -> Controls) {
         self.drawing = drawing
+        self.drawnElsewhere = drawnElsewhere
         self.screen = screen
         self.controls = controls()
     }
 
     init(drawing: KeyboardDrawing, screen: TutorScreen, controls: Controls, drawingFrame: @escaping (CGRect) -> Void) {
         self.drawing = drawing
+        drawnElsewhere = false
         self.screen = screen
         self.controls = controls
         self.drawingFrame = drawingFrame
@@ -115,7 +119,7 @@ public struct TutorPanel<Controls: View>: View {
             InstructionView(screen: screen)
             .frame(maxWidth: .infinity, minHeight: Self.instructionHeight, maxHeight: Self.instructionHeight, alignment: .topLeading)
             Group {
-                if let wrists = screen.wrists { WristPictureView(picture: wrists) } else { KeyboardPictureView(drawing: drawing, screen: screen) }
+                if let wrists = screen.wrists { WristPictureView(picture: wrists) } else if drawnElsewhere { Color.clear } else { KeyboardPictureView(drawing: drawing, screen: screen) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { drawingFrame?($0) }

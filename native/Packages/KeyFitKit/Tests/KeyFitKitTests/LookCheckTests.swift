@@ -21,18 +21,17 @@ struct LookCheckTests {
     /// Breaks when the plan stops moving the head for every try, or leaves the kinds of look uneven.
     @Test func thePlanTakesTurns() {
         let tries = run { _, _ in 0 }.tries
-        #expect(tries.count == LookCheck.keyTries * 2)
-        #expect(zip(tries, tries.dropFirst()).allSatisfy { ($0.place == .keys) != ($1.place == .keys) })
-        #expect(tries.filter { $0.place == .word }.count == tries.filter { $0.place == .picture }.count)
+        #expect(tries.count == LookCheck.pictureTries * 2)
+        #expect(zip(tries, tries.dropFirst()).allSatisfy { $0.place != $1.place })
         #expect(tries.allSatisfy { $0.pressedMs.count == $0.keys.count })
     }
 
-    /// Breaks when a head that clearly dips for the keys is not enough, wherever the screen stands.
-    @Test(arguments: [0.0, 25.0]) func aHeadThatDipsWorks(screen: Double) {
-        let done = run { place, i in (place == .keys ? screen + 15 : screen) + Double(i % 5) }
+    /// Breaks when a head that clearly dips for the picture is not enough, wherever the words stand.
+    @Test(arguments: [0.0, 25.0]) func aHeadThatDipsWorks(words: Double) {
+        let done = run { place, i in (place == .picture ? words + 15 : words) + Double(i % 5) }
         let result = LookCheck.result(done.tries, heads: done.heads)
         #expect(result.works)
-        #expect(result.keysRight == result.keys && result.screenRight == result.screen && result.unread == 0)
+        #expect(result.pictureRight == result.picture && result.wordsRight == result.words && result.unread == 0)
     }
 
     /// Breaks when a head that does not move, or moves without regard to where the eyes go, passes.

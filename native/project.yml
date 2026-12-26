@@ -92,7 +92,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSHandsTrackingUsageDescription: KeyFit Vision sends your hand joint positions, never images, to the KeyFit app on your Mac to measure your thumbs on the keyboard.
-        NSWorldSensingUsageDescription: KeyFit Vision reads which way your head points, only during the looking check, to learn whether that shows when you look at the keys.
+        NSWorldSensingUsageDescription: KeyFit Vision reads which way your head points, only during the looking check, to learn whether that shows when you look at the keyboard picture.
         NSLocalNetworkUsageDescription: KeyFit Vision sends hand positions, never images, to the KeyFit app on your Mac.
         NSBonjourServices:
           - _keyfit._tcp

@@ -22,8 +22,7 @@ extension Station {
             instruction: [[activityNote, wristStep, lookStep, holdStep, typingStep, lessonStep, thumbStep].first { !$0.isEmpty }, holdProblemDuringTest].compactMap { $0 }
                 .filter { !$0.isEmpty }.joined(separator: " "),
             layer: layers.indices.contains(layer) ? layers[layer] + " layer" : "Layer \(layer)",
-            // In the looking check a key to find on the keyboard lights only there.
-            targets: look == .keys ? [] : targets.sorted(), dimTargets: dimTargets.sorted(), otherTargets: otherTargets.sorted(),
+            targets: targets.sorted(), dimTargets: dimTargets.sorted(), otherTargets: otherTargets.sorted(),
             pressed: pressedKeys.sorted(), labels: labels, running: thumbRun != nil || busy || activityTask != nil, keysHeld: keysHeld,
             targetColors: targetColors.isEmpty ? nil : targetColors, typing: typingLine,
             wrongKey: lessonRun?.slipped, prompt: introPrompt ?? wristPrompt ?? lookWord ?? lessonPrompt ?? holdPrompt, promptTyped: lookTyped ?? lessonTyped, bumps: ["F", "J"].compactMap(lessonPosition),

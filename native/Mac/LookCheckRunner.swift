@@ -14,14 +14,11 @@ extension Station {
             let keys = word.compactMap { lessonPosition(String($0)) }
             return keys.count == word.count ? (word, keys) : nil
         }
-        // Only keys whose own light works, on the two rows no resting finger covers: on the keyboard the light is all there is
-        // to go by, and the home row's was under the fingers.
-        let blocked = ledSender.blocked
-        let lit = "qwertyuiop1234567890".compactMap { lessonPosition(String($0)) }.filter { key in ledMap[key].map { !blocked.contains($0) } ?? false }
+        let lit = "asdfghjkl".compactMap { lessonPosition(String($0)) }
         var random = SystemRandomNumberGenerator()
         let tries = LookCheck.plan(words: words, lit: lit, using: &random)
-        guard !tries.isEmpty, ledsOn else {
-            notice = "The looking check needs the keyboard and its lights."
+        guard !tries.isEmpty else {
+            notice = "The looking check needs the keyboard."
             return
         }
         lookHeads = []
