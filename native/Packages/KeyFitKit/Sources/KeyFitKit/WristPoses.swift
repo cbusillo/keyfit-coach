@@ -16,20 +16,14 @@ public enum WristPose: String, Codable, CaseIterable, Sendable {
     public var goal: Double {
         switch self {
         case .straight: 0
-        case .outward: 15
-        case .inward: -10
+        case .outward: 12
+        case .inward: -7
         }
     }
 
-    /// Whether a hand `degrees` from its own straight is in this pose. Loose on purpose: the check needs a real bend, not
-    /// an exact one.
-    public func holds(_ degrees: Double) -> Bool {
-        switch self {
-        case .straight: abs(degrees) <= 5
-        case .outward: degrees >= 8
-        case .inward: degrees <= -5
-        }
-    }
+    /// Whether a hand `degrees` from its own straight is on the outline, as near as the eye can tell: a looser rule took a
+    /// hand that was plainly beside it.
+    public func holds(_ degrees: Double) -> Bool { abs(degrees - goal) <= 3 }
 }
 
 /// Follows both wrists through the poses.

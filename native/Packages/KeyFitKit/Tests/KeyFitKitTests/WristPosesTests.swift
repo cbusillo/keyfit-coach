@@ -24,7 +24,8 @@ struct WristPosesTests {
         #expect(hold(&run, left: 6, right: -3, from: 10000) == 1 && run.pose == .outward)
         #expect(hold(&run, left: 6, right: -3, from: 20000) == 0)
         #expect(hold(&run, left: 20, right: -3, from: 30000) == 0)
-        #expect(hold(&run, left: 20, right: 10, from: 40000) == 1 && run.pose == .straight)
+        #expect(hold(&run, left: 14, right: 9, from: 35000) == 0)
+        #expect(hold(&run, left: 19, right: 10, from: 40000) == 1 && run.pose == .straight)
         #expect(hold(&run, left: 7, right: -2, from: 50000) == 1 && run.pose == .inward)
         #expect(hold(&run, left: -2, right: -11, from: 60000) == 1 && run.pose == nil)
     }
