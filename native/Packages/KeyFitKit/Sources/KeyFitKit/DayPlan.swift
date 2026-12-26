@@ -19,7 +19,7 @@ public enum Activity: String, Codable, CaseIterable, Sendable {
 
 /// The one thing to do next, and why.
 public struct NextStep: Codable, Equatable, Sendable {
-    /// nil when the next step is to rest or stop.
+    /// nil only until the keyboard is known: a rest or the day's end is advice beside the button, never in its place.
     public var activity: Activity?
     public var title: String
     public var reason: String
@@ -66,6 +66,7 @@ public enum DayPlan {
 
     public static func next(_ day: Day) -> NextStep {
         let lessons = day.lessonEndsMs.count
+        let title = day.level.map { "\($0) lesson" } ?? "Lesson"
         // Tests come before practice, so tired or warmed-up hands do not change them.
         if lessons == 0 {
             if day.sinceLogi != 0, day.logiDays < baselineDays || (day.sinceLogi ?? retestDays) >= retestDays {
@@ -76,13 +77,13 @@ public enum DayPlan {
             }
         }
         if lessons >= lessonsADay {
-            return NextStep(activity: nil, title: "Done for today", reason: "\(lessons) lessons is plenty. It settles in overnight.")
+            return NextStep(activity: .lesson, title: title, reason: "\(lessons) lessons done today. The next is best tomorrow.")
         }
         if let last = day.lessonEndsMs.max(), day.nowMs - last < restMinutes * 60000 {
-            let left = Int((restMinutes - (day.nowMs - last) / 60000).rounded(.up))
-            return NextStep(activity: nil, title: "Rest your hands", reason: "Next lesson in \(left) minute\(left == 1 ? "" : "s").")
+            let best = Date(timeIntervalSince1970: last / 1000 + restMinutes * 60)
+            return NextStep(activity: .lesson, title: title, reason: "Best after \(best.formatted(date: .omitted, time: .shortened)).")
         }
-        return NextStep(activity: .lesson, title: day.level.map { "\($0) lesson" } ?? "Lesson",
+        return NextStep(activity: .lesson, title: title,
                         reason: "Lesson \(lessons + 1) of up to \(lessonsADay). " + (lessons == 0 ? "Wear the headset for this one." : "No headset needed."))
     }
 }

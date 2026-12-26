@@ -11,6 +11,8 @@ final class DeviceRow: @MainActor Identifiable {
     var connected = false
     var note = "looking for it on the network"
     var hello: DeviceHello?
+    /// KeyFit is being opened on it by hand.
+    var opening = false
     var state: DeviceStateRecord?
     var camera: CameraStatus?
     var stats: StatsRecord?
@@ -469,6 +471,8 @@ final class Station {
             switch message {
             case let .frame(frame):
                 Task { @MainActor [weak row, weak self] in
+                    // A camera placed to see how the person sits gives no hand data.
+                    guard row?.role?.watchesHands ?? true else { return }
                     row?.hand = frame.landmarks ?? frame.hands?.first?.landmarks
                     row?.hands = frame.hands ?? []
                     for hand in frame.hands ?? [] {

@@ -66,16 +66,28 @@ extension Station {
             guard let row = row(for: device) else { continue }
             openedForActivity.insert(device)
             recorder?.note("open", ["device": row.key.name])
-            guard let app = DeviceApp(role: row.role, name: row.key.name) else {
-                notice = "Which KeyFit app does \(row.key.name) run? Approve it again."
-                continue
-            }
-            Task { [weak self] in
-                do { try await DeviceTools.bringToFront(row.id, app: app) } catch {
-                    self?.recorder?.note("openFailed", ["device": row.key.name, "app": app.rawValue, "why": "\(error)"])
-                    self?.notice = "Could not open \(app.title) on the \(row.key.name): \(error)"
-                }
-            }
+            Task { [weak self] in await self?.openApp(on: row) }
+        }
+    }
+
+    /// By hand, from the device's row: a locked device says so there instead.
+    func openByHand(_ row: DeviceRow) async {
+        guard !row.opening else { return }
+        row.opening = true
+        defer { row.opening = false }
+        let locked = await DeviceTools.isLocked(row.id)
+        if !row.connected { row.lockState(locked) }
+        if locked != true { await openApp(on: row) }
+    }
+
+    private func openApp(on row: DeviceRow) async {
+        guard let app = DeviceApp(role: row.role, name: row.key.name) else {
+            notice = "Which KeyFit app does \(row.key.name) run? Approve it again."
+            return
+        }
+        do { try await DeviceTools.bringToFront(row.id, app: app) } catch {
+            recorder?.note("openFailed", ["device": row.key.name, "app": app.rawValue, "why": "\(error)"])
+            notice = "Could not open \(app.title) on the \(row.key.name): \(error)"
         }
     }
 

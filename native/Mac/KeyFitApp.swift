@@ -146,13 +146,14 @@ struct DeviceView: View {
                 Text(row.key.name).font(.title3.bold())
                 Picker("Looks from", selection: Binding(get: { row.role }, set: { station.setRole($0, for: row) })) {
                     Text("Role not set").tag(CameraRole?.none)
-                    Text("Front").tag(CameraRole?.some(.front))
-                    Text("Above").tag(CameraRole?.some(.above))
-                    Text("Headset").tag(CameraRole?.some(.headset))
+                    ForEach(CameraRole.allCases, id: \.self) { Text($0.title).tag(CameraRole?.some($0)) }
                 }
                 .labelsHidden()
                 .fixedSize()
                 Text(row.status).foregroundStyle(row.status == "tracking" ? .green : .secondary)
+                if !row.connected {
+                    Button(row.opening ? "Opening" : "Open KeyFit") { Task { await station.openByHand(row) } }.disabled(row.opening)
+                }
                 if let microphone = row.stats?.microphone {
                     Label(microphone ? "mic on" : "mic off", systemImage: microphone ? "mic.fill" : "mic.slash")
                         .foregroundStyle(microphone ? .primary : .secondary)
