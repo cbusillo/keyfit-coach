@@ -85,7 +85,7 @@ public struct TypingSlips: Codable, Equatable, Sendable {
     public var caseFixes = 0
     public var spaceFixes = 0
     public var swapFixes = 0
-    /// One wrong letter put right: "r for t", how often.
+    /// One wrong key put right: "r for t" or "3 for e", how often.
     public var letterFixes: [String: Int] = [:]
 
     public static let closeMs = 30.0
@@ -259,7 +259,7 @@ public struct TypingSlips: Codable, Equatable, Sendable {
             if at + 1 < old.count, old[at] == new[at + 1], old[at + 1] == new[at] { slips.swapFixes += 1; return }
             // More than one letter changed: another word, not a slip.
             guard zip(old, new).filter({ $0 != $1 }).count == 1 else { return }
-            if old[at].isLetter, new[at].isLetter { slips.letterFixes["\(old[at].lowercased()) for \(new[at].lowercased())", default: 0] += 1 }
+            slips.letterFixes["\(old[at].lowercased()) for \(new[at].lowercased())", default: 0] += 1
         }
     }
 }

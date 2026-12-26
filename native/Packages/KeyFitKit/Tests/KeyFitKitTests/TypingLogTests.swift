@@ -5,7 +5,7 @@ import Testing
 
 struct TypingLogTests {
     private static let usage: [Character: Int] = {
-        var keys: [Character: Int] = [" ": 0x2C, "<": 0x2A, "\n": 0x28, ".": 0x37]
+        var keys: [Character: Int] = [" ": 0x2C, "<": 0x2A, "\n": 0x28, ".": 0x37, "3": 0x20]
         for (i, letter) in "abcdefghijklmnopqrstuvwxyz".enumerated() { keys[letter] = 4 + i }
         return keys
     }()
@@ -56,6 +56,8 @@ struct TypingLogTests {
     /// Breaks when a correction is put down to the wrong cause, or a change of mind counts as one.
     @Test func correctionsAreSortedByCause() {
         #expect(slips("rhe<<<the ").letterFixes == ["r for t": 1])
+        #expect(slips("th3<e cat ").letterFixes == ["3 for e": 1])
+        #expect(slips("in<<on ").letterFixes == ["i for o": 1])
         #expect(slips("teh<<he ").swapFixes == 1)
         #expect(slips("th ecat<<<<<e cat ").spaceFixes == 1)
         #expect(slips("THe<<he ").caseFixes == 1)
