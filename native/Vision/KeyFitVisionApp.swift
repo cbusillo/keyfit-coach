@@ -67,7 +67,12 @@ struct StatusView: View {
         .padding(32)
         // The Mac asks for tracking over the link; the space is opened or closed here, where SwiftUI allows it. The
         // system closes the space when the headset comes off, so each return to the front asks again.
-        .onChange(of: phase) { model.phaseChanged("\(phase)") }
+        .onChange(of: phase) {
+            model.phaseChanged("\(phase)")
+            // The window was closed: nothing of KeyFit's stays in the room, and no hands are read. The space would outlive it.
+            // Opening KeyFit again, by hand or from the Mac's Start, brings the window back, and the space with it.
+            if phase == .background { Task { await dismissSpace() } }
+        }
         .task(id: model.spaceRequest) {
             if model.wantsTracking, !model.spaceOpen {
                 switch await openSpace(id: HandModel.spaceID) {
