@@ -58,9 +58,11 @@ public struct WristPoseRun: Sendable {
         for side in HandSides.Side.allCases {
             guard let readings = recent[side], let first = readings.first, let last = readings.last, first.ms <= ms - Self.holdMs * 0.9, ms - last.ms < 300
             else { return false }
+            // Seen all the while, and on the outline all the while.
+            guard zip(readings, readings.dropFirst()).allSatisfy({ $1.ms - $0.ms < 200 }) else { return false }
             let degrees = readings.map(\.degrees)
             guard degrees.max()! - degrees.min()! <= Self.stillDegrees else { return false }
-            if let zero = straight[side], !pose.holds(last.degrees - zero) { return false }
+            if let zero = straight[side], !degrees.allSatisfy({ pose.holds($0 - zero) }) { return false }
         }
         if straight.isEmpty {
             for (side, readings) in recent { straight[side] = readings.map(\.degrees).sorted()[readings.count / 2] }

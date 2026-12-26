@@ -7,7 +7,7 @@ The KeyFit coach runs as three apps that share one Swift package:
   and runs the thumb test and Results.
 - **KeyFit Camera** (iPhone and iPad, `Camera/`): tracks both hands on the device and sends
   numbers to the Mac: hand points, sound onsets from switch clicks, stats and power readings. A live preview picture
-  is shown on the Mac only, never stored.
+  is shown on the Mac only, never stored, but for the wrist check's four pictures: it asks first, and they go after a day.
 - **KeyFit Vision** (Vision Pro, `Vision/`): sends the headset's own hand tracking to the Mac as one more source.
 
 Shared code with no UI is in `Packages/KeyFitKit/` (tested with `swift test`); `Shared/` holds the device apps'
@@ -84,6 +84,13 @@ The camera's `-autostart` launch flag starts capture when the app opens.
 preview, the keyboard and its view, the LED note, and the keymap comparison. Each session folder holds one JSON-lines
 file per device, `keyboard.jsonl` with every console line, and `session.jsonl` with what the Mac asked for, clock
 offsets and notes.
+
+## The keyboard's two halves
+
+Each half has its own firmware, keymap and speeds, and uses them while the cable is in it. The window's "Keyboard halves" row says
+when one is behind the files, sets the pointer and scroll speeds on both, and turns the left ball's scrolling on or off. **Apply**
+writes the layout to both halves. **Update** flashes the half with the cable once `firmware/flash.sh left --build-only` and
+`right --build-only` have built it; a half with firmware from before December 26, 2026 has to be flashed by `flash.sh` first.
 
 ## The typing log
 

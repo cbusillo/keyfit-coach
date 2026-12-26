@@ -35,8 +35,8 @@ public enum Lessons {
 
     /// The letter rows with the keys typing needs beside them, and after each row the words it makes possible. Space
     /// and Backspace come first: they are in every word and every correction, and the thumbs have to learn them.
-    /// Words end with their Space. Correcting is practised on real slips only: made-up ones were tried on December 25,
-    /// and the wrong letter on screen was typed again after it had been erased.
+    /// Words end with their Space. Correcting is practised on real slips only: with a made-up one, the wrong
+    /// letter on screen gets typed again.
     static let plan: [(name: String, keys: [String], words: [String])] = [
         ("Home row", "asdfghjkl;".map(String.init) + ["Space", "Bksp"], []),
         ("Home-row words", [], ["as", "ask", "add", "all", "dad", "had", "has", "half", "glass", "flag"]),
@@ -79,6 +79,15 @@ public enum Lessons {
         public var bestMs: Double?
 
         public init() {}
+
+        /// Every field may be missing: progress saved by an older build is kept, not thrown away for lacking a newer field.
+        public init(from decoder: any Decoder) throws {
+            let saved = try decoder.container(keyedBy: CodingKeys.self)
+            delayMs = try saved.decodeIfPresent(Double.self, forKey: .delayMs) ?? 0
+            lastDay = try saved.decodeIfPresent(String.self, forKey: .lastDay)
+            recent = try saved.decodeIfPresent([Bool].self, forKey: .recent) ?? []
+            bestMs = try saved.decodeIfPresent(Double.self, forKey: .bestMs)
+        }
     }
 
     public static let delayStepMs = 300.0
@@ -233,6 +242,8 @@ public enum Lessons {
             guard let item = current, let wanted = wantedKey else { return false }
             if item.word != nil, let eraseKey {
                 if key == eraseKey {
+                    // The light was seen, whatever is erased after it.
+                    if at >= glowAt { aided = true }
                     if extra.isEmpty {
                         // Nothing wrong to erase: it takes a right letter, as it would in any text.
                         if typed > 0 { typed -= 1; pressed.removeLast() }

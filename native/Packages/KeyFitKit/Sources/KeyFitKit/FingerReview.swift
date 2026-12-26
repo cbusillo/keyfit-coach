@@ -1,9 +1,8 @@
 import Foundation
 
 /// Which finger pressed each key, judged after a lesson or test from all of its presses together. The live call
-/// (FingerCall) has to judge each press from the few before it, and left about one in ten open; placing the keyboard
-/// from the presses on both sides of each one settled nearly all finger-key presses in December 25's three lessons. On the old keyboard the
-/// same review found the same other fingers on two days (B with the right index each time), so it does see them.
+/// (FingerCall) has to judge each press from the few before it and leaves more of them open than placing the keyboard from
+/// the presses on both sides of each one.
 /// Thumbs are left out: the method has not been checked on them.
 public enum FingerReview {
     /// Where a key is, in metres (x right, y toward the number row, z up), and the finger it is meant for.
@@ -40,8 +39,7 @@ public enum FingerReview {
     /// Fewer presses than this do not place a keyboard.
     static let enough = 10
     /// Each press is judged on the keyboard as placed from this many presses around it, about a minute of a lesson. A
-    /// half can slide: on December 26 the right one moved about 6 cm in five minutes, and one placement for the whole
-    /// lesson left a third of the presses open.
+    /// half can slide while it is typed on, and one placement for a whole lesson then leaves many presses open.
     static let around = 30
 
     /// The finger behind each press, nil where it is not clear. `halves`: the two sides of the keyboard move on their
@@ -119,6 +117,8 @@ public enum FingerReview {
         public var clear: Int
         /// Most often first.
         public var others: [Other]
+        /// Clear presses of each key, right finger or not; nil in reviews from before it was kept.
+        public var pressed: [String: Int]?
 
         public var line: String {
             guard presses > 0 else { return "" }
@@ -135,10 +135,10 @@ public enum FingerReview {
     public static func habits(_ results: [Result]) -> Set<String> {
         var times: [String: Int] = [:], of: [String: Int] = [:]
         for result in results {
-            for (key, seen) in Dictionary(grouping: result.others, by: \.key) {
-                times[key, default: 0] += seen.map(\.times).reduce(0, +)
-                of[key, default: 0] += seen[0].of
-            }
+            let others = Dictionary(grouping: result.others, by: \.key)
+            for (key, seen) in others { times[key, default: 0] += seen.map(\.times).reduce(0, +) }
+            // A review without one slip on a key still counts its right presses.
+            for (key, count) in result.pressed ?? others.mapValues({ $0[0].of }) { of[key, default: 0] += count }
         }
         return Set(times.filter { of[$0.key]! >= 5 && $0.value * 2 > of[$0.key]! }.keys)
     }
@@ -154,7 +154,8 @@ public enum FingerReview {
         let others = times.flatMap { key, seen in
             seen.map { Other(key: key, seen: $0.key, meant: "\(spots[key]!.side.rawValue) \(spots[key]!.finger)", times: $0.value, of: clear[key]!) }
         }
-        return Result(presses: known.count, clear: clear.values.reduce(0, +), others: others.sorted { ($1.times, $0.key, $0.seen) < ($0.times, $1.key, $1.seen) })
+        return Result(presses: known.count, clear: clear.values.reduce(0, +), others: others.sorted { ($1.times, $0.key, $0.seen) < ($0.times, $1.key, $1.seen) },
+                      pressed: clear)
     }
 
     /// The letters of an ordinary keyboard (19.05 mm keys, the usual row offsets), with the fingers touch typing

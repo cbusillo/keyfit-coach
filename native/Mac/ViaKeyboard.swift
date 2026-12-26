@@ -1,5 +1,6 @@
 import Foundation
 import IOKit.hid
+import KeyFitKit
 
 /// Talks VIA to the Thumb Fit over its raw HID interface (usage page 0xFF60): 32-byte requests, each answered by a
 /// 32-byte report that echoes the command. Each call opens the keyboard, runs its requests on the calling thread's run
@@ -20,6 +21,12 @@ enum ViaKeyboard {
         case ledsOff = 0x61
         /// [0x64, 1] practice mode on, repeated at least every 2 s; [0x64, 0] off. Replies [0x64, mode now].
         case practice = 0x64
+        /// Both halves: what they run and hold; set the speeds and the left ball's trial; copy the keymap across; and [0x68, "UP"]
+        /// into flashing mode (the firmware's keymap.c has each answer).
+        case status = 0x65
+        case speeds = 0x66
+        case copyKeymap = 0x67
+        case update = 0x68
         /// VIA's answer to a command the firmware does not know.
         case unhandled = 0xFF
     }
@@ -43,6 +50,32 @@ enum ViaKeyboard {
             let reply = try send([Command.practice.rawValue, on ? 1 : 0])
             if reply.first == Command.unhandled.rawValue { throw noPracticeCommand }
             return reply[1] == 1
+        }
+    }
+
+    /// nil when the firmware is from before it could say.
+    static func halves() throws -> Halves? {
+        try session { send in
+            let reply = try send([Command.status.rawValue])
+            return reply.first == Command.status.rawValue ? Halves(reply) : nil
+        }
+    }
+
+    static func setSpeeds(pointer: Int, scroll: Int, leftBallScrolls: Bool) throws {
+        try session { send in
+            _ = try send([Command.speeds.rawValue, UInt8(pointer >> 8 & 0xFF), UInt8(pointer & 0xFF), UInt8(scroll >> 8 & 0x7F), UInt8(scroll & 0xFF), leftBallScrolls ? 1 : 0])
+        }
+    }
+
+    /// Starts copying this half's keymap and speeds to the other one; `halves` says how far it has got.
+    static func copyToOtherHalf() throws {
+        try session { send in _ = try send([Command.copyKeymap.rawValue]) }
+    }
+
+    /// Into flashing mode: the keyboard goes away and a drive appears in its place.
+    static func startUpdate() throws {
+        try session { send in
+            guard try send([Command.update.rawValue] + Array("UP".utf8))[1] == 1 else { throw Failure(description: "the keyboard would not go into flashing mode; is a drill running?") }
         }
     }
 
@@ -107,7 +140,7 @@ enum ViaKeyboard {
         ]
         IOHIDManagerSetDeviceMatching(manager, matching as CFDictionary)
         guard let devices = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice>, let device = devices.first else {
-            throw Failure(description: "the keyboard's VIA interface was not found; is the left half plugged in?")
+            throw Failure(description: "the keyboard's VIA interface was not found; is the keyboard plugged in?")
         }
         guard IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess else {
             throw Failure(description: "could not open the keyboard's VIA interface")

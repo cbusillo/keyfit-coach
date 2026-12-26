@@ -29,7 +29,7 @@ extension Station {
     /// Runs the bring-up by itself, once per launch, when the LED record is for another layout (a new build) and
     /// everything it needs is ready: a session recording, the keyboard plugged in, the overhead camera running.
     func checkLEDBuild() {
-        guard !bringUpTried, ledWatch == nil, recorder != nil, keyboardConnected, drawing != nil,
+        guard !bringUpTried, ledWatch == nil, !busy, activityTask == nil, recorder != nil, keyboardConnected, drawing != nil,
               let design = layoutDesign, ledFaults?.design != design,
               let camera = rows.first(where: { $0.role == .above && $0.connected && $0.camera?.running == true })
         else { return }

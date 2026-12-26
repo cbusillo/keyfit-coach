@@ -73,6 +73,9 @@ public enum ArrowTest {
         public var ready: Bool { shownAt != nil }
         public var share: Double { Double(trials.count) / Double(max(1, plan.count)) }
 
+        /// The keyboard went away: a key held then never says it came up.
+        public mutating func releaseAll() { down = [] }
+
         /// Returns true when a try is finished.
         public mutating func key(_ key: String, pressed: Bool, at: Double) -> Bool {
             if pressed { down.insert(key) } else { down.remove(key) }
@@ -131,7 +134,7 @@ public enum ArrowTest {
         }
         let better = (1 ..< choices).filter { beats($0, 0) }
         return Verdict(ms: sides.map { side in side.map(\.ms).sorted()[side.count / 2] }, clean: clean, tries: sides.map(\.count), better: better,
-                       winner: better.first { a in better.allSatisfy { $0 == a || beats(a, $0) } })
+                       winner: better.first { a in (0 ..< choices).allSatisfy { $0 == a || beats(a, $0) } })
     }
 }
 
@@ -139,7 +142,7 @@ extension ArrowTest.Verdict {
     public func line(_ choices: [ArrowTest.Choice]) -> String {
         let sides = choices.enumerated().map { i, choice in String(format: "%@: %.1f seconds, %d of %d right first time", choice.name, ms[i] / 1000, clean[i], tries[i]) }
         let end = winner.map { "\(choices[$0].name) is clearly better." }
-            ?? (better.isEmpty ? "No clear winner, so nothing moves." : "\(better.map { choices[$0].name }.joined(separator: " and ")) both beat \(choices[0].name), but not each other.")
+            ?? "No clear winner, so nothing moves."
         return sides.joined(separator: ". ") + ". " + end
     }
 }

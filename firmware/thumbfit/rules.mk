@@ -8,3 +8,8 @@ POINTING_DEVICE_DRIVER = pmw3389
 # clicked and nothing could be dragged.
 MOUSEKEY_ENABLE = yes
 include $(KEYBOARD_PATH_1)/vik/rules.mk
+
+# Which source this was built from (flash.sh), so the coach can tell when a half is behind.
+ifdef KEYFIT_BUILD
+    OPT_DEFS += -DKEYFIT_BUILD=$(KEYFIT_BUILD)u
+endif

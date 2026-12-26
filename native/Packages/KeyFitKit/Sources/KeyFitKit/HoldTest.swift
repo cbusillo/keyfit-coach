@@ -3,7 +3,7 @@ import Foundation
 /// Which of two ways to use a key with letters is better, such as Shift for capitals: held while the letter is typed,
 /// or tapped before it. The thumb test times a tap on its own; a held key also has to leave the hand free to reach.
 /// Keys are tried where they are, whatever they do now, so nothing has to move to find out. Every try starts from a
-/// tap on F: without it, on December 26, the hand never got back to the home row and the whole test felt like reaching.
+/// tap on F, or the hand never gets back to the home row between tries.
 ///
 /// The rule is fixed before the test: the key in use now stays unless the other one is better on most letters.
 public enum HoldTest {
@@ -78,6 +78,9 @@ public enum HoldTest {
         /// The try has started from the home key, so its letter is on show and its time runs.
         public var ready: Bool { shownAt != nil }
 
+        /// The keyboard went away: a key held then never says it came up.
+        public mutating func releaseAll() { down = [] }
+
         /// Returns true when a trial is finished.
         public mutating func key(_ key: String, pressed: Bool, at: Double) -> Bool {
             if pressed { down.insert(key) } else { down.remove(key) }
@@ -92,7 +95,7 @@ public enum HoldTest {
                 tapped = true
                 return false
             }
-            guard key == question.letters[current.letter], current.choice.held ? down.contains(current.choice.key) : tapped else {
+            guard key == question.letters[current.letter], current.choice.held ? down.contains(current.choice.key) : tapped && !down.contains(current.choice.key) else {
                 slips += 1
                 return false
             }
@@ -130,24 +133,23 @@ public enum HoldTest {
         guard sides.allSatisfy({ !$0.isEmpty }) else { return nil }
         func mean(_ values: [Double]) -> Double? { values.isEmpty ? nil : values.reduce(0, +) / Double(values.count) }
         func median(_ values: [Double]) -> Double? { values.isEmpty ? nil : values.sorted()[values.count / 2] }
-        /// Letters the second key is lower on, and letters with both.
-        func lower(_ value: (Trial) -> Double?) -> (Int, Int) {
+        /// Letters the second key is lower on, letters it is higher on, and letters with both: equal ones speak for neither.
+        func lower(_ value: (Trial) -> Double?) -> (Int, Int, Int) {
             let pairs = Set(trials.map(\.letter)).compactMap { letter -> (Double, Double)? in
                 let means = sides.map { side in mean(side.filter { $0.letter == letter }.compactMap(value)) }
                 return means[0].flatMap { a in means[1].map { (a, $0) } }
             }
-            return (pairs.filter { $0.1 < $0.0 }.count, pairs.count)
+            return (pairs.filter { $0.1 < $0.0 }.count, pairs.filter { $0.1 > $0.0 }.count, pairs.count)
         }
-        let (quicker, letters) = lower { $0.ms }, (steadier, steadyLetters) = lower { $0.wristMm }
+        let (quicker, slower, letters) = lower { $0.ms }, (steadier, wilder, steadyLetters) = lower { $0.wristMm }
         let clean = sides.map { $0.filter { $0.slips == 0 }.count }
         func clearly(_ count: Int, of all: Int) -> Bool { all >= 5 && Double(count) >= winningShare * Double(all) }
-        func wins(_ time: Int, _ steady: Int, fewerSlips: Bool) -> Bool {
-            let faster = clearly(time, of: letters), calmer = clearly(steady, of: steadyLetters)
-            let slower = clearly(letters - time, of: letters), wilder = clearly(steadyLetters - steady, of: steadyLetters)
-            return fewerSlips && (faster && !wilder || calmer && !slower)
+        func wins(time: (better: Int, worse: Int), wrist: (better: Int, worse: Int), fewerSlips: Bool) -> Bool {
+            fewerSlips && (clearly(time.better, of: letters) && !clearly(wrist.worse, of: steadyLetters)
+                || clearly(wrist.better, of: steadyLetters) && !clearly(time.worse, of: letters))
         }
-        let second = wins(quicker, steadier, fewerSlips: clean[1] * sides[0].count >= clean[0] * sides[1].count)
-        let first = wins(letters - quicker, steadyLetters - steadier, fewerSlips: clean[0] * sides[1].count >= clean[1] * sides[0].count)
+        let second = wins(time: (quicker, slower), wrist: (steadier, wilder), fewerSlips: clean[1] * sides[0].count >= clean[0] * sides[1].count)
+        let first = wins(time: (slower, quicker), wrist: (wilder, steadier), fewerSlips: clean[0] * sides[1].count >= clean[1] * sides[0].count)
         return Verdict(ms: sides.map { median($0.map(\.ms)) ?? 0 }, wristMm: sides.map { median($0.compactMap(\.wristMm)) },
                        clean: clean, tries: sides.map(\.count), quicker: quicker, steadier: steadier, letters: letters,
                        steadyLetters: steadyLetters, winner: second == first ? nil : second ? 1 : 0)

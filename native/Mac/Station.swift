@@ -16,6 +16,8 @@ final class DeviceRow: @MainActor Identifiable {
     var stats: StatsRecord?
     /// The latest live picture (JPEG), shown and then replaced; never stored.
     var picture: Data?
+    /// When it was taken, in Mac time.
+    var pictureMacMs: Double?
     /// The tracked hand's 21 points from the latest frame, nil when it found none.
     var hand: [[Double]]?
     /// Every hand in the latest frame. The headset sends each hand in frames of its own, so this never holds both of its.
@@ -111,6 +113,11 @@ final class Station {
     /// The keymap stored on the keyboard, every layer, from the last VIA read.
     private(set) var liveKeymap: [[[UInt16]]]?
     private(set) var keyNames: KeycodeTable?
+    /// Both halves as the keyboard last told of them (HalvesRunner.swift), the build the files make, and a line about it.
+    var halves: Halves?
+    var halvesWanted: UInt32?
+    var halvesNote = ""
+    var halvesBusy = false
     /// Both halves to draw, from the outline files; nil if they could not be read.
     private(set) var drawing: KeyboardDrawing?
     /// The highest active layer, from the keyboard's LAYER lines.
@@ -157,7 +164,7 @@ final class Station {
             .filter { !$0.text.isEmpty }
     }
     /// Letters already learned go blank on the keyboard picture until their light comes: the picture then helps only where help
-    /// is needed. Looks at it cannot be seen (the head stays still, December 26), but a wait for the light can.
+    /// is needed. Looks at it cannot be seen, since the eyes go there without the head, but a wait for the light can.
     var blanksKnown = Station.stored.bool(forKey: "blanksKnownLetters") {
         didSet { Self.stored.set(blanksKnown, forKey: "blanksKnownLetters") }
     }
@@ -199,11 +206,13 @@ final class Station {
     var holdResult = ""
     /// The arrow comparison while it runs (ArrowTestRunner.swift), and its last result.
     var arrowRun: ArrowTest.Run?
+    /// A finished lesson or hold test whose last hands are still on their way: its result is not in yet, and nothing else starts.
+    var finishing = false
     var arrowResult = ""
     @ObservationIgnored var holdWrists: [Int: Double] = [:]
     /// A drill has the split keyboard: its keys go only to the tutor.
     var drilling: Bool {
-        (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil || holdRun != nil || arrowRun != nil || introPrompt != nil || typingSetup?.keyboard == .split
+        (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil || holdRun != nil || arrowRun != nil || finishing || introPrompt != nil || typingSetup?.keyboard == .split
     }
     /// Something is running that no other drill or test may interrupt.
     var busy: Bool { drilling || typingRun != nil || wristTask != nil || introPrompt != nil }
@@ -213,6 +222,8 @@ final class Station {
     /// Which matrix position each drawn key is, from firmware/matrix.json.
     var wiring: KeyboardWiring?
     var practiceTask: Task<Void, Never>?
+    @ObservationIgnored let practiceLine = PracticeLine()
+    @ObservationIgnored var practiceHeardMs = 0.0
     var practiceProblem: String?
     /// The tutor screen last sent to the headsets (HeadsetTutor.swift).
     var mirroredScreen: TutorScreen?
@@ -238,7 +249,7 @@ final class Station {
     /// The automatic LED check runs at most once per launch, so a failing check never repeats itself.
     var bringUpTried = false
     let ledSender = LEDSender()
-    /// Live pictures from the cameras in the window. They are never stored.
+    /// Live pictures from the cameras in the window. They are never stored, but for the wrist check's four, which it asks about first.
     var showPictures = true {
         didSet { for row in rows where row.connected { row.link.send(.pictures(showPictures)) } }
     }
@@ -282,6 +293,7 @@ final class Station {
         let root = Self.stored.string(forKey: Self.sessionsKey).map { URL(fileURLWithPath: $0, isDirectory: true) } ?? defaultRoot
         sessionsRoot = root
         typingRecorder = TypingRecorder(countsIn: root)
+        Self.dropOldWristStills()
         firmwareRepository = Self.stored.string(forKey: Self.firmwareKey).map { URL(fileURLWithPath: $0, isDirectory: true) }
         let defaults = CaptureSettings(arguments: arguments)
         for key in Self.loadKeys() { add(key, wanted: defaults) }
@@ -350,6 +362,9 @@ final class Station {
             keyboardConnected = connected
             // A key held as the keyboard went away never says it came up.
             pressedKeys = []
+            typingShifts = []
+            holdRun?.releaseAll()
+            arrowRun?.releaseAll()
             boardClock.reset()
             recorder?.note("keyboard", ["connected": connected])
         }
@@ -358,11 +373,15 @@ final class Station {
             if let boardMs = line.boardMs { boardClock.add(boardMs: boardMs, macMs: macMs) }
             switch line {
             case let .key(row, col, pressed, boardMs):
-                thumbKey("\(row),\(col)", pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
-                holdKey("\(row),\(col)", pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
-                arrowKey("\(row),\(col)", pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
-                typingKey(row: row, col: col, pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
-                if pressed { lessonKey("\(row),\(col)", at: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
+                // Releases always count, so no key is taken for held.
+                if !pressed || !drilling || practiceHolds {
+                    let key = "\(row),\(col)", at = macTime(boardMs: boardMs, receivedMacMs: macMs)
+                    thumbKey(key, pressed: pressed, at: at)
+                    holdKey(key, pressed: pressed, at: at)
+                    arrowKey(key, pressed: pressed, at: at)
+                    typingKey(row: row, col: col, pressed: pressed, at: at)
+                    if pressed { lessonKey(key, at: at) }
+                }
                 if pressed { relayPress("\(row),\(col)", macMs: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                 if pressed {
                     lastKey = (row, col)
@@ -444,6 +463,7 @@ final class Station {
                 let sharpness = PictureSharpness.of(jpeg: picture.jpeg)
                 Task { @MainActor [weak row] in
                     row?.picture = picture.jpeg
+                    row?.pictureMacMs = delay.map { received - $0 }
                     row?.pictureHands = picture.hands ?? []
                     row?.pictureDelayMs = delay
                     row?.pictureSharpness = sharpness
@@ -486,6 +506,9 @@ final class Station {
     func start(_ row: DeviceRow) {
         var settings = row.wanted
         settings.sound = row.role == .front
+        // From above, a still hand scored just under the usual pick-up limit and went unseen for a minute and a half, though it
+        // was then tracked without a break. A region taken for a hand by mistake still has to pass the landmark model.
+        if row.role == .above { settings.pickUp = min(settings.pickUp, 0.4) }
         row.link.send(.start(settings))
         recorder?.note("start", ["device": row.key.name, "settings": Self.describe(settings)])
     }
@@ -594,8 +617,10 @@ final class Station {
             try await Task.detached { try ViaKeyboard.write(keys) }.value
             logLayout("apply", ["keys": differences.map { ["layer": $0.layerName, "position": $0.position, "from": $0.liveName, "to": $0.wantedName] }])
             await compareKeymap()
+            let copied = await copyToOtherHalf()
             keymapNote = (keymapDifferences?.isEmpty ?? false)
-                ? "Applied \(differences.count) change\(differences.count == 1 ? "" : "s"); the read-back matches the firmware files on every layer."
+                ? "Applied \(differences.count) change\(differences.count == 1 ? "" : "s"); the read-back matches the firmware files on every layer, on "
+                    + (copied ? "both halves." : "this half only: the other half did not take it.")
                 : "Applied, but the read-back still differs in \(keymapDifferences?.count ?? 0) place(s)."
             logLayout("verify", ["differences": keymapDifferences?.count ?? -1])
         } catch {
@@ -728,9 +753,9 @@ final class Station {
         case "halt":
             halt()
         case "hold/start":
-            startHoldTest(query["question"] ?? "shift")
+            begin(query["question"] == "command" ? .compareCommand : .compareShift)
         case "hold/stop":
-            stopHoldTest()
+            halt()
         case "typing/start":
             startTypingTest(on: query["keyboard"].flatMap(TypingTestSetup.Keyboard.init) ?? .split)
         case "typing/stop":

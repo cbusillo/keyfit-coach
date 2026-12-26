@@ -52,7 +52,11 @@ extension Station {
     }
 
     func loadLessonProgress() -> [String: Lessons.Progress] {
-        (try? JSONDecoder().decode([String: Lessons.Progress].self, from: Data(contentsOf: lessonProgressURL))) ?? [:]
+        guard let data = try? Data(contentsOf: lessonProgressURL) else { return [:] }
+        if let progress = try? JSONDecoder().decode([String: Lessons.Progress].self, from: data) { return progress }
+        // Kept beside the new one, which the next save writes in its place.
+        try? data.write(to: lessonProgressURL.deletingPathExtension().appendingPathExtension("unreadable.json"))
+        return [:]
     }
 
     /// keyfit://lesson/start, lesson/stop: a set of about six minutes over the stages open now.
@@ -136,14 +140,16 @@ extension Station {
         }
         if lessonRun?.done == true {
             let run = lessonRun!
+            // Over from here, so Stop cannot count it twice; nothing else starts until the hands at the last presses are in.
+            finishing = true
+            lessonRun = nil
             saveLessonProgress(run.progress)
             lessonStep = endLessonSet(run)
-            // The hands at the last presses are still on their way.
             targetColors = [:]
             setTargets([])
             try? await Task.sleep(for: .milliseconds(KeyboardPlacement.handLagMs + 500))
-            lessonRun = nil
             if let fingers = reviewFingers(spots: splitSpots, halves: true, of: "lesson"), !fingers.others.isEmpty { lessonStep += " " + fingers.line }
+            finishing = false
         }
     }
 
@@ -206,7 +212,7 @@ extension Station {
     /// becomes a gentle note (Lessons.fingerNote), never a miss.
     private func saveWithFinger(_ trial: Lessons.Trial) {
         var trial = trial
-        let first = trial.pressed?.first ?? lessonRun?.items.first(where: { $0.id == trial.item })?.keys.first
+        let first = trial.pressed?.first
         if let first, let seen = recentFingers.last(where: {
             $0.call.key == first && $0.macMs >= trial.shownMacMs - 50 && $0.macMs <= trial.doneMacMs + 50
         }) {

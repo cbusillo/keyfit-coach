@@ -72,5 +72,8 @@ struct FingerReviewTests {
             .init(presses: 100, clear: 100, others: [.init(key: key, seen: "right middle", meant: "right ring", times: times, of: of)])
         }
         #expect(FingerReview.habits([result("o", 3, 4), result("o", 3, 4), result("l", 4, 19), result("q", 1, 1)]) == ["o"])
+        // Later presses with the right finger count, though that review names no other.
+        let better = FingerReview.Result(presses: 20, clear: 20, others: [], pressed: ["o": 20])
+        #expect(FingerReview.habits([result("o", 6, 8), better]).isEmpty)
     }
 }

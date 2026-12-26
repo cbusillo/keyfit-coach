@@ -44,6 +44,7 @@ extension Station {
             return (key, halves && parts.count == 2 ? label(row: parts[0], col: parts[1], layer: 0) : key)
         })
         var result = FingerReview.result(log, spots: spots, halves: halves)
+        result.pressed = result.pressed.map { Dictionary($0.map { (names[$0.key] ?? $0.key, $0.value) }, uniquingKeysWith: +) }
         for i in result.others.indices { result.others[i].key = names[result.others[i].key] ?? result.others[i].key }
         if let data = try? JSONEncoder().encode(result), var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             fields["run"] = run

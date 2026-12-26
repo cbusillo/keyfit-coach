@@ -1,3 +1,4 @@
+import Foundation
 @testable import KeyFitKit
 import Testing
 
@@ -139,6 +140,24 @@ struct LessonsTests {
         }
         #expect(abs(share([:]) - 0.4) < 0.05)
         #expect(share(["key o": known]) < 0.2)
+    }
+
+    /// Breaks when an older build's progress is thrown away for lacking a newer field.
+    @Test func olderProgressIsKept() throws {
+        let saved = try JSONDecoder().decode([String: Lessons.Progress].self, from: Data(#"{"key a":{"bestMs":400,"lastDay":"d"}}"#.utf8))
+        #expect(saved["key a"]?.bestMs == 400 && saved["key a"]?.recent == [])
+    }
+
+    /// Breaks when a word counts as known though its light came on, because Backspace followed.
+    @Test func backspaceDoesNotHideTheLight() {
+        let word = Lessons.Item(id: "word as", prompt: "as", keys: ["1,0", "1,1"], word: "as")
+        var random = Fixed()
+        var run = Lessons.Run(items: [word], progress: [:], at: 0, today: "d", eraseKey: "erase")
+        run.next(at: 0, using: &random)
+        _ = run.press("erase", at: Lessons.coldGlowMs + 500)
+        _ = run.press("1,0", at: Lessons.coldGlowMs + 700)
+        _ = run.press("1,1", at: Lessons.coldGlowMs + 900)
+        #expect(run.trials.last?.beforeGlow == false)
     }
 
     /// Breaks when a label the keymap does not have is not left out.

@@ -26,7 +26,8 @@ extension Station {
             notice = "The thumb test needs the keyboard drawing: set the firmware folder with keyfit://settings?firmware=<keyfit-coach checkout>."
             return
         }
-        guard typingRun == nil, holdRun == nil, arrowRun == nil else { return }
+        guard !busy, activityTask == nil else { return }
+        if thumbRun != nil { stopThumbTest() }
         typingResult = nil
         holdResult = ""
         arrowResult = ""

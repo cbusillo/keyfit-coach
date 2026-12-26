@@ -5,8 +5,8 @@ import KeyFitKit
 /// mode keeps the keys from the Mac, so each key is tried where it is, whatever it does now. Every try and the verdict
 /// go into `hold-tests.jsonl` in the sessions folder.
 extension Station {
-    /// For capitals: the right pinky Shift held, or the thumb key now Tab tapped first. Holding either left thumb key
-    /// dragged the left hand 13 to 20 mm off home (December 26). For Command: the left pinky or the Sym thumb key, held.
+    /// For capitals: the right pinky Shift held, or the thumb key now Tab tapped first. Holding a thumb key
+    /// pulls that hand off home. For Command: the left pinky or the Sym thumb key, held.
     func holdQuestion(_ name: String) -> HoldTest.Question? {
         func pinky(_ label: String, _ side: HandSides.Side) -> String? {
             drawing?.keys.first { $0.angle == nil && $0.side == side && self.label(row: $0.row, col: $0.col, layer: 0) == label }?.id
@@ -22,7 +22,6 @@ extension Station {
         return HoldTest.Question(name: name, choices: choices, letters: Dictionary(uniqueKeysWithValues: letters), home: home)
     }
 
-    /// keyfit://hold/start?question=shift|command, hold/stop.
     func startHoldTest(_ name: String) {
         guard !busy else { return }
         guard let question = holdQuestion(name) else {
@@ -34,7 +33,6 @@ extension Station {
         typingResult = nil
         holdResult = ""
         thumbFrames = [:]
-        if recorder == nil { startSession() }
         var random = SystemRandomNumberGenerator()
         holdRun = HoldTest.Run(question: question, using: &random)
         holdWrists = [:]
@@ -52,24 +50,30 @@ extension Station {
     func holdKey(_ key: String, pressed: Bool, at: Double) {
         guard holdRun != nil else { return }
         if holdRun!.key(key, pressed: pressed, at: at), let trial = holdRun!.trials.last {
-            let index = holdRun!.trials.count - 1
+            let index = holdRun!.trials.count - 1, question = holdRun!.question
             Task { [weak self] in
                 // The press shows in the headset's hands a little later.
                 try? await Task.sleep(for: .milliseconds(KeyboardPlacement.handLagMs + 400))
-                self?.measureHoldWrist(trial, index: index)
+                self?.measureHoldWrist(trial, index: index, question: question)
             }
-            if holdRun!.current == nil {
+            if holdRun!.current == nil, let run = holdRun {
+                // Over: Stop can no longer lose it while the last hands arrive.
+                finishing = true
+                stopHoldTest()
+                holdResult = "Done. Working out the result."
                 Task { [weak self] in
                     try? await Task.sleep(for: .milliseconds(KeyboardPlacement.handLagMs + 700))
-                    self?.finishHoldTest()
+                    self?.finishHoldTest(run)
+                    self?.finishing = false
                 }
+                return
             }
         }
         showHoldStep()
     }
 
-    private func measureHoldWrist(_ trial: HoldTest.Trial, index: Int) {
-        guard let run = holdRun, let key = run.question.letters[trial.letter],
+    private func measureHoldWrist(_ trial: HoldTest.Trial, index: Int, question: HoldTest.Question) {
+        guard let key = question.letters[trial.letter],
               let side = drawing?.keys.first(where: { $0.id == key })?.side, let frames = thumbFrames[side],
               let start = ThumbHands.frame(in: frames, at: trial.shownMacMs), let end = ThumbHands.frame(in: frames, at: trial.doneMacMs)
         else { return }
@@ -77,14 +81,12 @@ extension Station {
         holdWrists[index] = moved
     }
 
-    private func finishHoldTest() {
-        guard let run = holdRun, run.current == nil else { return }
+    private func finishHoldTest(_ run: HoldTest.Run) {
         let trials = run.trials.enumerated().map { i, trial in
             var trial = trial
             trial.wristMm = holdWrists[i]
             return trial
         }
-        stopHoldTest()
         guard let verdict = HoldTest.verdict(trials) else { return }
         holdResult = verdict.line(run.question)
         struct Row: Encodable {
@@ -116,7 +118,7 @@ extension Station {
     /// The words on screen while it runs, and the result after.
     var holdStep: String {
         guard let run = holdRun else { return holdResult }
-        guard let (choice, letter) = run.current else { return "Done. Working out the result." }
+        guard let (choice, letter) = run.current else { return "" }
         let count = "\(run.trials.count + 1) of \(run.plan.count)"
         guard run.ready else { return "Tap F. \(count)" }
         return (choice.held ? "Hold orange, press \(letter). " : "Tap orange, then \(letter). ") + count

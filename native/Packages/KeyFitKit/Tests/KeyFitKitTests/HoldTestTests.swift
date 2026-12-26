@@ -80,4 +80,31 @@ struct HoldTestTests {
         let calm = try #require(HoldTest.verdict(trials({ c, i in 900 + (i < 5 ? -1 : 1) * Double(c) }, wrist: { c, _ in 20 - Double(c) * 10 })))
         #expect(calm.winner == 1 && calm.wristMm == [20, 10])
     }
+
+    /// Breaks when equal times count as a win for the key in use.
+    @Test func equalIsNotBetter() throws {
+        #expect(try #require(HoldTest.verdict(trials { _, i in Double(500 + i) })).winner == nil)
+        #expect(try #require(HoldTest.verdict(trials({ choice, _ in choice == 1 ? 400 : 600 }, wrist: { _, _ in 5 }))).winner == 1)
+    }
+
+    /// Breaks when a key still held counts as tapped first.
+    @Test func aTapHasToComeUp() {
+        var random = SystemRandomNumberGenerator()
+        var run = HoldTest.Run(question: question, using: &random)
+        while run.current?.choice.key != "other", let now = run.current {
+            _ = tap(&run, ["home"], from: 0)
+            _ = run.key("now", pressed: true, at: 200)
+            _ = run.key(question.letters[now.letter]!, pressed: true, at: 300)
+            run.releaseAll()
+        }
+        _ = tap(&run, ["home"], from: 0)
+        let letter = question.letters[run.current!.letter]!, before = run.trials.count
+        _ = run.key("other", pressed: true, at: 200)
+        _ = run.key(letter, pressed: true, at: 250)
+        #expect(run.trials.count == before)
+        _ = run.key(letter, pressed: false, at: 260)
+        _ = run.key("other", pressed: false, at: 270)
+        _ = run.key(letter, pressed: true, at: 280)
+        #expect(run.trials.count == before + 1)
+    }
 }

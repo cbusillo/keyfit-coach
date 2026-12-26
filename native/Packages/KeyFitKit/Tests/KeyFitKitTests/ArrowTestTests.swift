@@ -60,5 +60,14 @@ struct ArrowTestTests {
         // Two that both beat the set in use, and tie.
         let tie = verdict { choice, i in choice == 0 ? 900 : Double(600 + i * 37 % 90) }
         #expect(tie.winner == nil && tie.better == [1, 2])
+        // The second beats the one in use, but loses to the third, which slips too often to beat it itself.
+        var odd: [ArrowTest.Trial] = []
+        for (choice, ms) in [(0, 900.0), (1, 800.0), (2, 700.0)] {
+            for turn in 0 ..< 2 { for arrow in ArrowTest.Arrow.allCases {
+                odd.append(.init(choice: choice, turn: turn, arrow: arrow, counts: true, shownMacMs: 0, doneMacMs: 0, ms: ms,
+                                 slips: choice == 1 && turn == 0 || choice == 2 && turn == 0 && arrow != .left ? 0 : choice == 0 ? 0 : 1))
+            } }
+        }
+        #expect(ArrowTest.verdict(odd, choices: 3)?.winner == nil)
     }
 }
