@@ -55,6 +55,7 @@ struct StatusView: View {
                                 Button("Stop") {
                                     model.ask("keyfit://typing/stop")
                                     model.ask("keyfit://hold/stop")
+                                    model.ask("keyfit://wrists/stop")
                                     model.ask("keyfit://lesson/stop")
                                     model.ask("keyfit://thumb/stop")
                                     model.ask("keyfit://session/stop")

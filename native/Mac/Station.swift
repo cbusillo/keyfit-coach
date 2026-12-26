@@ -163,6 +163,10 @@ final class Station {
     var typingCapsLock = false
     /// The split keyboard's Shift keys held down.
     @ObservationIgnored var typingShifts: Set<String> = []
+    /// The wrist check while it runs (WristCheckRunner.swift): the pose on screen and the line under it.
+    var wristTask: Task<Void, Never>?
+    var wristPrompt: String?
+    var wristStep = ""
     /// The hold test while it runs (HoldTestRunner.swift), its last result, and how far the wrist moved in each try.
     var holdRun: HoldTest.Run?
     var holdResult = ""
@@ -172,7 +176,7 @@ final class Station {
         (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil || holdRun != nil || typingSetup?.keyboard == .split
     }
     /// Something is running that no other drill or test may interrupt.
-    var busy: Bool { drilling || typingRun != nil }
+    var busy: Bool { drilling || typingRun != nil || wristTask != nil }
     var targetColors: [String: UInt32] = [:] {
         didSet { updateLEDs() }
     }
@@ -681,6 +685,11 @@ final class Station {
             startLesson()
         case "lesson/stop":
             stopLesson()
+        case "wrists/check":
+            guard let folder = query["folder"] else { return }
+            startWristCheck(folder: URL(fileURLWithPath: folder, isDirectory: true))
+        case "wrists/stop":
+            stopWristCheck()
         case "hold/start":
             startHoldTest(query["question"] ?? "shift")
         case "hold/stop":
