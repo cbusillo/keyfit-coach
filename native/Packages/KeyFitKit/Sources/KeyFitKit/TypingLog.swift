@@ -82,6 +82,8 @@ public struct TypingSlips: Codable, Equatable, Sendable {
     /// Corrections, by what was wrong. Seen only when erased and typed again.
     public var erased = 0
     public var fixes = 0
+    /// Whole words deleted at once, with Option and Backspace or, in a terminal, Control and W. nil in counts from before it was counted.
+    public var wordsErased: Int?
     public var caseFixes = 0
     public var spaceFixes = 0
     public var swapFixes = 0
@@ -185,6 +187,9 @@ public struct TypingSlips: Codable, Equatable, Sendable {
             if TypingSlips.commands.contains(usage) { return }
             guard down.isDisjoint(with: TypingSlips.commands) else {
                 judge()
+                if usage == TypingSlips.backspace && !down.isDisjoint(with: [0xE2, 0xE6]) || usage == 0x1A && !down.isDisjoint(with: [0xE0, 0xE4]) {
+                    slips.wordsErased = (slips.wordsErased ?? 0) + 1
+                }
                 restart()
                 lastMs = nil
                 return

@@ -128,6 +128,19 @@ struct LessonsTests {
         #expect(Lessons.knownLetters(items, progress: progress) == ["a"])
     }
 
+    /// Breaks when a key another finger is used to comes up no more often than its neighbours, or goes on doing so once learned.
+    @Test func oldHabitsGetMorePractice() {
+        let items = ["o", "i", "u", "y"].map { Lessons.Item(id: "key \($0)", prompt: $0, keys: [$0]) }
+        var known = Lessons.Progress()
+        known.recent = Array(repeating: true, count: Lessons.learnedOf.enough)
+        func share(_ progress: [String: Lessons.Progress]) -> Double {
+            var random = Fixed()
+            return Double((0 ..< 2000).filter { _ in Lessons.Run.weighted(items, trials: [], progress: progress, habits: ["key o"], using: &random).id == "key o" }.count) / 2000
+        }
+        #expect(abs(share([:]) - 0.4) < 0.05)
+        #expect(share(["key o": known]) < 0.2)
+    }
+
     /// Breaks when a label the keymap does not have is not left out.
     @Test func missingKeysAreLeftOut() {
         let stages = Lessons.stages { $0 == "a" ? "1,0" : nil }

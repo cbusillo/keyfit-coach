@@ -29,6 +29,7 @@ extension Station {
         var at: String?
         var wordsPerMinute: Double
         var sentences: [TypingTest.Sentence]
+        var fingers: FingerReview.Result?
     }
 
     private static let typingView = "text box"
@@ -38,6 +39,9 @@ extension Station {
         guard let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
         return text.split(separator: "\n").compactMap { try? JSONDecoder().decode(Earlier.self, from: Data($0.utf8)) }
     }
+
+    /// Letters the old keyboard's tests mostly saw another finger press.
+    var oldKeyboardHabits: Set<String> { FingerReview.habits(earlierTests.filter { $0.keyboard == .logi }.compactMap(\.fingers)) }
 
     /// When each finished test in the present view was taken.
     func typingTestDays(_ keyboard: TypingTestSetup.Keyboard) -> [Date] {
@@ -56,6 +60,7 @@ extension Station {
         lessonStep = ""
         typingResult = nil
         holdResult = ""
+        arrowResult = ""
         typingShifts = []
         clearFingerLog()
         let ownsSession = recorder == nil

@@ -6,7 +6,7 @@ import SwiftUI
 /// step (DayPlan in KeyFitKit). On the split keyboard it begins with a tap on F, which also puts the hands on the home
 /// row; a countdown ran out before the person was ready. Records a session around it.
 extension Station {
-    private var activityRunning: Bool { lessonRun != nil || typingRun != nil || holdRun != nil || wristTask != nil }
+    private var activityRunning: Bool { lessonRun != nil || typingRun != nil || holdRun != nil || arrowRun != nil || wristTask != nil }
 
     /// keyfit://begin?activity=…; without one, whatever is next.
     func begin(_ wanted: Activity?) {
@@ -15,6 +15,7 @@ extension Station {
         lessonStep = ""
         typingResult = nil
         holdResult = ""
+        arrowResult = ""
         wristStep = ""
         activityNote = ""
         let ownsSession = recorder == nil
@@ -57,6 +58,7 @@ extension Station {
         case .wristCheck: startWristCheck()
         case .compareShift: startHoldTest("shift")
         case .compareCommand: startHoldTest("command")
+        case .compareArrows: startArrowTest()
         }
         // It says in the notice why it did not start.
         if !activityRunning { activityNote = notice }
@@ -69,6 +71,7 @@ extension Station {
         stopLesson()
         stopTypingTest()
         stopHoldTest()
+        stopArrowTest()
         stopWristCheck()
         if thumbRun != nil { stopThumbTest() }
         if activityTask == nil { stopSession() }

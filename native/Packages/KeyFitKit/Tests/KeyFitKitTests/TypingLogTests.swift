@@ -67,6 +67,18 @@ struct TypingLogTests {
         #expect(TypingSlips.count(type("abcdefg") + held + type("xyz ", from: 2100))["Logi"]!.fixes == 0)
     }
 
+    /// Breaks when a word deleted at once is missed, or older counts can no longer be read.
+    @Test func wholeWordsDeletedAreCounted() throws {
+        let option = 0xE2, control = 0xE0
+        let keys = [(option, true), (0x2A, true), (0x2A, false), (option, false), (control, true), (0x1A, true), (0x1A, false), (control, false), (0x2A, true), (0x2A, false)]
+        let events = keys.enumerated().map { TypingLog.Event(ms: Double($0.offset) * 50, keyboard: "Logi", usage: $0.element.0, down: $0.element.1) }
+        let slips = TypingSlips.count(events)["Logi"]!
+        #expect(slips.wordsErased == 2 && slips.erased == 1)
+        var old = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(slips)) as? [String: Any])
+        old["wordsErased"] = nil
+        #expect(try JSONDecoder().decode(TypingSlips.self, from: JSONSerialization.data(withJSONObject: old)).erased == 1)
+    }
+
     /// Breaks when typing on both sides of a pause is read as one run, or two keyboards are mixed.
     @Test func pausesAndKeyboardsAreKeptApart() {
         let pause = TypingLog.Event(ms: 350, keyboard: "", usage: nil, down: false)

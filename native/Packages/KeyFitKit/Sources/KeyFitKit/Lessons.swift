@@ -159,6 +159,7 @@ public enum Lessons {
         private var pressed: [String] = []
         private let sameAs: [String: Set<String>]
         private let eraseKey: String?
+        private let habits: Set<String>
         private var wrong: [String] = []
         /// Wrong keys in the word so far, still to erase.
         public private(set) var extra: [String] = []
@@ -171,10 +172,11 @@ public enum Lessons {
 
         /// `sameAs` lists, per key, the other keys with the same label: pressing one of them counts as the key.
         /// `eraseKey` is Backspace. In a word a slip stays until it is erased, as in any text; a single key's slip is not
-        /// kept, and reaching for Backspace after it is not another slip.
+        /// kept, and reaching for Backspace after it is not another slip. `habits` are items another finger is used to (FingerReview).
         public init(items: [Item], progress: [String: Progress], at: Double, today: String, sameAs: [String: Set<String>] = [:],
-                    eraseKey: String? = nil) {
+                    eraseKey: String? = nil, habits: Set<String> = []) {
             self.eraseKey = eraseKey
+            self.habits = habits
             self.items = items
             self.sameAs = sameAs
             self.progress = progress
@@ -201,7 +203,7 @@ public enum Lessons {
                 measureQueue = queue
             } else {
                 block = "practice"
-                item = Self.weighted(fresh, trials: trials, progress: progress, using: &random)
+                item = Self.weighted(fresh, trials: trials, progress: progress, habits: habits, using: &random)
             }
             current = item
             typed = 0
@@ -287,8 +289,8 @@ public enum Lessons {
         }
 
         /// Practice picks slow or wrong items more often: weight is the item's median time per key over the set's, doubled
-        /// after a wrong key, and at least 1. A learned item comes up a quarter as often, so new ones get the time.
-        static func weighted(_ items: [Item], trials: [Trial], progress: [String: Progress] = [:],
+        /// after a wrong key and again where another finger is used to the key, and at least 1. A learned item comes up a quarter as often, so new ones get the time.
+        static func weighted(_ items: [Item], trials: [Trial], progress: [String: Progress] = [:], habits: Set<String> = [],
                              using random: inout some RandomNumberGenerator) -> Item {
             func median(_ values: [Double]) -> Double? { values.isEmpty ? nil : values.sorted()[values.count / 2] }
             let length = Dictionary(items.map { ($0.id, Double(max(1, $0.keys.count))) }, uniquingKeysWith: { $1 })
@@ -297,6 +299,7 @@ public enum Lessons {
                 let mine = trials.filter { $0.item == item.id }
                 var weight = max(1, (median(mine.map { $0.ms / (length[$0.item] ?? 1) }) ?? overall) / overall)
                 if mine.contains(where: { !$0.wrong.isEmpty }) { weight *= 2 }
+                if habits.contains(item.id) { weight *= 2 }
                 if learned(progress[item.id]) { weight /= 4 }
                 return weight
             }

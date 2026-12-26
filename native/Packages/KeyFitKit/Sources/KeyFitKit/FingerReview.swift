@@ -130,6 +130,19 @@ public enum FingerReview {
         }
     }
 
+    /// Keys mostly pressed with another finger than the one meant for them, over several reviews: on the old keyboard these are
+    /// the habits a new one has to undo.
+    public static func habits(_ results: [Result]) -> Set<String> {
+        var times: [String: Int] = [:], of: [String: Int] = [:]
+        for result in results {
+            for (key, seen) in Dictionary(grouping: result.others, by: \.key) {
+                times[key, default: 0] += seen.map(\.times).reduce(0, +)
+                of[key, default: 0] += seen[0].of
+            }
+        }
+        return Set(times.filter { of[$0.key]! >= 5 && $0.value * 2 > of[$0.key]! }.keys)
+    }
+
     public static func result(_ presses: [Press], spots: [String: Spot], halves: Bool) -> Result {
         let known = presses.filter { spots[$0.key] != nil }
         var clear: [String: Int] = [:], times: [String: [String: Int]] = [:]

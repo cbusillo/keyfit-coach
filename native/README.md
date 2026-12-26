@@ -61,7 +61,7 @@ open -g -a KeyFit "keyfit://start?device=iPad&lens=wide&fps=120&shutter=0.002&is
 | `keyboard/target?keys=13,0;6,2&also=…&labels=…` | Light keys for an instruction. The `keys` form accepts `also` and `labels`. Use `row=13&col=0` for a single key, or omit the keys to clear them. |
 | `thumb/start?rounds=4&purpose=measure&note=…`, `thumb/stop` | The thumb test. |
 | `hold/start?question=shift\|command`, `hold/stop` | Compares two ways to use Shift or Command, held or tapped, before anything is moved: ten letters with each, twice, every try starting from F. Results go to `hold-tests.jsonl` in the sessions folder. |
-| `begin?activity=…`, `halt` | Start what the coach suggests next, or a named activity (`lesson`, `logiTest`, `splitTest`, `wristCheck`, `compareShift`, `compareCommand`), and stop whatever runs. The headset can ask for these two and nothing else. |
+| `begin?activity=…`, `halt` | Start what the coach suggests next, or a named activity (`lesson`, `logiTest`, `splitTest`, `wristCheck`, `compareShift`, `compareCommand`, `compareArrows`), and stop whatever runs. The headset can ask for these two and nothing else. |
 | `lesson/start`, `lesson/stop` | A lesson of about six minutes over the stages open now. |
 | `lesson/blanks?on=1\|0` | Leave letters already learned blank on the keyboard picture until their light comes. Off at first. |
 | `typing/start?keyboard=logi\|split`, `typing/stop` | The typing test: 15 short sentences on the old keyboard or the split one, with speed, mistakes left in and erased, and on the split one a finger report from the headset. Results go to `typing-tests.jsonl` in the sessions folder. |

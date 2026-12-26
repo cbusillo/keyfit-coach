@@ -60,6 +60,7 @@ extension Station {
         guard thumbRun == nil, !busy else { return }
         typingResult = nil
         holdResult = ""
+        arrowResult = ""
         let stages = lessonStages
         guard !stages.isEmpty, liveKeymap != nil else {
             notice = "Lessons need the keyboard's keymap and drawing: is the keyboard plugged in, and the firmware folder set?"
@@ -74,7 +75,7 @@ extension Station {
         let items = stages.prefix(open).flatMap(\.items)
         let day = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate])
         lessonRun = Lessons.Run(items: items, progress: progress, at: Self.nowMs, today: day, sameAs: lessonSameKeys(),
-                                eraseKey: lessonPosition("Bksp"))
+                                eraseKey: lessonPosition("Bksp"), habits: Set(oldKeyboardHabits.map { "key \($0)" }))
         lessonStageNames = stages.prefix(open).map(\.name)
         recorder?.note("lessonStart", ["stages": lessonStageNames, "items": items.count])
         nextLessonItem()

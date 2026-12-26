@@ -65,4 +65,12 @@ struct FingerReviewTests {
         for i in moved.indices { moved[i].hands[.right] = moved[i].hands[.right]!.map { [$0[0] + 0.2, $0[1] - 0.1, $0[2]] } }
         #expect(FingerReview.result(moved, spots: spots, halves: true).clear == 27)
     }
+
+    /// Breaks when a finger used now and then counts as a habit, or a real one across two tests does not.
+    @Test func onlyAFingerUsedMostlyIsAHabit() {
+        func result(_ key: String, _ times: Int, _ of: Int) -> FingerReview.Result {
+            .init(presses: 100, clear: 100, others: [.init(key: key, seen: "right middle", meant: "right ring", times: times, of: of)])
+        }
+        #expect(FingerReview.habits([result("o", 3, 4), result("o", 3, 4), result("l", 4, 19), result("q", 1, 1)]) == ["o"])
+    }
 }
