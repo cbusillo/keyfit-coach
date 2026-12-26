@@ -14,11 +14,11 @@ public enum Finger: Int, CaseIterable, Sendable {
         }
     }
 
-    /// The finger's color as 0xRRGGBB.
+    /// The finger's color as 0xRRGGBB. None is red: red means a mistake.
     public var rgb: UInt32 {
         switch self {
         case .thumb: 0xFFD60A
-        case .index: 0xFF453A
+        case .index: 0xFF9500
         case .middle: 0x30D158
         case .ring: 0x0A84FF
         case .pinky: 0xBF5AF2
