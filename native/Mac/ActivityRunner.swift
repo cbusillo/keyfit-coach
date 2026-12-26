@@ -19,10 +19,15 @@ extension Station {
         activityNote = ""
         let ownsSession = recorder == nil
         startSession()
+        // The camera above the keys, when it is there, sees the hands of a lesson too: joint positions only, to find out
+        // whether it can judge fingers without the headset.
+        let camera = activity == .lesson ? rows.first { $0.connected && $0.role == .above && $0.camera?.running != true } : nil
+        if let camera { start(camera) }
         activityTask = Task { [weak self] in
             await self?.run(activity)
             guard let self else { return }
             introPrompt = nil
+            if let camera { stop(camera) }
             if ownsSession, recorder != nil { stopSession() }
             activityTask = nil
             refreshNextStep()

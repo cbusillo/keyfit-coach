@@ -81,6 +81,6 @@ public enum DayPlan {
             return NextStep(activity: nil, title: "Rest your hands", reason: "Next lesson in \(left) minute\(left == 1 ? "" : "s").")
         }
         return NextStep(activity: .lesson, title: day.level.map { "\($0) lesson" } ?? "Lesson",
-                        reason: "About 6 minutes. Lesson \(lessons + 1) of up to \(lessonsADay) today.")
+                        reason: "Lesson \(lessons + 1) of up to \(lessonsADay). " + (lessons == 0 ? "Wear the headset for this one." : "No headset needed."))
     }
 }
