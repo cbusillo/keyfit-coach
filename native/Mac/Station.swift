@@ -225,6 +225,7 @@ final class Station {
     /// The person has moved in toward the desk; and what is shown of it, nil when nothing is.
     @ObservationIgnored var leaning = false
     var leanCue: Bool?
+    @ObservationIgnored var timesLeaned: Int?
     @ObservationIgnored var stillsTask: Task<Void, Never>?
     var activityNote = ""
     var nextStep = NextStep(activity: nil, title: "One moment", reason: "Waiting for the keyboard.")
@@ -938,7 +939,7 @@ final class Station {
         let status: [String: Any] = [
             "macMs": Date().timeIntervalSince1970 * 1000, "devices": devices,
             "session": recorder?.folder.path ?? NSNull(), "notice": notice,
-            "says": [screen.prompt, screen.result?.headline, screen.instruction].compactMap { $0 }.joined(separator: " | "), "next": "\(nextStep.title): \(nextStep.reason)",
+            "says": [screen.prompt, screen.result.map { result in "\(result.speeds.last?.wpm.map { "\(Int($0.rounded())) WPM, " } ?? "")\(Int(((result.speeds.last?.accuracy ?? 0) * 100).rounded()))%" }, screen.instruction].compactMap { $0 }.joined(separator: " | "), "next": "\(nextStep.title): \(nextStep.reason)",
             "keyboard": ["status": keyboardStatus, "clockErrorMs": boardClock.estimate?.errorMs ?? NSNull()] as [String: Any],
             "keyboard view": [
                 "drawn": drawing?.keys.count ?? 0, "layer": currentLayer, "targets": Array(targets),

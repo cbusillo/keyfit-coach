@@ -1,40 +1,51 @@
 import Foundation
 
-/// The lessons' game layer (cbusillo/keyfit-coach#32): a set score, personal bests, a daily streak, the stages as
-/// levels, and an end-of-set line naming what improved. All of it comes from real progress. Accuracy comes first:
-/// a wrong key scores nothing, and the score is a share of tries, so typing faster for more tries does not raise it.
+/// The lessons' game layer (cbusillo/keyfit-coach#32): speed and accuracy, personal bests, a daily streak, the stages as
+/// levels, and what a finished lesson shows. All of it comes from real progress, and none of it depends on when the light comes.
 extension Lessons {
-    /// The set's score out of 100: each try after the warm-up counts 1 when its first key beat the glow with no wrong
-    /// key, a half when clean but after the glow, nothing with a wrong key. nil before any scored try.
-    public static func score(_ trials: [Trial]) -> Int? {
-        let scored = trials.filter { $0.block != "warm-up" }
-        guard !scored.isEmpty else { return nil }
-        let points = scored.reduce(0.0) { $0 + points($1) }
-        return Int((100 * points / Double(scored.count)).rounded())
-    }
+    /// One finished lesson in the graph. Speed and accuracy are worked out as the typing test's are (TypingTest.Result), so the old keyboard's
+    /// speed can stand beside them.
+    public struct Speed: Codable, Equatable, Sendable {
+        public var session: String?
+        public var endedMs: Double
+        public var wpm: Double?
+        public var accuracy: Double
 
-    /// Fewer keys and words than this in common say too little about two sets.
-    static let enoughShared = 8
-
-    /// Two sets on the keys and words tried in both, each counted once however often it came up: new letters make a set's own score
-    /// lower, and practice repeats the hard ones, so those scores do not compare. A word with a slip scores nothing whether or not the
-    /// slip had to be erased, so this holds across that rule too; speed does not. nil when too little is shared,
-    /// or when the lights came by different rules: a slower light is easier to beat, so the same typing scores higher.
-    public static func onTheSame(_ now: [Trial], _ before: [Trial]) -> (now: Int, before: Int)? {
-        guard Set((now + before).map { $0.light ?? .growing }).count == 1 else { return nil }
-        let sets = [now, before].map { Dictionary(grouping: $0.filter { $0.block != "warm-up" }, by: \.item) }
-        let shared = sets[0].keys.filter { sets[1][$0] != nil }
-        guard shared.count >= enoughShared else { return nil }
-        let scores = sets.map { set in
-            Int((shared.map { item in
-                let tries = set[item]!
-                return 100 * tries.reduce(0.0) { $0 + points($1) } / Double(tries.count)
-            }.reduce(0, +) / Double(shared.count)).rounded())
+        public init(session: String?, endedMs: Double, wpm: Double?, accuracy: Double) {
+            self.session = session
+            self.endedMs = endedMs
+            self.wpm = wpm
+            self.accuracy = accuracy
         }
-        return (scores[0], scores[1])
     }
 
-    private static func points(_ trial: Trial) -> Double { trial.beforeGlow ? 1 : trial.wrong.isEmpty ? 0.5 : 0 }
+    /// Fewer words than this give no speed.
+    static let enoughWords = 10
+
+    /// Words a minute over the words of a lesson, time spent fixing included: five characters to a word, each from its first key to its last.
+    public static func wordsPerMinute(_ trials: [Trial]) -> Double? {
+        let words = trials.compactMap { trial -> (characters: Int, ms: Double)? in
+            guard let first = trial.firstMacMs, let keys = trial.pressed?.count, keys > 1 else { return nil }
+            return (keys - 1, trial.doneMacMs - first)
+        }
+        let ms = words.map(\.ms).reduce(0, +)
+        guard words.count >= enoughWords, ms > 0 else { return nil }
+        return Double(words.map(\.characters).reduce(0, +)) / 5 / (ms / 60000)
+    }
+
+    /// Of everything typed, the share that was right. nil before anything was.
+    public static func accuracy(_ trials: [Trial]) -> Double? {
+        let right = trials.compactMap(\.pressed?.count).reduce(0, +), wrong = trials.map(\.wrong.count).reduce(0, +)
+        return right + wrong > 0 ? Double(right) / Double(right + wrong) : nil
+    }
+
+    /// The keys that slipped often enough to practice, most slips first: more than once, and at least one time in ten.
+    public static func practice(_ trials: [Trial]) -> [String] {
+        let missed = Dictionary(grouping: trials.flatMap { $0.missed ?? [] }) { $0 }.mapValues(\.count)
+        let right = Dictionary(grouping: trials.flatMap { $0.pressed ?? [] }) { $0 }.mapValues(\.count)
+        return Array(missed.filter { $0.value > 1 && Double($0.value) >= 0.1 * Double($0.value + (right[$0.key] ?? 0)) }
+            .sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map(\.key).prefix(4))
+    }
 
     /// Where the learner is: the last open stage is the level being worked, with how many of its items are learned.
     public struct Level: Equatable, Sendable {
@@ -62,7 +73,7 @@ extension Lessons {
                      next: open < stages.count ? stages[open].name : nil)
     }
 
-    /// What is kept across sets for the game. Scores are not: two are compared from their tries (onTheSame).
+    /// What is kept across sets for the game.
     public struct Record: Codable, Equatable, Sendable {
         public var streakDays = 0
         public var streakDay: String?
@@ -98,43 +109,30 @@ extension Lessons {
         run.block == "practice" || (run.done && run.trials.contains { $0.block == "measure" })
     }
 
-    /// What a finished set shows: its score and the one thing most worth knowing, with the rest behind Details.
+    /// What a finished lesson shows: speed, accuracy, the lessons before it, and the keys to practice, with the rest behind Details.
     public struct Result: Codable, Equatable, Sendable {
-        public var score: Int?
-        public var headline: String
+        /// This lesson's last.
+        public var speeds: [Speed]
+        /// The old keyboard's speed; nil before its test.
+        public var goal: Double?
+        public var practice: [String]
         public var details: [String]
+        /// How often the person moved in toward the desk; nil when that is not shown.
+        public var leaned: Int?
     }
 
-    /// Slips on one key or word before it is named as the thing to work on.
-    static let slipsWorthNaming = 3
-
-    /// The headline is the first of these that happened: a new level, something learned, the same keys and words going better, one that
-    /// needs work.
-    public static func result(_ trials: [Trial], same: (now: Int, before: Int)?, newBests: [(id: String, ms: Double)],
+    public static func result(_ trials: [Trial], speeds: [Speed], goal: Double?, newBests: [(id: String, ms: Double)],
                               newlyLearned: [String], levelUp: String?, prompt: (String) -> String) -> Result {
-        let score = score(trials)
-        let tries = Dictionary(grouping: trials, by: \.item).map { (item: $0.key, slips: $0.value.count { !$0.wrong.isEmpty }, of: $0.value.count) }
-        let hardest = tries.filter { $0.slips >= slipsWorthNaming }.max { ($0.slips, $1.item) < ($1.slips, $0.item) }
-        let learned = newlyLearned.map(prompt), better = same.map { $0.now > $0.before } ?? false
-        let headline: String
-        if let levelUp {
-            headline = "New level: \(levelUp)."
-        } else if !learned.isEmpty {
-            headline = "You learned " + (learned.count > 4 ? "\(learned.count) new keys and words." : learned.formatted(.list(type: .and)) + ".")
-        } else if better {
-            headline = "Better than last time on the same keys and words."
-        } else if let hardest {
-            headline = "\(prompt(hardest.item)) needs some practice."
-        } else {
-            headline = "A steady lesson."
-        }
+        let hardest = Dictionary(grouping: trials, by: \.item).map { (item: $0.key, slips: $0.value.count { !$0.wrong.isEmpty }, of: $0.value.count) }
+            .filter { $0.slips > 1 }.max { ($0.slips, $1.item) < ($1.slips, $0.item) }
         var details: [String] = []
-        if let same { details.append("Same keys and words as last time: \(same.now), " + (same.now == same.before ? "no change." : "\(better ? "up" : "down") from \(same.before).")) }
-        if !learned.isEmpty { details.append("Learned: " + learned.joined(separator: ", ") + ".") }
-        if let hardest { details.append("Most slips: \(prompt(hardest.item)), \(hardest.slips) of \(hardest.of) tries.") }
+        if let levelUp { details.append("New level: \(levelUp)") }
+        if !newlyLearned.isEmpty { details.append("Learned: " + newlyLearned.map(prompt).joined(separator: ", ")) }
+        if let hardest { details.append("Most slips: \(prompt(hardest.item)), \(hardest.slips) of \(hardest.of)") }
         let bests = Set(newBests.map(\.id)).count
-        if bests > 0 { details.append("\(bests) new best\(bests == 1 ? "" : "s").") }
-        return Result(score: score, headline: headline, details: details)
+        if bests > 0 { details.append("New bests: \(bests)") }
+        if speeds.last?.wpm != nil { details.append("WPM here is from single words, each from its first letter to its space. The Logi's is from whole sentences.") }
+        return Result(speeds: speeds, goal: goal, practice: practice(trials), details: details)
     }
 }
 

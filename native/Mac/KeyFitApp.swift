@@ -47,7 +47,6 @@ struct StationView: View {
         ScrollView {
         VStack(alignment: .leading, spacing: 16) {
             ActivityView(station: station)
-            KeyboardView(station: station)
             // Under the keyboard, so opening it moves nothing a lesson shows.
             DisclosureGroup("Cameras", isExpanded: Binding(get: { showsCameras }, set: {
                 showsCameras = $0

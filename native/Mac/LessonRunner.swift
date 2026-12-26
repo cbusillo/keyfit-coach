@@ -157,41 +157,37 @@ extension Station {
         }
     }
 
-    /// The tries of the set before this one that got through its measured block.
-    private func lastSet() -> [Lessons.Trial]? {
-        struct Saved: Decodable { var session: String? }
-        guard let text = try? String(contentsOf: sessionsRoot.appendingPathComponent("lesson-runs.jsonl"), encoding: .utf8) else { return nil }
-        var sets: [(session: String, tries: [Lessons.Trial])] = []
-        for line in text.split(separator: "\n") {
-            guard let session = try? JSONDecoder().decode(Saved.self, from: Data(line.utf8)).session,
-                  let tried = try? JSONDecoder().decode(Lessons.Trial.self, from: Data(line.utf8)) else { continue }
-            if sets.last?.session == session { sets[sets.count - 1].tries.append(tried) } else { sets.append((session, [tried])) }
-        }
-        return sets.last { $0.session != recorder?.folder.lastPathComponent && $0.tries.contains { $0.block == "measure" } }?.tries
-    }
-
     private func prompt(_ id: String) -> String {
         lessonRun?.items.first { $0.id == id }?.prompt ?? lessonStages.flatMap(\.items).first { $0.id == id }?.prompt ?? id
     }
 
-    /// Ends the game side of a set: the streak counts the day once the measured block is through, the score is kept
-    /// for the next set to beat, and the line names what improved. A stopped set loses nothing.
+    private var lessonSpeedsURL: URL { sessionsRoot.appendingPathComponent("lesson-speeds.jsonl") }
+
+    /// Ends a set: once it is through its measured block it counts, for the streak, the day's plan and the graph. A stopped one loses nothing.
     private func endLessonSet(_ run: Lessons.Run) -> Lessons.Result {
         var record = loadLessonRecord()
-        let score = Lessons.score(run.trials)
         let stages = lessonStages
         let wasOpen = Lessons.openStages(stages, progress: lessonStartProgress)
         let nowOpen = Lessons.openStages(stages, progress: run.progress)
         let learned = run.items.filter { !Lessons.learned(lessonStartProgress[$0.id]) && Lessons.learned(run.progress[$0.id]) }
-        let result = Lessons.result(run.trials, same: lastSet().flatMap { Lessons.onTheSame(run.trials, $0) }, newBests: run.newBests, newlyLearned: learned.map(\.id),
-                                    levelUp: nowOpen > wasOpen ? stages[nowOpen - 1].name : nil, prompt: prompt)
-        if Lessons.measured(run), score != nil {
-            let day = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate])
-            record.count(day: day)
-            record.finishedMs = (record.finishedMs ?? []).suffix(20) + [Self.nowMs]
-            saveLessonRecord(record)
+        var speeds = ((try? String(contentsOf: lessonSpeedsURL, encoding: .utf8)) ?? "").split(separator: "\n")
+            .compactMap { try? JSONDecoder().decode(Lessons.Speed.self, from: Data($0.utf8)) }
+        if let accuracy = Lessons.accuracy(run.trials) {
+            let speed = Lessons.Speed(session: recorder?.folder.lastPathComponent, endedMs: Self.nowMs, wpm: Lessons.wordsPerMinute(run.trials), accuracy: accuracy)
+            speeds.append(speed)
+            if Lessons.measured(run) {
+                record.count(day: ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate]))
+                record.finishedMs = (record.finishedMs ?? []).suffix(20) + [Self.nowMs]
+                saveLessonRecord(record)
+                if let data = try? JSONEncoder().encode(speed), let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    append(fields, to: lessonSpeedsURL.lastPathComponent)
+                }
+            }
         }
-        recorder?.note("lessonSet", ["score": score ?? NSNull(), "line": result.headline, "details": result.details, "streak": record.streakDays])
+        var result = Lessons.result(run.trials, speeds: Array(speeds.suffix(40)), goal: logiSpeed, newBests: run.newBests, newlyLearned: learned.map(\.id),
+                                    levelUp: nowOpen > wasOpen ? stages[nowOpen - 1].name : nil, prompt: prompt)
+        if showsPostureCue { result.leaned = timesLeaned }
+        recorder?.note("lessonSet", ["wpm": speeds.last?.wpm ?? NSNull(), "accuracy": speeds.last?.accuracy ?? NSNull(), "details": result.details, "streak": record.streakDays])
         lessonCallout = ""
         refreshLessonLevel(run.progress)
         return result

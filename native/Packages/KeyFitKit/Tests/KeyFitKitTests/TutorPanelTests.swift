@@ -26,14 +26,18 @@ import Testing
         typing.typing = TypingTest.line(TypingTest.sentences.max { $0.count < $1.count }!, typed: Array("Tje elevatorr"))
         var warned = typing
         warned.typing?.warning = "Several wrong in a row. Check that your hands are on the home keys."
-        var lesson = screen("Type this. Practice. New best: K in 640 ms. Score 72", layer: "Base", keysHeld: true)
+        var lesson = screen("Type this. Practice. New best: K in 640 ms.", layer: "Base", keysHeld: true)
         lesson.prompt = "glass"
         lesson.progress = 0.4
         var word = lesson
         word.promptTyped = [TypingTest.Piece(text: "glas", state: .right), TypingTest.Piece(text: "d", state: .wrong)]
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
         var frames: [CGRect] = []
-        for (shown, note) in cases + [(typing, ""), (warned, ""), (lesson, ""), (word, "")] {
+        var finished = screen("", layer: "")
+        finished.running = false
+        finished.result = Lessons.Result(speeds: [31, 39, 37].enumerated().map { Lessons.Speed(session: nil, endedMs: Double($0.offset) * 9e7, wpm: $0.element, accuracy: 0.96) },
+                                         goal: 76, practice: ["6,3"], details: ["Learned: y"], leaned: 2)
+        for (shown, note) in cases + [(typing, ""), (warned, ""), (lesson, ""), (word, ""), (finished, "")] {
             var latest: CGRect?
             let panel = TutorPanel(drawing: drawing, screen: shown, controls: HStack { Button("Stop") {}; Text(note) }) { latest = $0 }
             window.contentView = NSHostingView(rootView: panel.padding(32))

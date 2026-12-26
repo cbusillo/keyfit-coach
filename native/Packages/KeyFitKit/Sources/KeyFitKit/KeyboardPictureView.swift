@@ -11,6 +11,9 @@ public struct KeyboardPictureView: View {
         self.screen = screen
     }
 
+    /// The one color on a finished lesson's screen.
+    static let practiceColor = Color(red: 0.95, green: 0.77, blue: 0.24)
+
     private static var keyColor: Color {
         #if os(macOS)
         Color(nsColor: .controlBackgroundColor)
@@ -55,14 +58,15 @@ public struct KeyboardPictureView: View {
                 context.stroke(Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)),
                                with: .color(.secondary), lineWidth: 1.5)
             }
-            let targets = Set(screen.targets), dim = Set(screen.dimTargets), others = Set(screen.otherTargets), pressed = Set(screen.pressed)
+            let practice = Set(screen.running ? [] : screen.result?.practice ?? [])
+            let targets = Set(screen.targets).union(practice), dim = Set(screen.dimTargets), others = Set(screen.otherTargets), pressed = Set(screen.pressed)
             for key in drawing.keys {
                 var outline = Path()
                 outline.addLines(key.points.map(at))
                 outline.closeSubpath()
                 let lit = screen.targetColors?[key.id].map { rgb in
                     Color(red: Double(rgb >> 16 & 0xFF) / 255, green: Double(rgb >> 8 & 0xFF) / 255, blue: Double(rgb & 0xFF) / 255)
-                } ?? .orange
+                } ?? (practice.contains(key.id) ? Self.practiceColor : .orange)
                 let fill: Color = key.id == screen.wrongKey ? .red : targets.contains(key.id) ? lit : dim.contains(key.id) ? .orange.opacity(0.3)
                     : others.contains(key.id) ? .blue : pressed.contains(key.id) ? .green : Self.keyColor
                 context.fill(outline, with: .color(fill))
@@ -82,10 +86,28 @@ public struct KeyboardPictureView: View {
             // Only while a layer key is held: the letters need no name.
             if !screen.layer.isEmpty { Text(screen.layer).font(.headline).padding(6) }
         }
+        .overlay(alignment: .bottomLeading) {
+            if !screen.running, screen.result?.practice.isEmpty == false {
+                HStack(spacing: 7) {
+                    RoundedRectangle(cornerRadius: 3).fill(Self.practiceColor).frame(width: 15, height: 15)
+                    Text("Practice")
+                }
+                .font(.system(size: 16)).padding(6)
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if !screen.running, let leaned = screen.result?.leaned, leaned > 0 {
+                HStack(spacing: 8) {
+                    SeatFigure(leaning: true, color: .primary).scaleEffect(52 / 84).frame(width: 50, height: 52)
+                    Text("Leaned in \(leaned) time\(leaned == 1 ? "" : "s")")
+                }
+                .font(.system(size: 16)).padding(6)
+            }
+        }
     }
 }
 
-/// The tutor's panel in the headset: the instruction in a band of its own, the drawing below it, and the controls in
+/// The tutor's panel, on the Mac and in the headset: the instruction in a band of its own, the drawing below it, and the controls in
 /// a band at the bottom. Only the window's size sets the drawing's size: a longer instruction shrinks its own text,
 /// and nothing that changes during a test moves the drawing.
 public struct TutorPanel<Controls: View>: View {
@@ -96,7 +118,13 @@ public struct TutorPanel<Controls: View>: View {
     var drawingFrame: ((CGRect) -> Void)?
 
     public static var instructionHeight: CGFloat { 150 }
-    public static var controlsHeight: CGFloat { 100 }
+    public static var controlsHeight: CGFloat {
+        #if os(macOS)
+        52
+        #else
+        100
+        #endif
+    }
 
     public init(drawing: KeyboardDrawing, screen: TutorScreen, @ViewBuilder controls: () -> Controls) {
         self.drawing = drawing
@@ -172,10 +200,11 @@ public struct InstructionView: View {
 /// without reading.
 struct SeatFigure: View {
     let leaning: Bool
+    var color: Color?
 
     var body: some View {
         Canvas { context, size in
-            let u = size.height / 10, color = leaning ? Color.orange : .secondary.opacity(0.45), tip = leaning ? 27 * Double.pi / 180 : 0
+            let u = size.height / 10, color = color ?? (leaning ? .orange : .secondary.opacity(0.45)), tip = leaning ? 27 * Double.pi / 180 : 0
             func line(_ points: [CGPoint], _ width: Double, _ color: Color) {
                 var path = Path()
                 path.addLines(points)
@@ -201,32 +230,72 @@ struct SeatFigure: View {
     }
 }
 
-/// After a lesson: the score and one plain sentence. What comes next is the button under it.
+/// After a lesson: speed, accuracy, and the lessons so far on the way to the old keyboard's speed.
 struct ResultView: View {
     let result: Lessons.Result
-    @State private var showsDetails = false
 
     var body: some View {
-        HStack(alignment: .center, spacing: 28) {
-            if let score = result.score {
-                VStack(spacing: 0) {
-                    Text("\(score)").font(.system(size: 72, weight: .bold, design: .rounded))
-                    Text("score").font(.title3).foregroundStyle(.secondary)
-                }
-                .accessibilityElement(children: .combine)
+        HStack(alignment: .bottom, spacing: 34) {
+            if let last = result.speeds.last {
+                if let wpm = last.wpm { figure("\(Int(wpm.rounded()))", "WPM", size: 92) }
+                figure("\(Int((last.accuracy * 100).rounded()))%", "Accuracy", size: last.wpm == nil ? 92 : 44)
             }
-            VStack(alignment: .leading, spacing: 10) {
-                Text(result.headline).font(.system(size: 34, weight: .semibold)).lineLimit(2).minimumScaleFactor(0.5)
-                if !result.details.isEmpty {
-                    Button("Details") { showsDetails = true }
-                        .popover(isPresented: $showsDetails) {
-                            VStack(alignment: .leading, spacing: 10) { ForEach(result.details, id: \.self) { Text($0) } }
-                                .font(.title3).frame(width: 460, alignment: .leading).padding(24)
-                        }
-                }
+            if result.speeds.contains(where: { $0.wpm != nil }) { SpeedGraph(result: result).frame(maxWidth: .infinity) } else { Spacer() }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+    }
+
+    private func figure(_ value: String, _ label: String, size: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value).font(.system(size: size, weight: .bold, design: .monospaced)).tracking(-size * 0.04)
+            Text(label).font(.system(size: 16)).foregroundStyle(.secondary)
+        }
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Speed by lesson, with the old keyboard's as the line to reach.
+struct SpeedGraph: View {
+    let result: Lessons.Result
+
+    /// The first lesson of each day, by weekday, or by date once the days are more than a week apart.
+    static func days(_ speeds: [Lessons.Speed], calendar: Calendar = .current) -> [(at: Int, name: String)] {
+        let dates = speeds.map { Date(timeIntervalSince1970: $0.endedMs / 1000) }
+        guard let first = dates.first, let last = dates.last else { return [] }
+        let long = last.timeIntervalSince(first) > 6 * 86400
+        return dates.indices.filter { $0 == 0 || !calendar.isDate(dates[$0], inSameDayAs: dates[$0 - 1]) }
+            .map { ($0, dates[$0].formatted(long ? .dateTime.month(.abbreviated).day() : .dateTime.weekday(.abbreviated))) }
+    }
+
+    var body: some View {
+        let speeds = result.speeds.filter { $0.wpm != nil }
+        Canvas { context, size in
+            let left = 4.0, right = size.width - (result.goal == nil ? 8 : 74), top = 14.0, bottom = size.height - 22
+            let high = max(result.goal ?? 0, speeds.compactMap(\.wpm).max() ?? 0, 1) * 1.08
+            // Room for the lessons still to come.
+            let step = (right - left - 24) / Double(max(speeds.count + 3, 9))
+            func y(_ wpm: Double) -> Double { bottom - wpm / high * (bottom - top) }
+            func x(_ at: Int) -> Double { left + 14 + Double(at) * step }
+            func across(_ y: Double) -> Path { Path { $0.addLines([CGPoint(x: left, y: y), CGPoint(x: right, y: y)]) } }
+            context.stroke(across(bottom), with: .color(.secondary.opacity(0.5)), lineWidth: 1)
+            if let goal = result.goal {
+                context.stroke(across(y(goal)), with: .color(.secondary), style: StrokeStyle(lineWidth: 1.5, dash: [5, 5]))
+                context.draw(Text("Logi \(Int(goal.rounded()))").font(.system(size: 15)).foregroundStyle(.secondary), at: CGPoint(x: right + 8, y: y(goal)), anchor: .leading)
+            }
+            let points = speeds.enumerated().map { CGPoint(x: x($0.offset), y: y($0.element.wpm ?? 0)) }
+            context.stroke(Path { $0.addLines(points) }, with: .color(.primary.opacity(0.55)), style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+            for (at, point) in points.enumerated() {
+                let last = at == points.count - 1, radius = last ? 6.5 : 3.5
+                context.fill(Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)), with: .color(last ? .primary : .secondary))
+            }
+            var free = 0.0
+            for day in Self.days(speeds) where x(day.at) >= free {
+                context.draw(Text(day.name).font(.system(size: 13)).foregroundStyle(.secondary), at: CGPoint(x: x(day.at) - 4, y: bottom + 12), anchor: .leading)
+                free = x(day.at) + 48
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement().accessibilityLabel("Speed by lesson")
     }
 }
 
@@ -252,8 +321,12 @@ public struct NextStepBar: View {
     let screen: TutorScreen
     let begin: (Activity) -> Void
     let stop: () -> Void
+    /// Takes back the lesson just finished; nil where that is not offered.
+    let setAside: (() -> Void)?
+    @State private var showsDetails = false
 
-    public init(screen: TutorScreen, begin: @escaping (Activity) -> Void, stop: @escaping () -> Void) {
+    public init(screen: TutorScreen, begin: @escaping (Activity) -> Void, stop: @escaping () -> Void, setAside: (() -> Void)? = nil) {
+        self.setAside = setAside
         self.screen = screen
         self.begin = begin
         self.stop = stop
@@ -265,11 +338,22 @@ public struct NextStepBar: View {
                 Button("Stop", action: stop).controlSize(.large)
             } else {
                 if let next = screen.next, let activity = next.activity {
-                    Button(activity == .lesson ? "Start" : next.title) { begin(activity) }.buttonStyle(.borderedProminent).controlSize(.large)
+                    Button(activity != .lesson ? next.title : screen.result == nil ? "Start" : "Next lesson") { begin(activity) }.buttonStyle(.borderedProminent).controlSize(.large)
+                }
+                if let details = screen.result?.details, !details.isEmpty {
+                    Button("Details") { showsDetails = true }.controlSize(.large)
+                        .popover(isPresented: $showsDetails) {
+                            VStack(alignment: .leading, spacing: 10) { ForEach(details, id: \.self) { Text($0) } }
+                                .font(.title3).frame(width: 460, alignment: .leading).padding(24)
+                        }
                 }
                 Spacer()
                 Menu("More") {
                     ForEach(Activity.allCases, id: \.self) { activity in Button(activity.title) { begin(activity) } }
+                    if let setAside {
+                        Divider()
+                        Button("Don't count this lesson", action: setAside)
+                    }
                 }
                 .fixedSize()
             }

@@ -10,7 +10,7 @@ extension Station {
         var record: Data?
     }
 
-    private static let countedFiles = ["lesson-runs.jsonl", "finger-reviews.jsonl"]
+    private static let countedFiles = ["lesson-runs.jsonl", "lesson-speeds.jsonl", "finger-reviews.jsonl"]
 
     /// Called as a lesson starts.
     func rememberBeforeLesson() {

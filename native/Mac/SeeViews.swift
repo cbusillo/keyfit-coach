@@ -2,19 +2,6 @@ import AppKit
 import KeyFitKit
 import SwiftUI
 
-/// Both halves to scale with the tutor's screen on them: the same picture the headset shows (KeyboardPictureView).
-struct KeyboardView: View {
-    let station: Station
-
-    var body: some View {
-        if let drawing = station.drawing {
-            KeyboardPictureView(drawing: drawing, screen: station.screen).frame(minHeight: 400)
-        } else {
-            Text("No keyboard drawing: set the firmware folder with keyfit://settings?firmware=<keyfit-coach checkout>.").foregroundStyle(.secondary)
-        }
-    }
-}
-
 /// The headset sends where the joints of the hands are and no picture: this draws them as seen from above.
 struct HeadsetHandsView: View {
     let row: DeviceRow

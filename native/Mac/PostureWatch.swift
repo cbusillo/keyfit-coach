@@ -12,8 +12,10 @@ extension Station {
 
     /// Runs beside an activity until it is cancelled.
     func watchPosture() async {
+        timesLeaned = nil
         guard let row = rows.first(where: { $0.role == .right || $0.role == .left }), let role = row.role else { return }
         var cue = LeanCue(camera: role), lastPictureMs = 0.0
+        timesLeaned = 0
         defer {
             leaning = false
             leanCue = nil
@@ -26,6 +28,7 @@ extension Station {
                     let was = cue.leaning
                     cue.add(view, ms: taken)
                     leaning = cue.leaning
+                    timesLeaned = cue.times
                     recorder?.note("posture", ["takenMs": taken, "ear": view.ear, "shoulder": view.shoulder, "upperArm": view.upperArm, "leaning": cue.leaning])
                     // Sitting back clears it at once; it comes on between tries.
                     if showsPostureCue, !cue.leaning || (!was && lessonRun == nil) { showLean() }

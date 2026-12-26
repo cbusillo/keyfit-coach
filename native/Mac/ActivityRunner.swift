@@ -125,19 +125,19 @@ extension Station {
     }
 }
 
-/// What the headset shows above the keyboard, for the Mac's window: the same words, wherever the person looks.
+/// The tutor in the Mac's window: the same panel the headset shows, so nothing moves between a lesson and its result there either.
 struct ActivityView: View {
     let station: Station
 
     var body: some View {
-        let screen = station.screen
-        VStack(alignment: .leading, spacing: 8) {
-            InstructionView(screen: screen)
-            NextStepBar(screen: screen, begin: { station.begin($0) }, stop: { station.halt() })
-            if station.canSetAside {
-                Button("Don't count this one") { Task { await station.setLessonAside() } }
-                    .buttonStyle(.link).help("Puts your progress back to before that lesson. Its recording is kept.")
+        if let drawing = station.drawing {
+            TutorPanel(drawing: drawing, screen: station.screen) {
+                NextStepBar(screen: station.screen, begin: { station.begin($0) }, stop: { station.halt() },
+                            setAside: station.canSetAside ? { Task { await station.setLessonAside() } } : nil)
             }
+            .frame(height: TutorPanel<EmptyView>.instructionHeight + 410 + TutorPanel<EmptyView>.controlsHeight + 32)
+        } else {
+            Text("No keyboard drawing: set the firmware folder with keyfit://settings?firmware=<keyfit-coach checkout>.").foregroundStyle(.secondary)
         }
     }
 }

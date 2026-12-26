@@ -40,6 +40,9 @@ extension Station {
         return text.split(separator: "\n").compactMap { try? JSONDecoder().decode(Earlier.self, from: Data($0.utf8)) }
     }
 
+    /// The old keyboard's latest finished test: the speed to reach.
+    var logiSpeed: Double? { earlierTests.last { $0.keyboard == .logi && $0.view == Self.typingView && $0.sentences.count == TypingTest.scored }?.wordsPerMinute }
+
     /// Letters the old keyboard's tests mostly saw another finger press.
     var oldKeyboardHabits: Set<String> { FingerReview.habits(earlierTests.filter { $0.keyboard == .logi }.compactMap(\.fingers)) }
 

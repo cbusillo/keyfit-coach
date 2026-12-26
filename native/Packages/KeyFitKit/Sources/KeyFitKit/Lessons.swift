@@ -172,6 +172,10 @@ public enum Lessons {
         /// How long the light waited, and by which rule. nil in tries from before it was kept.
         public var waitMs: Double?
         public var light: LightRule?
+        /// When its first key went down, right or wrong: a word's speed is taken from there, as a sentence's is in the typing test.
+        public var firstMacMs: Double?
+        /// The key that was wanted at each wrong one.
+        public var missed: [String]?
     }
 
     /// A set: warm-up, a measured block (open items once each, shuffled), then practice weighted toward items that
@@ -202,6 +206,8 @@ public enum Lessons {
         private var wrong: [String] = []
         /// Wrong keys in the word so far, still to erase.
         public private(set) var extra: [String] = []
+        private var missed: [String] = []
+        private var firstAt: Double?
         /// The wrong key just pressed, until the right one or Backspace follows it.
         public private(set) var slipped: String?
         private var aided = false
@@ -249,6 +255,8 @@ public enum Lessons {
             typed = 0
             pressed = []
             wrong = []
+            missed = []
+            firstAt = nil
             extra = []
             slipped = nil
             aided = false
@@ -281,6 +289,7 @@ public enum Lessons {
         /// A key went down. Returns true when it finished the item.
         public mutating func press(_ key: String, at: Double) -> Bool {
             guard let item = current, let wanted = wantedKey else { return false }
+            firstAt = firstAt ?? at
             if item.word != nil, let eraseKey {
                 if key == eraseKey {
                     // The light was seen, whatever is erased after it.
@@ -298,6 +307,7 @@ public enum Lessons {
                 if !extra.isEmpty || key != wanted && sameAs[wanted]?.contains(key) != true {
                     extra.append(key)
                     wrong.append(key)
+                    missed.append(wanted)
                     slipped = key
                     glowAt = min(glowAt, at)
                     return false
@@ -309,6 +319,7 @@ public enum Lessons {
                     return false
                 }
                 wrong.append(key)
+                missed.append(wanted)
                 slipped = key
                 glowAt = min(glowAt, at)  // light it now
                 return false
@@ -327,7 +338,8 @@ public enum Lessons {
             let meant = pressed == item.keys
             let beforeGlow = !aided && wrong.isEmpty
             trials.append(Trial(item: item.id, shownMacMs: shownAt, doneMacMs: at, ms: at - shownAt, beforeGlow: beforeGlow,
-                                wrong: wrong, cold: cold, block: block, pressed: pressed, waitMs: wait, light: light))
+                                wrong: wrong, cold: cold, block: block, pressed: pressed, waitMs: wait, light: light,
+                                firstMacMs: firstAt, missed: missed))
             var p = progress[item.id] ?? Progress()
             if meant, wait >= chanceMs || !wrong.isEmpty { p.recent = (p.recent + [beforeGlow]).suffix(learnedOf.latest) }
             // His own pace: from memory, or with the light there from the start. A try that waited for the light says how long the light took.
