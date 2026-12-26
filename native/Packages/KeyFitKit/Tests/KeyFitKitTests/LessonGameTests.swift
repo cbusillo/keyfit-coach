@@ -108,3 +108,11 @@ struct LessonGameTests {
         #expect(run.progress["key Shift"]?.recent == [])
     }
 }
+
+/// Breaks when setting one lesson aside takes another's tries with it, or loses a line.
+@Test func settingALessonAsideMovesOnlyItsOwnTries() {
+    let a = #"{"item":"key f","session":"A"}"#, b = #"{"item":"key j","session":"B"}"#, none = #"{"item":"key k"}"#, broken = #"{"item":"#
+    let split = Lessons.setAside([a, b, none, broken, a].joined(separator: "\n") + "\n", session: "A")
+    #expect(split.aside == a + "\n" + a + "\n")
+    #expect(split.kept == [b, none, broken].joined(separator: "\n") + "\n")
+}

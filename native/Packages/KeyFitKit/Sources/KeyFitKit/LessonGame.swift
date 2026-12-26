@@ -124,3 +124,15 @@ extension Lessons {
         return parts.joined(separator: ". ") + "."
     }
 }
+
+extension Lessons {
+    /// Parts a file of one JSON object a line into what stays and what belongs to `session`. A line that cannot be read stays.
+    public static func setAside(_ text: String, session: String) -> (kept: String, aside: String) {
+        struct Line: Decodable { var session: String? }
+        var kept = "", aside = ""
+        for line in text.split(separator: "\n") {
+            if (try? JSONDecoder().decode(Line.self, from: Data(line.utf8)))?.session == session { aside += line + "\n" } else { kept += line + "\n" }
+        }
+        return (kept, aside)
+    }
+}

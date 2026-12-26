@@ -216,6 +216,8 @@ final class Station {
     /// Who asked for the activity under way.
     var startedFromHeadset = false
     @ObservationIgnored var askedFromHeadset = false
+    /// What the last lesson began from, until something else begins.
+    var lessonBefore: LessonBefore?
     @ObservationIgnored var stillsTask: Task<Void, Never>?
     var activityNote = ""
     var nextStep = NextStep(activity: nil, title: "One moment", reason: "Waiting for the keyboard.")

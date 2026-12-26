@@ -14,6 +14,7 @@ extension Station {
         guard !busy, activityTask == nil, let activity = wanted ?? nextStep.activity else { return }
         if thumbRun != nil { stopThumbTest() }
         lessonStep = ""
+        lessonBefore = nil
         typingResult = nil
         holdResult = ""
         arrowResult = ""
@@ -130,6 +131,10 @@ struct ActivityView: View {
         VStack(alignment: .leading, spacing: 8) {
             InstructionView(screen: screen)
             NextStepBar(screen: screen, begin: { station.begin($0) }, stop: { station.halt() })
+            if station.canSetAside {
+                Button("Don't count this one") { Task { await station.setLessonAside() } }
+                    .buttonStyle(.link).help("Puts your progress back to before that lesson. Its recording is kept.")
+            }
         }
     }
 }

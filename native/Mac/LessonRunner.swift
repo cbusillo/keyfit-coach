@@ -70,6 +70,7 @@ extension Station {
             notice = "Lessons need the keyboard's keymap and drawing: is the keyboard plugged in, and the firmware folder set?"
             return
         }
+        rememberBeforeLesson()
         let progress = loadLessonProgress()
         lessonStartProgress = progress
         clearFingerLog()
