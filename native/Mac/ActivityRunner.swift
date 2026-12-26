@@ -25,7 +25,9 @@ extension Station {
         currentActivity = activity
         openedForActivity = []
         activityTask = Task { [weak self] in
+            let posture = Task { await self?.watchPosture() }
             await self?.carryOut(activity)
+            posture.cancel()
             guard let self else { return }
             introPrompt = nil
             currentActivity = nil

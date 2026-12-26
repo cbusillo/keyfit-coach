@@ -101,6 +101,7 @@ extension Station {
     private func nextLessonItem() {
         var random = SystemRandomNumberGenerator()
         lessonRun?.next(at: Self.nowMs, using: &random)
+        showLean()
         showLessonStep()
     }
 

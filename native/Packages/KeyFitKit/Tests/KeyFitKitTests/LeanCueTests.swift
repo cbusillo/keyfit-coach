@@ -1,0 +1,29 @@
+import Foundation
+@testable import KeyFitKit
+import Testing
+
+/// Breaks when the cue comes for a moment's movement, stays after the person sits back, or takes leaning back for leaning in.
+struct LeanCueTests {
+    /// Upright for the first 40 seconds, then `lean` upper arms toward the screen for `seconds`, then upright again. One look every two seconds.
+    private func run(_ camera: CameraRole, lean: Double, seconds: Double) -> (cue: LeanCue, on: [Double]) {
+        var cue = LeanCue(camera: camera), on: [Double] = []
+        let arm = 0.18, way = camera == .left ? -1.0 : 1.0
+        for t in stride(from: 0.0, through: 40 + seconds + 20, by: 2) {
+            let x = 0.4 + (t >= 40 && t < 40 + seconds ? lean * arm * way : 0) + (Int(t) % 4 == 0 ? 0.001 : -0.001)
+            cue.add(SideView(ear: x + 0.03, shoulder: x, upperArm: arm), ms: t * 1000)
+            if cue.leaning { on.append(t) }
+        }
+        return (cue, on)
+    }
+
+    @Test(arguments: [CameraRole.left, .right]) func aLastingLeanShowsAndSittingBackClearsIt(camera: CameraRole) throws {
+        let (cue, on) = run(camera, lean: 0.2, seconds: 30)
+        #expect(cue.times == 1 && !cue.leaning)
+        #expect(try #require(on.first) >= 40 + LeanCue.lastsMs / 1000 && on.last! < 70)
+    }
+
+    @Test func aMomentOrLeaningBackIsNothing() {
+        #expect(run(.right, lean: 0.2, seconds: 4).on.isEmpty)
+        #expect(run(.right, lean: -0.3, seconds: 30).on.isEmpty)
+    }
+}

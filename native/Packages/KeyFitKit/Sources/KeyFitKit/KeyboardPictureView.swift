@@ -159,9 +159,45 @@ public struct InstructionView: View {
         }
         // In the gap under the words, so it takes no room from them and nothing moves when it comes or goes.
         .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .topTrailing) {
+            if let leaning = screen.leaning { SeatFigure(leaning: leaning) }
+        }
         .overlay(alignment: .bottom) {
             if let progress = screen.progress { ProgressLine(share: progress).offset(y: 6) }
         }
+    }
+}
+
+/// Someone at a desk seen from the side: grey and upright, or tipped toward the screen and orange. Always in the same place, to be caught
+/// without reading.
+struct SeatFigure: View {
+    let leaning: Bool
+
+    var body: some View {
+        Canvas { context, size in
+            let u = size.height / 10, color = leaning ? Color.orange : .secondary.opacity(0.45), tip = leaning ? 27 * Double.pi / 180 : 0
+            func line(_ points: [CGPoint], _ width: Double, _ color: Color) {
+                var path = Path()
+                path.addLines(points)
+                context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: u * width, lineCap: .round, lineJoin: .round))
+            }
+            func up(_ from: CGPoint, _ length: Double) -> CGPoint { CGPoint(x: from.x + sin(tip) * u * length, y: from.y - cos(tip) * u * length) }
+            let hip = CGPoint(x: u * 3.4, y: u * 7.6), shoulder = up(hip, 4), head = up(shoulder, 2.1)
+            line([CGPoint(x: u * 1.7, y: u * 3.6), CGPoint(x: u * 1.7, y: u * 9.1), CGPoint(x: u * 5.6, y: u * 9.1)], 0.45, .secondary.opacity(0.35))
+            // One layer, so the parts do not show through each other.
+            context.drawLayer { layer in
+                var body = Path()
+                body.addLines([shoulder, hip, CGPoint(x: u * 6.4, y: u * 7.6)])
+                var arm = Path()
+                arm.addLines([shoulder, CGPoint(x: u * 4.9, y: u * 6), CGPoint(x: u * 7.4, y: u * 5.9)])
+                var shape = body.strokedPath(StrokeStyle(lineWidth: u * 1.15, lineCap: .round, lineJoin: .round))
+                shape = shape.union(arm.strokedPath(StrokeStyle(lineWidth: u * 0.7, lineCap: .round, lineJoin: .round)))
+                shape = shape.union(Path(ellipseIn: CGRect(x: head.x - u * 1.05, y: head.y - u * 1.05, width: u * 2.1, height: u * 2.1)))
+                layer.fill(shape, with: .color(color))
+            }
+        }
+        .frame(width: 84, height: 84)
+        .accessibilityElement().accessibilityLabel(leaning ? "Leaning in" : "Sitting well")
     }
 }
 

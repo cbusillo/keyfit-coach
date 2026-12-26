@@ -222,6 +222,9 @@ final class Station {
     var lessonBefore: LessonBefore?
     /// The left ball's trial, by day: `scroll-counts.json` in the sessions folder.
     @ObservationIgnored var scrollCounts: [String: StrayScrolls]?
+    /// The person has moved in toward the desk; and what is shown of it, nil when nothing is.
+    @ObservationIgnored var leaning = false
+    var leanCue: Bool?
     @ObservationIgnored var stillsTask: Task<Void, Never>?
     var activityNote = ""
     var nextStep = NextStep(activity: nil, title: "One moment", reason: "Waiting for the keyboard.")
@@ -844,6 +847,8 @@ final class Station {
             if let folder = query["folder"], let row = targets.first {
                 keepStills(of: row, in: URL(fileURLWithPath: folder, isDirectory: true), every: query["every"].flatMap(Double.init) ?? 5, seconds: query["seconds"].flatMap(Double.init))
             }
+        case "posture/cue":
+            showsPostureCue = query["on"] == "1"
         case "stills/stop":
             stillsTask?.cancel()
         case "debug/picture":
