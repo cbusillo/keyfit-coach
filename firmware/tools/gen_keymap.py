@@ -137,7 +137,8 @@ def mouse_layer() -> Grid:
             ["SNIPE", "MS_BTN1", "MS_BTN2", "MS_BTN3", "DRAG_SCROLL", None],
             SIX_BLANKS,
         ],
-        ["MS_BTN1", None, None, None, None, None],
+        # Backspace right after a click has to be Backspace: J clicks.
+        SIX_BLANKS,
     )
     return grid
 
@@ -169,7 +170,7 @@ def keymaps_block() -> str:
         + layer_block(
             "_MOUSE",
             mouse_layer(),
-            "on by itself while the ball moves: J K L click, ; scrolls, H precision, U slower, I faster; thumb below M clicks",
+            "on by itself while the ball moves: J K L click, ; scrolls, H precision, U slower, I faster; the thumb keys stay as they are",
         )
         + "};\n\n"
     )
