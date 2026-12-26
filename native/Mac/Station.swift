@@ -182,13 +182,18 @@ final class Station {
     var wristStep = ""
     var wristPicture: WristPicture?
     @ObservationIgnored var wristRun: WristPoseRun?
+    /// The looking check while it runs (LookCheckRunner.swift), its last result, and where the head pointed.
+    var lookTask: Task<Void, Never>?
+    var lookRun: LookCheck.Run?
+    var lookResult = ""
+    @ObservationIgnored var lookHeads: [(macMs: Double, head: HeadPose)] = []
     /// The hold test while it runs (HoldTestRunner.swift), its last result, and how far the wrist moved in each try.
     var holdRun: HoldTest.Run?
     var holdResult = ""
     @ObservationIgnored var holdWrists: [Int: Double] = [:]
     /// A drill has the split keyboard: its keys go only to the tutor.
     var drilling: Bool {
-        (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil || holdRun != nil || introPrompt != nil || typingSetup?.keyboard == .split
+        (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil || holdRun != nil || lookTask != nil || introPrompt != nil || typingSetup?.keyboard == .split
     }
     /// Something is running that no other drill or test may interrupt.
     var busy: Bool { drilling || typingRun != nil || wristTask != nil || introPrompt != nil }
@@ -344,6 +349,7 @@ final class Station {
                 thumbKey("\(row),\(col)", pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
                 holdKey("\(row),\(col)", pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
                 typingKey(row: row, col: col, pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
+                if pressed { lookKey("\(row),\(col)", at: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                 if pressed { lessonKey("\(row),\(col)", at: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                 if pressed { relayPress("\(row),\(col)", macMs: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                 if pressed {
@@ -433,6 +439,11 @@ final class Station {
             case let .finger(call):
                 let macMs = clock.map { call.wallMs - $0.offsetMs } ?? received
                 Task { @MainActor [weak self] in self?.fingerSeen(call, macMs: macMs) }
+            case let .head(head):
+                guard let clock else { break }
+                Task { @MainActor [weak self] in
+                    if self?.lookTask != nil { self?.lookHeads.append((head.wallMs - clock.offsetMs, head)) }
+                }
             case let .command(text):
                 Task { @MainActor [weak row, weak self] in
                     if let row { self?.runHeadsetCommand(text, from: row) }

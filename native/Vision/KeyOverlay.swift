@@ -14,7 +14,7 @@ final class KeyOverlay {
 
     func update(drawing: KeyboardDrawing?, screen: TutorScreen, poses: [HandSides.Side: KeyboardPlacement.Pose]) {
         guard let drawing else { return }
-        let targets = Set(screen.targets), dim = Set(screen.dimTargets), others = Set(screen.otherTargets)
+        let targets = Set(screen.look == nil ? screen.targets : []), dim = Set(screen.dimTargets), others = Set(screen.otherTargets)
         for key in drawing.keys {
             let plate = plates[key.id] ?? makePlate(for: key)
             guard let pose = poses[key.side] else {

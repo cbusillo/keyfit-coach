@@ -149,6 +149,9 @@ public struct TutorScreen: Codable, Equatable, Sendable {
     public var next: NextStep?
     /// How far a lesson has come, 0 to 1; nil when nothing shows it.
     public var progress: Double?
+    /// The looking check wants to know where the head points, and where it has just asked the person to look.
+    public var headWanted: Bool?
+    public var look: LookCheck.Place?
     /// The typing test's sentence while it runs.
     public var typing: TypingTest.Line?
 
@@ -157,10 +160,13 @@ public struct TutorScreen: Codable, Equatable, Sendable {
         labels: [String: String], running: Bool, keysHeld: Bool = false, targetColors: [String: UInt32]? = nil,
         typing: TypingTest.Line? = nil,
         wrongKey: String? = nil, prompt: String? = nil, promptTyped: [TypingTest.Piece]? = nil, bumps: [String]? = nil,
-        next: NextStep? = nil, wrists: WristPicture? = nil, progress: Double? = nil
+        next: NextStep? = nil, wrists: WristPicture? = nil, progress: Double? = nil,
+        headWanted: Bool? = nil, look: LookCheck.Place? = nil
     ) {
         self.wrists = wrists
         self.progress = progress
+        self.headWanted = headWanted
+        self.look = look
         self.next = next
         self.wrongKey = wrongKey
         self.prompt = prompt
@@ -214,6 +220,8 @@ public enum DeviceMessage: Codable, Equatable, Sendable {
     case command(String)
     /// The finger the headset saw press a key.
     case finger(FingerCall)
+    /// Where the head points, only while the looking check asks.
+    case head(HeadPose)
 
     /// The name written in session files.
     public var kind: String {
@@ -232,6 +240,7 @@ public enum DeviceMessage: Codable, Equatable, Sendable {
         case .clock: "clock"
         case .command: "command"
         case .finger: "finger"
+        case .head: "head"
         }
     }
 

@@ -105,6 +105,8 @@ extension Station {
         }
         var colors: [Int: LEDSender.Color] = [:]
         let tint = Self.layerTints[currentLayer]
+        // In the looking check a key to find in the picture lights only there.
+        let targets = lookRun?.current?.place == .picture ? [] : targets
         for (key, index) in ledMap {
             if targets.contains(key), let rgb = targetColors[key] {
                 // The finger's colour, scaled to the target's brightness (its brightest channel at 60).
