@@ -30,7 +30,7 @@ extension Station {
             introPrompt = nil
             currentActivity = nil
             // Joint positions only, and only while something uses them: what KeyFit turned on goes off again.
-            for row in rows where camerasOn.contains(row.id) { stop(row) }
+            for row in rows where camerasOn.contains(row.id) && !camerasShown { stop(row) }
             activityTask = nil
             refreshNextStep()
         }

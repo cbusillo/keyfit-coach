@@ -279,10 +279,9 @@ final class Station {
     /// The automatic LED check runs at most once per launch, so a failing check never repeats itself.
     var bringUpTried = false
     let ledSender = LEDSender()
-    /// Live pictures from the cameras in the window. They are never stored, but for the wrist check's four, which it asks about first.
-    var showPictures = true {
-        didSet { for row in rows where row.connected { row.link.send(.pictures(showPictures || wristTask != nil)) } }
-    }
+    /// The Cameras section is open: cameras KeyFit turned on for it run until it closes. Their live pictures are never stored, but for the wrist
+    /// check's four, which it asks about first, and stills asked for by link.
+    var camerasShown = false
     /// Where sessions and status.json go, and the keyfit-coach checkout the keyboard is drawn from. Both are the app's
     /// own stored settings (keyfit://settings), so every launch, by macOS, Finder or a script, opens the same working
     /// app: on December 7 macOS reopened KeyFit without its launch arguments, and it came up with no keyboard drawing.
@@ -541,8 +540,7 @@ final class Station {
             recording.current?.note("link", ["device": name, "connected": connected, "note": note])
             Task { @MainActor [weak row, weak self] in
                 row?.linked(connected, note: note)
-                // Pictures flow only while this window is showing them.
-                if connected, let row, self?.showPictures == true || self?.wristTask != nil { row.link.send(.pictures(true)) }
+                if connected, let row { row.link.send(.pictures(true)) }
                 if connected, let row { self?.greet(row) }
                 if !connected { row?.picture = nil }
             }

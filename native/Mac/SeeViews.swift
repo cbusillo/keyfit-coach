@@ -23,7 +23,6 @@ struct HeadsetHandsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("\(row.key.name) (headset)").font(.subheadline.bold())
             TimelineView(.periodic(from: .now, by: 0.1)) { _ in
                 let seen = row.connected ? row.handsInView : []
                 Canvas { context, size in
@@ -84,20 +83,6 @@ struct CameraPictureView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(row.key.name + (row.role.map { " (\($0.rawValue))" } ?? "")).font(.subheadline.bold())
-                Spacer()
-                Picker("Right hand on the", selection: Binding(
-                    get: { row.handSides?.rightHandOn },
-                    set: { side in station.setHandSides(side.map { HandSides(rightHandOn: $0) }, for: row) }
-                )) {
-                    Text("Right hand: not set").tag(HandSides.Side?.none)
-                    Text("Right hand on the left of the picture").tag(HandSides.Side?.some(.left))
-                    Text("Right hand on the right of the picture").tag(HandSides.Side?.some(.right))
-                }
-                .labelsHidden()
-                .fixedSize()
-            }
             ZStack {
                 if let jpeg = row.picture, let image = NSImage(data: jpeg) {
                     // The hands drawn are the ones found in this very picture, placed on the fitted image.
@@ -115,7 +100,7 @@ struct CameraPictureView: View {
                     .aspectRatio(image.size.width / max(image.size.height, 1), contentMode: .fit)
                 } else {
                     Rectangle().fill(.black).aspectRatio(16 / 9, contentMode: .fit)
-                        .overlay(Text(row.connected ? "Waiting for a picture" : "Not connected").foregroundStyle(.white))
+                        .overlay(Text(!row.connected ? "Not connected" : row.camera?.running == true ? "Waiting for a picture" : "Camera off").foregroundStyle(.white))
                 }
             }
             .overlay(alignment: .bottomTrailing) {
@@ -125,9 +110,21 @@ struct CameraPictureView: View {
                 }
             }
             .overlay(alignment: .top) {
-                if row.connected, row.camera?.running == true, row.picture != nil, row.pictureHands.isEmpty {
+                if row.connected, row.camera?.running == true, row.picture != nil, row.pictureHands.isEmpty, row.role?.watchesHands ?? true {
                     Text(" No hand ").font(.headline).foregroundStyle(.white).background(.red, in: RoundedRectangle(cornerRadius: 6)).padding(6)
                 }
+            }
+            if row.role?.watchesHands ?? true {
+                Picker("Right hand on the", selection: Binding(
+                    get: { row.handSides?.rightHandOn },
+                    set: { side in station.setHandSides(side.map { HandSides(rightHandOn: $0) }, for: row) }
+                )) {
+                    Text("Right hand: not set").tag(HandSides.Side?.none)
+                    Text("Right hand on the left of the picture").tag(HandSides.Side?.some(.left))
+                    Text("Right hand on the right of the picture").tag(HandSides.Side?.some(.right))
+                }
+                .labelsHidden()
+                .fixedSize()
             }
         }
     }
@@ -142,5 +139,39 @@ extension CameraPictureView {
         drawHand(hand, at: at, context: &context)
         let tag = row.handSides?.hand(tracked).map { $0 == .right ? "R" : "L" } ?? "?"
         context.draw(Text(tag).font(.headline.bold()).foregroundStyle(.white), at: at(hand[0]).applying(.init(translationX: 0, y: 14)))
+    }
+}
+
+/// Each device with what it sees, its state and its controls.
+struct CamerasView: View {
+    let station: Station
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if station.rows.isEmpty {
+                Text("No camera approved yet. Connect an iPhone or iPad, then use Look for devices at the top.").foregroundStyle(.secondary)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 440), spacing: 16, alignment: .top)], alignment: .leading, spacing: 16) {
+                ForEach(station.rows) { row in
+                    VStack(alignment: .leading, spacing: 8) {
+                        if row.role == .headset { HeadsetHandsView(row: row) } else { CameraPictureView(row: row, station: station) }
+                        DeviceView(row: row, station: station)
+                    }
+                }
+            }
+            if !station.candidates.isEmpty {
+                Divider()
+                Text("Waiting for approval").font(.headline)
+                ForEach(station.candidates) { candidate in
+                    HStack {
+                        Text(candidate.model)
+                        Spacer()
+                        Button("Approve") { Task { await station.approve(candidate) } }
+                    }
+                }
+            }
+        }
+        .font(.body)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

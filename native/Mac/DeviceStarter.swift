@@ -95,7 +95,8 @@ extension Station {
     func turnOn(_ row: DeviceRow) {
         camerasOn.insert(row.id)
         cameraAskedMs = Self.nowMs
-        row.wanted = CaptureSettings()
+        // One that watches the person keeps the lens it was set to, or its pictures would not compare.
+        if row.role?.watchesHands ?? true { row.wanted = CaptureSettings() }
         row.wanted.framesPerSecond = 30
         start(row)
     }
@@ -103,11 +104,20 @@ extension Station {
     /// A device has said whether its camera runs: when it connects, and at every change. It joins an activity under way, and a
     /// camera KeyFit turned on that nothing uses any more is turned off.
     func cameraReported(_ row: DeviceRow) {
-        guard row.role == .above, let running = row.camera?.running else { return }
-        let used = !preparing && currentActivity.map { $0.need(.phone) != .no } ?? false
+        guard let running = row.camera?.running else { return }
+        let used = row.role == .above && !preparing && currentActivity.map { $0.need(.phone) != .no } ?? false
         if !running {
             // Again after it dropped out, but not at once: a camera that cannot start says so each time it is asked.
             if used, Self.nowMs - cameraAskedMs > 10_000 { turnOn(row) } else if !used { camerasOn.remove(row.id) }
-        } else if !used, camerasOn.contains(row.id) { stop(row) }
+        } else if !used, !camerasShown, camerasOn.contains(row.id) { stop(row) }
+    }
+
+    /// The Cameras section was opened or closed by hand: opening it is asking to see them. One that was left open starts nothing by itself.
+    func showCameras(_ shown: Bool, byHand: Bool) {
+        camerasShown = shown
+        guard byHand else { return }
+        for row in rows where row.role != .headset && row.connected {
+            if shown { if row.camera?.running != true { turnOn(row) } } else { cameraReported(row) }
+        }
     }
 }

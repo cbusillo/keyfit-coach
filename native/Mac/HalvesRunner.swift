@@ -70,7 +70,8 @@ extension Station {
                 try await Task.sleep(for: .milliseconds(1100))
                 await readHalves()
                 guard let halves, halves.side == side else { return false }
-                if halves.otherAnswers, halves.toCopy == 0 { return halves.sameKeymap && halves.sameSpeeds }
+                // The other half says what it now has up to a second after it took it, so one "not yet" is no answer.
+                if halves.otherAnswers, halves.toCopy == 0, halves.sameKeymap, halves.sameSpeeds { return true }
             }
         } catch { notice = "Could not copy to the other half: \(error)" }
         return false

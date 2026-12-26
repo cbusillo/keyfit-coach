@@ -20,7 +20,6 @@ extension Station {
         }
         try? FileManager.default.removeItem(at: Self.wristStills)
         try? FileManager.default.createDirectory(at: Self.wristStills, withIntermediateDirectories: true)
-        camera.link.send(.pictures(true))
         wristStep = ""
         wristRun = WristPoseRun()
         wristTask = Task { [weak self] in
@@ -32,7 +31,6 @@ extension Station {
             wristPicture = nil
             wristStep = Task.isCancelled ? "" : "Done. Thank you."
             if Task.isCancelled { try? FileManager.default.removeItem(at: Self.wristStills) }
-            camera.link.send(.pictures(showPictures))
         }
     }
 

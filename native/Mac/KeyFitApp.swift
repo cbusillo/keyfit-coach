@@ -40,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct StationView: View {
     @Bindable var station: Station
     @AppStorage("showsTools") private var showsTools = false
+    @AppStorage("showsCameras") private var showsCameras = false
     @AppStorage("showsKeyboardSettings") private var showsKeyboardSettings = false
 
     var body: some View {
@@ -56,12 +57,19 @@ struct StationView: View {
             }
             ActivityView(station: station)
             KeyboardView(station: station)
+            // Under the keyboard, so opening it moves nothing a lesson shows.
+            DisclosureGroup("Cameras", isExpanded: Binding(get: { showsCameras }, set: {
+                showsCameras = $0
+                station.showCameras($0, byHand: true)
+            })) { CamerasView(station: station).padding(.top, 8) }
+            .font(.headline)
+            .onAppear { station.showCameras(showsCameras, byHand: false) }
             TypingRecorderView(recorder: station.typingRecorder)
             DisclosureGroup("Keyboard settings", isExpanded: Binding(
                 get: { showsKeyboardSettings || station.keymapDifferences?.isEmpty == false }, set: { showsKeyboardSettings = $0 }
             )) { keyboardSettings.padding(.top, 8) }
             .font(.headline)
-            DisclosureGroup("Progress, cameras and tests", isExpanded: Binding(
+            DisclosureGroup("Progress and tests", isExpanded: Binding(
                 get: { showsTools || station.thumbRun != nil }, set: { showsTools = $0 }
             )) { tools.padding(.top, 8) }
             .font(.headline)
@@ -70,7 +78,13 @@ struct StationView: View {
         .padding()
         }
         .toolbar {
-            Button("Look for devices", systemImage: "arrow.clockwise") { Task { await station.refreshCandidates() } }
+            Button("Look for devices", systemImage: "arrow.clockwise") {
+                Task {
+                    await station.refreshCandidates()
+                    // What was found waits there.
+                    if !station.candidates.isEmpty { showsCameras = true }
+                }
+            }
         }
     }
 
@@ -85,41 +99,17 @@ struct StationView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// What learning to type does not need: levels and past tests, the thumb measurements, the cameras and the LED check.
+    /// What learning to type does not need: levels and past tests, the thumb measurements and the LED check.
     private var tools: some View {
         VStack(alignment: .leading, spacing: 16) {
             LessonView(station: station)
             TypingHistoryView(station: station)
             ThumbTestView(station: station)
-            HStack(alignment: .top) {
-                ForEach(station.rows) { row in
-                    if row.role == .headset { HeadsetHandsView(row: row) } else { CameraPictureView(row: row, station: station) }
-                }
-            }
-            .frame(maxHeight: 240)
             HStack {
-                Toggle("Live camera pictures (shown only, never saved)", isOn: $station.showPictures)
                 Text(station.ledNote).font(.footnote).foregroundStyle(.secondary)
                 Spacer()
                 Button("Check every LED with the camera (about 5 minutes)") {
                     Task { await station.runBringUp(device: "iPhone", build: station.ledFaults?.build ?? "unnamed", indices: Array(0 ..< LEDSender.count)) }
-                }
-            }
-            Divider()
-            Text("Cameras").font(.headline)
-            if station.rows.isEmpty {
-                Text("No camera approved yet. Approve an iPhone or iPad below.").foregroundStyle(.secondary)
-            }
-            ForEach(station.rows) { row in DeviceView(row: row, station: station) }
-            if !station.candidates.isEmpty {
-                Divider()
-                Text("Waiting for approval").font(.headline)
-                ForEach(station.candidates) { candidate in
-                    HStack {
-                        Text(candidate.model)
-                        Spacer()
-                        Button("Approve") { Task { await station.approve(candidate) } }
-                    }
                 }
             }
             if let report = station.report { ReportView(report: report) }
