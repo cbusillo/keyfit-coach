@@ -9,9 +9,30 @@ extension Lessons {
     public static func score(_ trials: [Trial]) -> Int? {
         let scored = trials.filter { $0.block != "warm-up" }
         guard !scored.isEmpty else { return nil }
-        let points = scored.reduce(0.0) { $0 + ($1.beforeGlow ? 1 : $1.wrong.isEmpty ? 0.5 : 0) }
+        let points = scored.reduce(0.0) { $0 + points($1) }
         return Int((100 * points / Double(scored.count)).rounded())
     }
+
+    /// Fewer keys and words than this in common say too little about two sets.
+    static let enoughShared = 8
+
+    /// Two sets on the keys and words tried in both, each counted once however often it came up: new letters make a set's own score
+    /// lower, and practice repeats the hard ones, so those scores do not compare. A word with a slip scores nothing whether or not the
+    /// slip had to be erased, so this holds across that rule too; speed does not. nil when too little is shared.
+    public static func onTheSame(_ now: [Trial], _ before: [Trial]) -> (now: Int, before: Int)? {
+        let sets = [now, before].map { Dictionary(grouping: $0.filter { $0.block != "warm-up" }, by: \.item) }
+        let shared = sets[0].keys.filter { sets[1][$0] != nil }
+        guard shared.count >= enoughShared else { return nil }
+        let scores = sets.map { set in
+            Int((shared.map { item in
+                let tries = set[item]!
+                return 100 * tries.reduce(0.0) { $0 + points($1) } / Double(tries.count)
+            }.reduce(0, +) / Double(shared.count)).rounded())
+        }
+        return (scores[0], scores[1])
+    }
+
+    private static func points(_ trial: Trial) -> Double { trial.beforeGlow ? 1 : trial.wrong.isEmpty ? 0.5 : 0 }
 
     /// Where the learner is: the last open stage is the level being worked, with how many of its items are learned.
     public struct Level: Equatable, Sendable {
@@ -39,12 +60,10 @@ extension Lessons {
                      next: open < stages.count ? stages[open].name : nil)
     }
 
-    /// What is kept across sets for the game: the streak and the last set's score.
+    /// What is kept across sets for the game. Scores are not: two are compared from their tries (onTheSame).
     public struct Record: Codable, Equatable, Sendable {
         public var streakDays = 0
         public var streakDay: String?
-        public var lastScore: Int?
-        public var bestScore: Int?
         /// When the latest sets ended, for the day's plan.
         public var finishedMs: [Double]?
 
@@ -88,24 +107,20 @@ extension Lessons {
     }
 
     /// The end-of-set line: what improved, from the score, new bests, newly learned items and a new level.
-    public static func improved(score: Int?, record: Record, newBests: [(id: String, ms: Double)],
+    public static func improved(score: Int?, same: (now: Int, before: Int)?, newBests: [(id: String, ms: Double)],
                                 newlyLearned: [String], levelUp: String?, prompt: (String) -> String) -> String {
         var parts: [String] = []
-        if let score {
-            if let last = record.lastScore, score > last {
-                parts.append("Score \(score), up from \(last)")
-            } else if let best = record.bestScore, score > best {
-                parts.append("Score \(score), your best set")
-            } else {
-                parts.append("Score \(score)")
-            }
+        if let score { parts.append("Score \(score)") }
+        if let same {
+            parts.append("Same keys and words as last time: \(same.now), "
+                + (same.now == same.before ? "no change" : "\(same.now > same.before ? "up" : "down") from \(same.before)"))
         }
         if let levelUp { parts.append("Level up: \(levelUp) is open") }
         if !newlyLearned.isEmpty { parts.append("Learned: " + newlyLearned.map(prompt).joined(separator: ", ")) }
         var seen = Set<String>()
         let bests = newBests.map(\.id).filter { seen.insert($0).inserted }.count
         if bests > 0 { parts.append("\(bests) new best\(bests == 1 ? "" : "s")") }
-        if parts.count <= 1 { parts.append("A steady set") }
+        if parts.count <= (same == nil ? 1 : 2) { parts.append("A steady set") }
         return parts.joined(separator: ". ") + "."
     }
 }

@@ -58,11 +58,28 @@ struct LessonGameTests {
 
     /// Breaks when the end-of-set line misses a rise in score, a new level, a learned item or a new best.
     @Test func theEndLineNamesWhatImproved() {
-        var record = Lessons.Record()
-        record.lastScore = 60
-        let line = Lessons.improved(score: 72, record: record, newBests: [("key f", 400), ("key f", 380)],
+        let line = Lessons.improved(score: 72, same: (80, 74), newBests: [("key f", 400), ("key f", 380)],
                                     newlyLearned: ["key j"], levelUp: "Top letter row") { $0.replacingOccurrences(of: "key ", with: "").uppercased() }
-        #expect(line == "Score 72, up from 60. Level up: Top letter row is open. Learned: J. 1 new best.")
+        #expect(line == "Score 72. Same keys and words as last time: 80, up from 74. Level up: Top letter row is open. Learned: J. 1 new best.")
+        #expect(Lessons.improved(score: 72, same: nil, newBests: [], newlyLearned: [], levelUp: nil) { $0 } == "Score 72. A steady set.")
+    }
+
+    /// Breaks when new letters, or a hard item practised more often, make a set look worse than the one before it.
+    @Test func setsAreComparedOnWhatTheyShare() {
+        func tries(_ item: String, _ right: Bool, _ times: Int = 1) -> [Lessons.Trial] {
+            (0 ..< times).map { _ in
+                var trial = Self.trial("measure", beforeGlow: right, wrong: right ? [] : ["x"])
+                trial.item = item
+                return trial
+            }
+        }
+        let known = (0 ..< 9).map { "key \($0)" }
+        let before = known.flatMap { tries($0, true) } + tries("key hard", false)
+        let now = known.flatMap { tries($0, true) } + tries("key hard", false, 30) + tries("key new", false, 20)
+        #expect(Lessons.score(now)! < Lessons.score(before)!)
+        let same = Lessons.onTheSame(now, before)
+        #expect(same?.now == 90 && same?.before == 90)
+        #expect(Lessons.onTheSame(tries("key a", true), before + tries("key a", false)) == nil)
     }
 
     /// Breaks when an unsure or matching finger call makes a note, or a sure different one does not.
