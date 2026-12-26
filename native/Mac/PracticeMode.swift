@@ -9,9 +9,9 @@ import KeyFitKit
 extension Station {
     static let practiceEveryMs = 500
 
-    /// Keeps practice mode on exactly while a drill is under way.
+    /// Keeps practice mode on exactly while a drill is under way; not while one started here only waits for its first tap (WayOut.swift).
     func followPracticeMode() {
-        let running = withObservationTracking { drilling } onChange: { [weak self] in
+        let running = withObservationTracking { drilling && !waitsFree } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.followPracticeMode() }
         }
         practiceLine.wanted = running

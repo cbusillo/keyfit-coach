@@ -19,6 +19,7 @@ extension Station {
         arrowResult = ""
         wristStep = ""
         activityNote = ""
+        startedFromHeadset = askedFromHeadset
         currentActivity = activity
         openedForActivity = []
         activityTask = Task { [weak self] in
@@ -49,11 +50,17 @@ extension Station {
                 return
             }
             introPrompt = activity == .lesson ? nextLessonTitle : activity.title
-            activityNote = activity == .wristCheck ? "It keeps 4 pictures of your hands on this Mac for a day. Tap F if that is all right." : "Tap F to start."
+            let ask = activity == .wristCheck ? "It keeps 4 pictures of your hands on this Mac for a day. Tap F if that is all right." : "Tap F to start."
+            activityNote = ask
+            let quiet = waitsFree ? quietF() : nil
+            defer { if let quiet { NSEvent.removeMonitor(quiet) } }
             setTargets([home])
             // A new tap, made once the words are there and the keyboard holds its keys.
             drillTap = nil
             while drillTap?.key != home {
+                // The keyboard is still the Mac's own here, so a tap of F counts only where it types nothing.
+                let note = waitsFree && !NSApp.isActive ? "Click KeyFit's window first. " + ask : ask
+                if activityNote != note { activityNote = note }
                 try? await Task.sleep(for: .milliseconds(20))
                 if Task.isCancelled { break }
             }

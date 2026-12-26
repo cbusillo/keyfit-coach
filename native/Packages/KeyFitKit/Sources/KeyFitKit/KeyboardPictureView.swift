@@ -150,7 +150,7 @@ public struct InstructionView: View {
                 .lineLimit(screen.typing == nil && screen.prompt == nil ? 4 : 1).minimumScaleFactor(0.4)
                 .frame(maxWidth: .infinity, alignment: screen.prompt == nil ? .leading : .center)
             if let line = screen.typing { TypingLineView(line: line) }
-            Label("Practice mode: keys go only to the tutor", systemImage: "lock.fill")
+            Label("Keys go only to the tutor. Hold Esc to stop.", systemImage: "lock.fill")
                 .foregroundStyle(.orange).lineLimit(1).opacity(screen.keysHeld ? 1 : 0)
         }
         // In the gap under the words, so it takes no room from them and nothing moves when it comes or goes.

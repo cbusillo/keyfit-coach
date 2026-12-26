@@ -19,7 +19,7 @@ extension Station {
         }
         let layers = ["Base", "Nav", "Sym", "Mouse"]
         return TutorScreen(
-            instruction: [[activityNote, wristStep, holdStep, arrowStep, typingStep, lessonStep, thumbStep].first { !$0.isEmpty }, holdProblemDuringTest].compactMap { $0 }
+            instruction: stopping ? "Keep holding Esc to stop." : [[activityNote, wristStep, holdStep, arrowStep, typingStep, lessonStep, thumbStep].first { !$0.isEmpty }, holdProblemDuringTest].compactMap { $0 }
                 .filter { !$0.isEmpty }.joined(separator: " "),
             layer: layers.indices.contains(layer) ? layers[layer] + " layer" : "Layer \(layer)",
             targets: targets.sorted(), dimTargets: dimTargets.sorted(), otherTargets: otherTargets.sorted(),
@@ -75,7 +75,9 @@ extension Station {
             return
         }
         recorder?.note("headsetCommand", ["device": row.key.name, "url": text])
+        askedFromHeadset = true
         open(url)
+        askedFromHeadset = false
     }
 
     /// Every recorded session includes the headset's hands, so any run doubles as the worn comparison.

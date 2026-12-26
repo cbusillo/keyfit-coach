@@ -210,6 +210,13 @@ final class Station {
     @ObservationIgnored var openedForActivity: Set<GettingReady.Device> = []
     @ObservationIgnored var cameraAskedMs = 0.0
     var introPrompt: String?
+    @ObservationIgnored var holdToStop = HoldToStop()
+    /// Esc is being held to end the drill.
+    var stopping = false
+    /// Who asked for the activity under way.
+    var startedFromHeadset = false
+    @ObservationIgnored var askedFromHeadset = false
+    @ObservationIgnored var stillsTask: Task<Void, Never>?
     var activityNote = ""
     var nextStep = NextStep(activity: nil, title: "One moment", reason: "Waiting for the keyboard.")
     /// The wrist check while it runs (WristCheckRunner.swift): the pose, the line under it, and the hands drawn.
@@ -379,6 +386,8 @@ final class Station {
             keyboardConnected = connected
             // A key held as the keyboard went away never says it came up.
             pressedKeys = []
+            holdToStop.forget()
+            stopping = false
             typingShifts = []
             // Whatever was plugged in now has not said that it holds its keys.
             keysHeld = false
@@ -396,13 +405,15 @@ final class Station {
             if let boardMs = line.boardMs { boardClock.add(boardMs: boardMs, macMs: macMs) }
             switch line {
             case let .key(row, col, pressed, boardMs):
-                // Releases always count, so no key is taken for held.
-                if !pressed || !drilling || practiceHolds {
-                    let key = "\(row),\(col)", at = macTime(boardMs: boardMs, receivedMacMs: macMs)
+                splitKey(.init(key: "\(row),\(col)", pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))) { event in
+                    let key = event.key, pressed = event.pressed, at = event.at
+                    // Releases always count, so no key is taken for held.
+                    guard !pressed || takesPresses else { return }
+                    let parts = key.split(separator: ",").compactMap { Int($0) }
                     thumbKey(key, pressed: pressed, at: at)
                     holdKey(key, pressed: pressed, at: at)
                     arrowKey(key, pressed: pressed, at: at)
-                    typingKey(row: row, col: col, pressed: pressed, at: at)
+                    typingKey(row: parts[0], col: parts[1], pressed: pressed, at: at)
                     if pressed {
                         lessonKey(key, at: at)
                         drillTap = (key, Self.nowMs)
@@ -819,6 +830,13 @@ final class Station {
                     HandSides(rightHandOn: $0, divide: query["divide"].flatMap(Double.init) ?? 0.5)
                 }, for: row)
             }
+        case "stills":
+            // keyfit://stills?device=iPad&folder=<folder>&every=5: through the activity under way or the next one; with &seconds=60, for that long.
+            if let folder = query["folder"], let row = targets.first {
+                keepStills(of: row, in: URL(fileURLWithPath: folder, isDirectory: true), every: query["every"].flatMap(Double.init) ?? 5, seconds: query["seconds"].flatMap(Double.init))
+            }
+        case "stills/stop":
+            stillsTask?.cancel()
         case "debug/picture":
             // One picture and the hands found in it, written to the given folder for an alignment check; the caller
             // deletes them right after. Never part of a session.
