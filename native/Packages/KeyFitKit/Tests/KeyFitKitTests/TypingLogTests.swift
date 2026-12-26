@@ -60,6 +60,7 @@ struct TypingLogTests {
         #expect(slips("th ecat<<<<<e cat ").spaceFixes == 1)
         #expect(slips("THe<<he ").caseFixes == 1)
         #expect(slips("the<<<the ").fixes == 0)
+        #expect(slips("cat<<<dog ").letterFixes.isEmpty)
         let held = [TypingLog.Event(ms: 1000, keyboard: "Logi", usage: 0x2A, down: true), .init(ms: 2000, keyboard: "Logi", usage: 0x2A, down: false)]
         #expect(TypingSlips.count(type("abcdefg") + held + type("xyz ", from: 2100))["Logi"]!.fixes == 0)
     }

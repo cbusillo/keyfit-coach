@@ -92,8 +92,9 @@ Monitoring permission. Every key on every keyboard is kept with its time and the
 `~/Library/Application Support/KeyFit/typing-log`. The Keychain gives the key to KeyFit alone. Counts made from it, which hold
 no text, go to `typing-counts.json` in the sessions folder and stay.
 
-It pauses for password boxes, for password apps, and while any terminal on this Mac hides what is typed. It cannot tell
-that another computer is asking for a password over ssh: **Forget the last 5 minutes** is for that.
+It pauses for password boxes, for password apps, and while a terminal on this Mac takes a line it does not show, as `sudo`
+and `ssh` do. It cannot tell when another computer asks for a password over ssh, or a program that reads key by key does:
+**Forget the last 5 minutes** is for that.
 
 ## The keyboard's LEDs
 

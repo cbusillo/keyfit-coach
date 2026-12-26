@@ -26,17 +26,24 @@ final class TypingTap: @unchecked Sendable {
         var events: [TypingLog.Event] = []
         var pause: TypingPause?
         var stopped = false
+        var deaf = false
     }
 
     private let state = OSAllocatedUnfairLock(initialState: State())
     private var names: [IOHIDDevice: String] = [:]
     private var prompts = TerminalPrompts()
+    /// Keys whose press was kept, per keyboard: only their release is kept too.
+    private var held: [IOHIDDevice: Set<Int>] = [:]
+    /// A key heard this late may have been typed into a password prompt that has closed again since.
+    private static let lateMs = 250.0
 
     var app: String? {
         get { state.withLock { $0.app } }
         set { state.withLock { $0.app = newValue } }
     }
     var pause: TypingPause? { state.withLock { $0.pause } }
+    /// macOS would not let it hear the keyboards.
+    var deaf: Bool { state.withLock { $0.deaf } }
 
     /// Takes what has been typed since the last call.
     func drain() -> [TypingLog.Event] {
@@ -67,7 +74,8 @@ final class TypingTap: @unchecked Sendable {
         }, context)
         let loop = CFRunLoopGetCurrent()!
         IOHIDManagerScheduleWithRunLoop(manager, loop, CFRunLoopMode.defaultMode.rawValue)
-        IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+        if IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone)) != kIOReturnSuccess { state.withLock { $0.deaf = true } }
+        mark()
         // Also between keys, so the menu bar says at once that it has paused.
         let timer = CFRunLoopTimerCreateWithHandler(nil, CFAbsoluteTimeGetCurrent(), 1, 0, 0) { [self] _ in
             if state.withLock({ $0.stopped }) { CFRunLoopStop(CFRunLoopGetCurrent()) } else { _ = look() }
@@ -83,11 +91,18 @@ final class TypingTap: @unchecked Sendable {
         let pause: TypingPause? = IsSecureEventInputEnabled() ? .secureInput
             : app.map(Self.privateApps.contains) ?? false ? .privateApp
             : prompts.waiting() ? .terminalPassword : nil
-        state.withLock { state in
-            if pause != nil, state.pause == nil { state.events.append(.init(ms: Date().timeIntervalSince1970 * 1000, keyboard: "", usage: nil, down: false)) }
-            state.pause = pause
+        let began = state.withLock { state in
+            defer { state.pause = pause }
+            return pause != nil && state.pause == nil
         }
+        if began { mark() }
         return pause
+    }
+
+    /// Leaves a mark in the log: what comes after does not go on from what came before.
+    private func mark() {
+        held = [:]
+        state.withLock { $0.events.append(.init(ms: Date().timeIntervalSince1970 * 1000, keyboard: "", usage: nil, down: false)) }
     }
 
     private func heard(_ value: IOHIDValue) {
@@ -95,9 +110,15 @@ final class TypingTap: @unchecked Sendable {
         // Below 4 are error codes, and arrays report themselves as usage -1.
         guard (4 ... 0xE7).contains(usage) else { return }
         let down = IOHIDValueGetIntegerValue(value) != 0
-        guard (down ? look() : pause) == nil else { return }
         let device = IOHIDElementGetDevice(element)
         let ageMs = Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) / 1e6 - Self.ms(IOHIDValueGetTimeStamp(value))
+        if down {
+            guard look() == nil else { return }
+            guard ageMs < Self.lateMs else { return mark() }
+            held[device, default: []].insert(usage)
+        } else {
+            guard held[device]?.remove(usage) != nil else { return }
+        }
         let caps = CGEventSource.flagsState(.combinedSessionState).contains(.maskAlphaShift)
         let event = TypingLog.Event(ms: Date().timeIntervalSince1970 * 1000 - max(0, ageMs), keyboard: name(of: device), usage: usage, down: down, capsLock: caps, app: app)
         state.withLock { if !$0.stopped { $0.events.append(event) } }

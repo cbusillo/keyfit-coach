@@ -19,7 +19,7 @@ final class TypingRecorder {
             case .needsPermission: "Waiting: turn KeyFit on under Input Monitoring in System Settings."
             case .recording: "Recording everything you type, on this Mac only."
             case let .paused(why): "Paused: \(why.rawValue)."
-            case let .failed(why): "Not recording: \(why)"
+            case let .failed(why): "Something is wrong: \(why)"
             }
         }
 
@@ -44,6 +44,7 @@ final class TypingRecorder {
 
     init(countsIn folder: URL) {
         counts = folder.appendingPathComponent("typing-counts.json")
+        try? TypingStore.expire(in: Self.folder)
         if UserDefaults.standard.bool(forKey: Self.defaultsKey) { turnOn() }
     }
 
@@ -57,7 +58,7 @@ final class TypingRecorder {
 
     private func turnOn() {
         guard clock == nil else { return }
-        do { store = try openStore() } catch {
+        do { _ = try openStore() } catch {
             status = .failed("\(error.localizedDescription)")
             return
         }
@@ -82,7 +83,6 @@ final class TypingRecorder {
         if let tap { store?.add(tap.drain()) }
         store?.count()
         tap = nil
-        store = nil
         status = .off
     }
 
@@ -91,10 +91,11 @@ final class TypingRecorder {
             if IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted { listen() }
             return
         }
-        let now = store?.problem.map(Status.failed) ?? tap.pause.map(Status.paused) ?? .recording
+        let now = (tap.deaf ? "macOS would not let KeyFit hear the keyboards." : store?.problem).map(Status.failed) ?? tap.pause.map(Status.paused) ?? .recording
         if now != status { status = now }
         if number % 10 == 9 { store?.add(tap.drain()) }
         if number % 300 == 299 { store?.count() }
+        if number % 3600 == 3599 { store?.expire() }
     }
 
     private func listen() {
@@ -112,23 +113,38 @@ final class TypingRecorder {
     /// Drops the last five minutes, from memory and from disk.
     func forget() {
         let since = Date().timeIntervalSince1970 * 1000 - 5 * 60000
-        if let tap { store?.add(tap.drain()) }
-        withStore { $0.forget(since: since) }
-        note = "The last 5 minutes are gone."
+        ask("The last 5 minutes are gone.", failing: "Could not forget them") { $0.forget(since: since, done: $1) }
     }
 
     func deleteEverything() {
-        _ = tap?.drain()
-        withStore { $0.deleteLogs() }
-        note = "Every full log is deleted. The counts are kept."
+        ask("Every full log is deleted. The counts are kept.", failing: "Not all done") { $0.deleteLogs(done: $1) }
     }
 
+    /// Before the app quits: what was just typed is still in memory.
+    func quit() {
+        if let tap { store?.add(tap.drain()) }
+        store?.settle()
+    }
+
+    private func ask(_ good: String, failing bad: String, _ act: (TypingStore, @escaping TypingStore.Done) -> Void) {
+        note = "One moment."
+        do {
+            let store = try openStore()
+            if let tap { store.add(tap.drain()) }
+            act(store) { why in
+                Task { @MainActor [weak self] in self?.note = why.map { "\(bad): \($0)" } ?? good }
+            }
+        } catch { note = "\(bad): \(error.localizedDescription)" }
+    }
+
+    private static let folder = URL.applicationSupportDirectory.appendingPathComponent("KeyFit/typing-log", isDirectory: true)
+
+    /// One for as long as the app runs: two would write the same files at once.
     private func openStore() throws -> TypingStore {
-        try TypingStore(counts: counts, folder: URL.applicationSupportDirectory.appendingPathComponent("KeyFit/typing-log", isDirectory: true), key: TypingLogKey.read())
-    }
-
-    private func withStore(_ act: (TypingStore) -> Void) {
-        do { try act(store ?? openStore()) } catch { note = "\(error.localizedDescription)" }
+        if let store { return store }
+        let made = try TypingStore(counts: counts, folder: Self.folder, key: TypingLogKey.read())
+        store = made
+        return made
     }
 }
 

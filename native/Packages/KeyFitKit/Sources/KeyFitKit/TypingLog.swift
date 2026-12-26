@@ -39,15 +39,21 @@ public enum TypingLog {
 
     /// Every event in a day's file. A block cut short at the end is left out; one that does not open is an error.
     public static func open(_ file: Data, key: SymmetricKey) throws -> [Event] {
-        var events: [Event] = [], rest = file[...]
+        try blocks(file).flatMap { try JSONDecoder().decode([Event].self, from: AES.GCM.open(AES.GCM.SealedBox(combined: $0), using: key)) }
+    }
+
+    /// How much of a day's file is whole blocks. Anything after it was cut short, and has to go before more is added.
+    public static func wholeLength(_ file: Data) -> Int { blocks(file).reduce(0) { $0 + 4 + $1.count } }
+
+    private static func blocks(_ file: Data) -> [Data] {
+        var blocks: [Data] = [], rest = file[...]
         while rest.count >= 4 {
             let length = rest.prefix(4).enumerated().reduce(0) { $0 | Int($1.element) << (8 * $1.offset) }
             guard rest.count >= 4 + length else { break }
-            let box = try AES.GCM.SealedBox(combined: rest.dropFirst(4).prefix(length))
-            events += try JSONDecoder().decode([Event].self, from: AES.GCM.open(box, using: key))
+            blocks.append(Data(rest.dropFirst(4).prefix(length)))
             rest = rest.dropFirst(4 + length)
         }
-        return events
+        return blocks
     }
 
     /// "2026-12-26" files older than the days kept, as of `today`.
@@ -130,6 +136,8 @@ public struct TypingSlips: Codable, Equatable, Sendable {
         private var retyped: [Character] = []
         private var backspaceAt: Double?
         private var lastMs: Double?
+        /// The last press of any key, for telling a long gap.
+        private var pressedMs: Double?
         private var app: String?
         /// The word so far: how many letters, whether each was a capital, and when Shift came up after the first.
         private var word: [Bool] = []
@@ -160,22 +168,32 @@ public struct TypingSlips: Codable, Equatable, Sendable {
                 return
             }
             slips.presses += 1
-            if event.app != app || lastMs.map({ event.ms - $0 > TypingSlips.breakMs }) ?? false {
+            if event.app != app || pressedMs.map({ event.ms - $0 > TypingSlips.breakMs }) ?? false {
+                // After a long gap a key still held most likely came up unseen, such as when its keyboard was unplugged.
+                if event.app == app { down = [] }
                 judge()
                 restart()
+                lastMs = nil
             }
             app = event.app
+            pressedMs = event.ms
             down.insert(usage)
             if TypingSlips.shifts.contains(usage) {
                 shiftUpMs = nil
                 return
             }
             if TypingSlips.commands.contains(usage) { return }
-            guard down.isDisjoint(with: TypingSlips.commands) else { restart(); lastMs = nil; return }
+            guard down.isDisjoint(with: TypingSlips.commands) else {
+                judge()
+                restart()
+                lastMs = nil
+                return
+            }
             if usage == TypingSlips.backspace {
                 backspaceAt = event.ms
                 erase()
-                lastMs = event.ms
+                // Speed is of typing between corrections: neither their keys nor their time.
+                lastMs = nil
                 return
             }
             guard let plain = TypingSlips.plain[usage] else {
@@ -239,6 +257,8 @@ public struct TypingSlips: Codable, Equatable, Sendable {
             if String(old).lowercased() == String(new).lowercased() { slips.caseFixes += 1; return }
             if old.contains(" ") || new.contains(" "), old[at] == " " || new[at] == " " { slips.spaceFixes += 1; return }
             if at + 1 < old.count, old[at] == new[at + 1], old[at + 1] == new[at] { slips.swapFixes += 1; return }
+            // More than one letter changed: another word, not a slip.
+            guard zip(old, new).filter({ $0 != $1 }).count == 1 else { return }
             if old[at].isLetter, new[at].isLetter { slips.letterFixes["\(old[at].lowercased()) for \(new[at].lowercased())", default: 0] += 1 }
         }
     }

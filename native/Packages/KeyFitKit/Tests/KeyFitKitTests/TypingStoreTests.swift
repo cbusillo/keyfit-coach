@@ -25,6 +25,7 @@ struct TypingStoreTests {
         let store = try store()
         store.add(typed(minutesAgo: Double(TypingLog.keptDays + 3) * 1440) + typed(minutesAgo: 0))
         store.count()
+        store.expire()
         store.settle()
         #expect(store.problem == nil)
         #expect(try logs().count == 1)
@@ -39,7 +40,7 @@ struct TypingStoreTests {
         let store = try store()
         store.add(typed(minutesAgo: 8))
         store.add(typed(minutesAgo: 1))
-        store.forget(since: Date().timeIntervalSince1970 * 1000 - 5 * 60000)
+        store.forget(since: Date().timeIntervalSince1970 * 1000 - 5 * 60000) { _ in }
         store.settle()
         #expect(try logs().flatMap { try TypingLog.open(Data(contentsOf: $0), key: key) }.count == 3)
         #expect(try saved().values.compactMap { $0["Logi"]?.presses }.reduce(0, +) == 3)
@@ -50,7 +51,7 @@ struct TypingStoreTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try store()
         store.add(typed(minutesAgo: 0))
-        store.deleteLogs()
+        store.deleteLogs { _ in }
         store.settle()
         #expect(try logs().isEmpty)
         store.add(typed(minutesAgo: 0))
@@ -58,6 +59,44 @@ struct TypingStoreTests {
         store.settle()
         #expect(try saved().values.compactMap { $0["Logi"]?.presses }.reduce(0, +) == 6)
     }
+
+    /// Breaks when a block cut short by a crash, or a log sealed with a lost key, spoils what is typed after it.
+    @Test func typingGoesOnAfterADamagedLog() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = try store()
+        first.add(typed(minutesAgo: 0))
+        first.add(typed(minutesAgo: 0))
+        first.settle()
+        let file = try #require(logs().first), whole = try Data(contentsOf: file)
+        try whole.dropLast(7).write(to: file)
+        let second = try store()
+        second.add(typed(minutesAgo: 0))
+        second.settle()
+        #expect(try TypingLog.open(Data(contentsOf: file), key: key).count == 6)
+
+        let other = SymmetricKey(size: .bits256)
+        let third = try TypingStore(counts: counts, folder: root.appendingPathComponent("log"), key: other)
+        third.add(typed(minutesAgo: 0))
+        third.settle()
+        #expect(try TypingLog.open(Data(contentsOf: file), key: other).count == 3)
+        #expect(try logs().count == 2)
+    }
+
+    /// Breaks when a deletion that failed is reported as done.
+    @Test func aFailureIsSaid() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try store(), said = Said()
+        store.add(typed(minutesAgo: 0))
+        store.settle()
+        try Data("not a log".utf8).write(to: #require(logs().first))
+        try Data("{".utf8).write(to: counts)
+        store.deleteLogs { said.why = $0 }
+        store.settle()
+        #expect(said.why != nil)
+        #expect(try logs().isEmpty)
+    }
+
+    private final class Said: @unchecked Sendable { var why: String? }
 
     /// Breaks when a terminal hiding a password is not noticed, or one that reads key by key, as Claude Code does, or an
     /// ordinary one is taken for it.
@@ -80,8 +119,9 @@ struct TypingStoreTests {
         #expect(TerminalPrompts.hidesALine(path))
         var prompts = TerminalPrompts()
         let now = ProcessInfo.processInfo.systemUptime
+        // New is as good as asking; then it is looked at.
         let atOnce = prompts.waiting(now: now), later = prompts.waiting(now: now + 1.5)
-        #expect(!atOnce && later)
+        #expect(atOnce && later)
     }
 }
 #endif

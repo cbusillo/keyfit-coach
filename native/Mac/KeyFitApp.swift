@@ -25,6 +25,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         urls.forEach(station.open)
     }
+
+    func applicationWillTerminate(_ notification: Notification) { station.typingRecorder.quit() }
 }
 
 struct StationView: View {
