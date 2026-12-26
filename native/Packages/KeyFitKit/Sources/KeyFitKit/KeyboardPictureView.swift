@@ -25,15 +25,15 @@ public struct KeyboardPictureView: View {
     }
 
     /// A key's label, as large as fits: a letter fills the key, and a word most of its width. What holding the key does goes on a
-    /// second line, smaller.
+    /// second line, smaller. Monospaced as every prompt is: in the plain and rounded faces I, l and 1 look alike.
     private func draw(_ label: String, at center: CGPoint, width: Double, onLit: Bool, context: inout GraphicsContext) {
         let lines = label.components(separatedBy: " / ")
         for (i, line) in lines.enumerated() {
             // Words share one size, set by "Shift" and "Enter"; small marks such as a comma are drawn larger.
             let mark = line.count == 1 && ",.;'`-".contains(line)
-            let size = width * (line.count > 1 ? min(0.33, 1.5 / Double(line.count)) : mark ? 0.85 : 0.6) * (i == 0 ? 1 : 0.85)
+            let size = width * (line.count > 1 ? min(0.33, 1.4 / Double(line.count)) : mark ? 0.85 : 0.6) * (i == 0 ? 1 : 0.85)
             let y = center.y + (Double(i) - Double(lines.count - 1) / 2) * width * 0.4
-            context.draw(Text(line).font(.system(size: size, weight: .bold, design: .rounded)).foregroundStyle(onLit ? .black : i == 0 ? .primary : .secondary),
+            context.draw(Text(line).font(.system(size: size, weight: .bold, design: .monospaced)).foregroundStyle(onLit ? .black : i == 0 ? .primary : .secondary),
                          at: CGPoint(x: center.x, y: y))
         }
     }
@@ -246,7 +246,7 @@ public struct PromptView: View {
             }
             .font(.system(size: 36, weight: .bold, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.4)
         } else {
-            Text(verbatim: prompt).font(.system(size: 72, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.4)
+            Text(verbatim: prompt).font(.system(size: 72, weight: .bold, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.4)
         }
     }
 
