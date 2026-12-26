@@ -118,6 +118,16 @@ struct LessonsTests {
         #expect(run.share > 0.99 && !run.done)
     }
 
+    /// Breaks when a letter still being learned, a mark or a word is blanked on the picture.
+    @Test func onlyLearnedLettersGoBlank() {
+        var known = Lessons.Progress(), learning = Lessons.Progress()
+        known.recent = Array(repeating: true, count: Lessons.learnedOf.enough)
+        learning.recent = [true]
+        let items = Lessons.stages { $0 }.flatMap(\.items)
+        let progress = ["key a": known, "key ;": known, "key Space": known, "key s": learning, "word dad": known]
+        #expect(Lessons.knownLetters(items, progress: progress) == ["a"])
+    }
+
     /// Breaks when a label the keymap does not have is not left out.
     @Test func missingKeysAreLeftOut() {
         let stages = Lessons.stages { $0 == "a" ? "1,0" : nil }

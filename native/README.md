@@ -8,8 +8,7 @@ The KeyFit coach runs as three apps that share one Swift package:
 - **KeyFit Camera** (iPhone and iPad, `Camera/`): tracks both hands on the device and sends
   numbers to the Mac: hand points, sound onsets from switch clicks, stats and power readings. A live preview picture
   is shown on the Mac only, never stored.
-- **KeyFit Vision** (Vision Pro, `Vision/`): sends the headset's own hand tracking to the Mac as one more source, and which way
-  the head points while the looking check runs.
+- **KeyFit Vision** (Vision Pro, `Vision/`): sends the headset's own hand tracking to the Mac as one more source.
 
 Shared code with no UI is in `Packages/KeyFitKit/` (tested with `swift test`); `Shared/` holds the device apps'
 power readings. `project.yml` is the XcodeGen project; the Xcode project is generated and not committed.
@@ -62,8 +61,9 @@ open -g -a KeyFit "keyfit://start?device=iPad&lens=wide&fps=120&shutter=0.002&is
 | `keyboard/target?keys=13,0;6,2&also=…&labels=…` | Light keys for an instruction. The `keys` form accepts `also` and `labels`. Use `row=13&col=0` for a single key, or omit the keys to clear them. |
 | `thumb/start?rounds=4&purpose=measure&note=…`, `thumb/stop` | The thumb test. |
 | `hold/start?question=shift\|command`, `hold/stop` | Compares two ways to use Shift or Command, held or tapped, before anything is moved: ten letters with each, twice, every try starting from F. Results go to `hold-tests.jsonl` in the sessions folder. |
-| `begin?activity=…`, `halt` | Start what the coach suggests next, or a named activity (`lesson`, `logiTest`, `splitTest`, `wristCheck`, `lookCheck`, `compareShift`, `compareCommand`), and stop whatever runs. The headset can ask for these two and nothing else. |
+| `begin?activity=…`, `halt` | Start what the coach suggests next, or a named activity (`lesson`, `logiTest`, `splitTest`, `wristCheck`, `compareShift`, `compareCommand`), and stop whatever runs. The headset can ask for these two and nothing else. |
 | `lesson/start`, `lesson/stop` | A lesson of about six minutes over the stages open now. |
+| `lesson/blanks?on=1\|0` | Leave letters already learned blank on the keyboard picture until their light comes. Off at first. |
 | `typing/start?keyboard=logi\|split`, `typing/stop` | The typing test: 15 short sentences on the old keyboard or the split one, with speed, mistakes left in and erased, and on the split one a finger report from the headset. Results go to `typing-tests.jsonl` in the sessions folder. |
 | `window/simulate?perSecond=1&seconds=1200` | Practice presses with nobody at the keyboard, for measuring press-window power. |
 | `debug/picture?device=…&folder=…` | One picture and the hands found in it, written to the folder for an alignment check; never part of a session. |

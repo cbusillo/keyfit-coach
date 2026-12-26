@@ -156,6 +156,16 @@ final class Station {
         return [TypingTest.Piece(text: String(word.prefix(run.typed)), state: .right), TypingTest.Piece(text: slips.joined(), state: .wrong)]
             .filter { !$0.text.isEmpty }
     }
+    /// Letters already learned go blank on the keyboard picture until their light comes: the picture then helps only where help
+    /// is needed. Looks at it cannot be seen (the head stays still, December 26), but a wait for the light can.
+    var blanksKnown = Station.stored.bool(forKey: "blanksKnownLetters") {
+        didSet { Self.stored.set(blanksKnown, forKey: "blanksKnownLetters") }
+    }
+    /// The keys to leave blank right now, as "row,col".
+    var blankKeys: Set<String> {
+        guard blanksKnown, let run = lessonRun else { return [] }
+        return Lessons.knownLetters(run.items, progress: run.progress).subtracting(targets)
+    }
     var lessonStageNames: [String] = []
     /// The level line and streak for the lesson panel and the headset line.
     var lessonLevel = ""
@@ -184,18 +194,13 @@ final class Station {
     var wristStep = ""
     var wristPicture: WristPicture?
     @ObservationIgnored var wristRun: WristPoseRun?
-    /// The looking check while it runs (LookCheckRunner.swift), its last result, and where the head pointed.
-    var lookTask: Task<Void, Never>?
-    var lookRun: LookCheck.Run?
-    var lookResult = ""
-    @ObservationIgnored var lookHeads: [(macMs: Double, head: HeadPose)] = []
     /// The hold test while it runs (HoldTestRunner.swift), its last result, and how far the wrist moved in each try.
     var holdRun: HoldTest.Run?
     var holdResult = ""
     @ObservationIgnored var holdWrists: [Int: Double] = [:]
     /// A drill has the split keyboard: its keys go only to the tutor.
     var drilling: Bool {
-        (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil || holdRun != nil || lookTask != nil || introPrompt != nil || typingSetup?.keyboard == .split
+        (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil || holdRun != nil || introPrompt != nil || typingSetup?.keyboard == .split
     }
     /// Something is running that no other drill or test may interrupt.
     var busy: Bool { drilling || typingRun != nil || wristTask != nil || introPrompt != nil }
@@ -353,7 +358,6 @@ final class Station {
                 thumbKey("\(row),\(col)", pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
                 holdKey("\(row),\(col)", pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
                 typingKey(row: row, col: col, pressed: pressed, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
-                if pressed { lookKey("\(row),\(col)", at: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                 if pressed { lessonKey("\(row),\(col)", at: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                 if pressed { relayPress("\(row),\(col)", macMs: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                 if pressed {
@@ -443,11 +447,6 @@ final class Station {
             case let .finger(call):
                 let macMs = clock.map { call.wallMs - $0.offsetMs } ?? received
                 Task { @MainActor [weak self] in self?.fingerSeen(call, macMs: macMs) }
-            case let .head(head):
-                guard let clock else { break }
-                Task { @MainActor [weak self] in
-                    if self?.lookTask != nil { self?.lookHeads.append((head.wallMs - clock.offsetMs, head)) }
-                }
             case let .command(text):
                 Task { @MainActor [weak row, weak self] in
                     if let row { self?.runHeadsetCommand(text, from: row) }
@@ -717,6 +716,9 @@ final class Station {
             startLesson()
         case "lesson/stop":
             stopLesson()
+        case "lesson/blanks":
+            // keyfit://lesson/blanks?on=1, or 0: leave known letters blank on the picture until their light comes.
+            if let on = query["on"], lessonRun == nil { blanksKnown = on == "1" }
         case "begin":
             begin(query["activity"].flatMap(Activity.init))
         case "halt":

@@ -41,7 +41,6 @@ final class HandModel {
     let history = HandHistory()
     /// The lit keys drawn over the real keyboard.
     @ObservationIgnored let overlay = KeyOverlay()
-    @ObservationIgnored private lazy var head = HeadWatch(outbox: outbox)
     private var power = DevicePower()
 
     init(arguments: [String] = ProcessInfo.processInfo.arguments) {
@@ -50,7 +49,6 @@ final class HandModel {
         Task { await readAuthorization() }
         report("launch")
         reportTracking()
-        head.onProblem = { [weak self] in self?.note($0) }
         waitForKey()
         // Also while tracking is off, so heat and charging can be watched between runs.
         Task { [weak self] in
@@ -114,7 +112,6 @@ final class HandModel {
             report("tutor keyboard: \(drawing.keys.count) keys")
         case let .screen(screen):
             self.screen = screen
-            head.follow(screen)
         case let .press(press): place(press)
         default: break
         }
@@ -139,7 +136,6 @@ final class HandModel {
     func spaceClosed() {
         spaceOpen = false
         picturePlace = nil
-        head.stop()
         session?.stop()
         session = nil
         sender?.cancel()

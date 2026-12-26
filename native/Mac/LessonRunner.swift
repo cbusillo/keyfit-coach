@@ -223,6 +223,7 @@ extension Station {
         guard let data = try? JSONEncoder().encode(trial),
               var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         fields["session"] = recorder?.folder.lastPathComponent ?? NSNull()
+        fields["blanks"] = blanksKnown
         recorder?.note("lessonTrial", fields)
         guard let line = try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys]) else { return }
         let url = sessionsRoot.appendingPathComponent("lesson-runs.jsonl")
@@ -237,7 +238,7 @@ extension Station {
 
 /// The lesson's controls, its line, and per item how often it was typed before the glow.
 struct LessonView: View {
-    let station: Station
+    @Bindable var station: Station
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -247,6 +248,7 @@ struct LessonView: View {
                     Text("Open: " + station.lessonStageNames.joined(separator: ", ")).foregroundStyle(.secondary)
                 }
             }
+            Toggle("Leave letters I know blank until I pause", isOn: $station.blanksKnown)
             if !station.lessonLevel.isEmpty { Text(station.lessonLevel).foregroundStyle(.secondary) }
         }
         .task(id: station.liveKeymap != nil && station.drawing != nil) { station.refreshLessonLevel() }

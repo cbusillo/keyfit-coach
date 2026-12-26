@@ -103,6 +103,11 @@ public enum Lessons {
 
     public static func learned(_ p: Progress?) -> Bool { (p?.recent.filter { $0 }.count ?? 0) >= learnedOf.enough }
 
+    /// Where the letters that have been learned sit: single letters only, so new keys, numbers and marks always show.
+    public static func knownLetters(_ items: [Item], progress: [String: Progress]) -> Set<String> {
+        Set(items.filter { $0.word == nil && $0.prompt.count == 1 && $0.prompt.first!.isLetter && learned(progress[$0.id]) }.flatMap(\.keys))
+    }
+
     /// The stages open now: the first, and each one after a stage whose items are all learned. A stage once worked on
     /// stays open: a slip on an old key brings the key back in practice, not the whole level.
     public static func openStages(_ stages: [Stage], progress: [String: Progress]) -> Int {

@@ -6,7 +6,7 @@ import SwiftUI
 /// step (DayPlan in KeyFitKit). On the split keyboard it begins with a tap on F, which also puts the hands on the home
 /// row; a countdown ran out before the person was ready. Records a session around it.
 extension Station {
-    private var activityRunning: Bool { lessonRun != nil || typingRun != nil || holdRun != nil || wristTask != nil || lookTask != nil }
+    private var activityRunning: Bool { lessonRun != nil || typingRun != nil || holdRun != nil || wristTask != nil }
 
     /// keyfit://begin?activity=…; without one, whatever is next.
     func begin(_ wanted: Activity?) {
@@ -16,7 +16,6 @@ extension Station {
         typingResult = nil
         holdResult = ""
         wristStep = ""
-        lookResult = ""
         activityNote = ""
         let ownsSession = recorder == nil
         startSession()
@@ -36,7 +35,7 @@ extension Station {
     }
 
     private func run(_ activity: Activity) async {
-        if [.lesson, .splitTest, .lookCheck].contains(activity), let home = lessonPosition("F") {
+        if activity == .lesson || activity == .splitTest, let home = lessonPosition("F") {
             introPrompt = activity == .lesson ? nextLessonTitle : activity.title
             activityNote = "Tap F to start."
             setTargets([home])
@@ -56,7 +55,6 @@ extension Station {
         case .logiTest: startTypingTest(on: .logi)
         case .splitTest: startTypingTest(on: .split)
         case .wristCheck: startWristCheck()
-        case .lookCheck: startLookCheck()
         case .compareShift: startHoldTest("shift")
         case .compareCommand: startHoldTest("command")
         }
@@ -72,7 +70,6 @@ extension Station {
         stopTypingTest()
         stopHoldTest()
         stopWristCheck()
-        stopLookCheck()
         if thumbRun != nil { stopThumbTest() }
         if activityTask == nil { stopSession() }
     }

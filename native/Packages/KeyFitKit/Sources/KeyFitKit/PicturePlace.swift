@@ -1,7 +1,7 @@
 import Foundation
 
-/// Where the keyboard picture stands in the room: low, just past the real keyboard, facing the person. In the window with the
-/// words it was some 10 degrees from them, and the eyes alone could go there; down here a look takes the head with it.
+/// Where the keyboard picture stands in the room: low, just past the real keyboard, facing the person. Away from
+/// the words, so that looking at it is a choice.
 public struct PicturePlace: Equatable, Sendable {
     /// Its centre, in metres in the headset's world, y up.
     public var center: [Double]
