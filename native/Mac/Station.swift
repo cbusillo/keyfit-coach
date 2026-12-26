@@ -99,6 +99,8 @@ final class DeviceRow: @MainActor Identifiable {
 final class Station {
     private(set) var rows: [DeviceRow] = []
     private(set) var candidates: [DeviceTools.Candidate] = []
+    /// The log of everyday typing (TypingRecorder.swift), off until the person turns it on.
+    let typingRecorder: TypingRecorder
     private(set) var recorder: SessionRecorder?
     /// The report of the last session stopped or asked for.
     private(set) var report: SessionReport?
@@ -269,7 +271,9 @@ final class Station {
     init(arguments: [String] = ProcessInfo.processInfo.arguments) {
         let defaultRoot = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("KeyFit Sessions", isDirectory: true)
-        sessionsRoot = Self.stored.string(forKey: Self.sessionsKey).map { URL(fileURLWithPath: $0, isDirectory: true) } ?? defaultRoot
+        let root = Self.stored.string(forKey: Self.sessionsKey).map { URL(fileURLWithPath: $0, isDirectory: true) } ?? defaultRoot
+        sessionsRoot = root
+        typingRecorder = TypingRecorder(countsIn: root)
         firmwareRepository = Self.stored.string(forKey: Self.firmwareKey).map { URL(fileURLWithPath: $0, isDirectory: true) }
         let defaults = CaptureSettings(arguments: arguments)
         for key in Self.loadKeys() { add(key, wanted: defaults) }

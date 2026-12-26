@@ -85,6 +85,16 @@ preview, the keyboard and its view, the LED note, and the keymap comparison. Eac
 file per device, `keyboard.jsonl` with every console line, and `session.jsonl` with what the Mac asked for, clock
 offsets and notes.
 
+## The typing log
+
+Off until someone turns on **Record my typing** in the window or the menu bar; no link can turn it on. It needs macOS's Input
+Monitoring permission. Every key on every keyboard is kept with its time and the app in front, encrypted, for 30 days in
+`~/Library/Application Support/KeyFit/typing-log`. The Keychain gives the key to KeyFit alone. Counts made from it, which hold
+no text, go to `typing-counts.json` in the sessions folder and stay.
+
+It pauses for password boxes, for password apps, and while any terminal on this Mac hides what is typed. It cannot tell
+that another computer is asking for a password over ssh: **Forget the last 5 minutes** is for that.
+
 ## The keyboard's LEDs
 
 The Mac mirrors the screen on the keyboard: held keys green, the target orange, a soft tint per layer. The camera

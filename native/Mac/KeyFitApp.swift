@@ -10,6 +10,10 @@ struct KeyFitApp: App {
             StationView(station: delegate.station)
                 .frame(minWidth: 1000, minHeight: 760)
         }
+        // There whatever app is in front, so it always shows whether typing is being recorded.
+        MenuBarExtra("KeyFit", systemImage: delegate.station.typingRecorder.status.symbol) {
+            TypingRecorderControls(recorder: delegate.station.typingRecorder)
+        }
     }
 }
 
@@ -41,6 +45,7 @@ struct StationView: View {
             }
             ActivityView(station: station)
             KeyboardView(station: station)
+            TypingRecorderView(recorder: station.typingRecorder)
             DisclosureGroup("Progress, cameras and setup", isExpanded: Binding(
                 get: { showsTools || station.thumbRun != nil || station.keymapDifferences?.isEmpty == false }, set: { showsTools = $0 }
             )) { tools.padding(.top, 8) }
