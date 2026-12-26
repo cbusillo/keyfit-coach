@@ -18,12 +18,21 @@ public final class TypingStore: @unchecked Sendable {
     private var failure: String?
     /// Days whose file is known to be fit to add to; touched only on the queue.
     private var prepared: Set<String> = []
+    /// Held for as long as this store lives.
+    private let lockFile: Int32
     public var problem: String? { lock.withLock { failure } }
 
     public init(counts: URL, folder: URL, key: SymmetricKey) throws {
         self.counts = counts
         self.folder = folder
         self.key = key
+        // Two copies of KeyFit would undo each other: one would go on recording after the other was turned off.
+        try FileManager.default.createDirectory(at: folder.deletingLastPathComponent(), withIntermediateDirectories: true)
+        lockFile = Darwin.open(folder.path + ".lock", O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        guard lockFile >= 0, flock(lockFile, LOCK_EX | LOCK_NB) == 0 else {
+            if lockFile >= 0 { close(lockFile) }
+            throw Failure("another copy of KeyFit is open. Quit it first.")
+        }
         try FileManager.default.createDirectory(at: self.folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         // A backup would keep what is meant to be deleted.
         var values = URLResourceValues()
@@ -31,6 +40,8 @@ public final class TypingStore: @unchecked Sendable {
         var place = self.folder
         try place.setResourceValues(values)
     }
+
+    deinit { close(lockFile) }
 
     /// `done` hears on the store's queue whether it worked.
     public typealias Done = @Sendable (String?) -> Void
@@ -99,7 +110,12 @@ public final class TypingStore: @unchecked Sendable {
 
     public func forget(since ms: Double, done: @escaping Done) {
         work(done) { [self] in
-            for day in try days() where day >= TypingLog.day(Date(timeIntervalSince1970: ms / 1000)) {
+            // Days are by the clock where the Mac was: after a flight, minutes ago can be in a file two days back.
+            let from = TypingLog.day(Date(timeIntervalSince1970: ms / 1000 - 2 * 86400))
+            // A log put aside cannot be read, so not even part of it can be kept.
+            for file in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            where file.pathExtension == "lost" && file.lastPathComponent >= from { try FileManager.default.removeItem(at: file) }
+            for day in try days() where day >= from {
                 let kept = try TypingLog.open(Data(contentsOf: file(day)), key: key).filter { $0.ms < ms }
                 try TypingLog.seal(kept, key: key).write(to: file(day), options: [.atomic])
             }

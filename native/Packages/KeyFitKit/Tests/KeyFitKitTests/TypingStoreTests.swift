@@ -63,15 +63,21 @@ struct TypingStoreTests {
     /// Breaks when a block cut short by a crash, or a log sealed with a lost key, spoils what is typed after it.
     @Test func typingGoesOnAfterADamagedLog() throws {
         defer { try? FileManager.default.removeItem(at: root) }
-        let first = try store()
-        first.add(typed(minutesAgo: 0))
-        first.add(typed(minutesAgo: 0))
-        first.settle()
+        do {
+            let first = try store()
+            first.add(typed(minutesAgo: 0))
+            first.add(typed(minutesAgo: 0))
+            first.settle()
+            // Two at once would undo each other.
+            #expect(throws: TypingStore.Failure.self) { try store() }
+        }
         let file = try #require(logs().first), whole = try Data(contentsOf: file)
         try whole.dropLast(7).write(to: file)
-        let second = try store()
-        second.add(typed(minutesAgo: 0))
-        second.settle()
+        do {
+            let second = try store()
+            second.add(typed(minutesAgo: 0))
+            second.settle()
+        }
         #expect(try TypingLog.open(Data(contentsOf: file), key: key).count == 6)
 
         let other = SymmetricKey(size: .bits256)
@@ -80,6 +86,11 @@ struct TypingStoreTests {
         third.settle()
         #expect(try TypingLog.open(Data(contentsOf: file), key: other).count == 3)
         #expect(try logs().count == 2)
+        // What was put aside may hold the last minutes too.
+        third.forget(since: Date().timeIntervalSince1970 * 1000 - 5 * 60000) { _ in }
+        third.settle()
+        #expect(try logs().count == 1)
+        #expect(try TypingLog.open(Data(contentsOf: file), key: other).isEmpty)
     }
 
     /// Breaks when a deletion that failed is reported as done.
