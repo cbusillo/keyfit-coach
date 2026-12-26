@@ -84,7 +84,9 @@ struct StationView: View {
             TypingHistoryView(station: station)
             ThumbTestView(station: station)
             HStack(alignment: .top) {
-                ForEach(station.rows) { row in CameraPictureView(row: row, station: station) }
+                ForEach(station.rows) { row in
+                    if row.role == .headset { HeadsetHandsView(row: row) } else { CameraPictureView(row: row, station: station) }
+                }
             }
             .frame(maxHeight: 240)
             HStack {

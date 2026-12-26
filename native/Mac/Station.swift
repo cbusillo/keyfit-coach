@@ -24,6 +24,8 @@ final class DeviceRow: @MainActor Identifiable {
     var hands: [TrackedHand] = []
     /// When each hand was last seen, by a tracker that knows which is which (the headset).
     @ObservationIgnored var handSeenMs: [HandSides.Side: Double] = [:]
+    /// Each hand's joints in the headset's world, for its tile. Read a few times a second, not at every frame.
+    @ObservationIgnored var handJoints: [HandSides.Side: [[Double]]] = [:]
     /// The hands seen within the last half second.
     var handsInView: Set<HandSides.Side> {
         let now = Date().timeIntervalSince1970 * 1000
@@ -443,7 +445,8 @@ final class Station {
         }
         let key = LinkKey.make(deviceID: candidate.udid, name: name)
         do {
-            try await DeviceTools.deliver(key, app: candidate.app)
+            guard let app = candidate.app else { throw DeviceTools.Failure(description: "KeyFit has no app for it") }
+            try await DeviceTools.deliver(key, app: app)
             try Self.save(rows.map(\.key) + [key])
             add(key, wanted: CaptureSettings())
             candidates.removeAll { $0.udid == candidate.udid }
@@ -464,7 +467,11 @@ final class Station {
                 Task { @MainActor [weak row, weak self] in
                     row?.hand = frame.landmarks ?? frame.hands?.first?.landmarks
                     row?.hands = frame.hands ?? []
-                    for side in (frame.hands ?? []).compactMap(\.side) { row?.handSeenMs[side] = Date().timeIntervalSince1970 * 1000 }
+                    for hand in frame.hands ?? [] {
+                        guard let side = hand.side else { continue }
+                        row?.handSeenMs[side] = Date().timeIntervalSince1970 * 1000
+                        row?.handJoints[side] = hand.world
+                    }
                     if let clock { self?.keepThumbFrames(frame, offsetMs: clock.offsetMs) }
                     self?.followWrists(frame)
                 }

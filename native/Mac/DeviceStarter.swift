@@ -66,7 +66,16 @@ extension Station {
             guard let row = row(for: device) else { continue }
             openedForActivity.insert(device)
             recorder?.note("open", ["device": row.key.name])
-            Task { try? await DeviceTools.bringToFront(row.id, app: device == .headset ? DeviceTools.visionApp : DeviceTools.cameraApp) }
+            guard let app = DeviceApp(role: row.role, name: row.key.name) else {
+                notice = "Which KeyFit app does \(row.key.name) run? Approve it again."
+                continue
+            }
+            Task { [weak self] in
+                do { try await DeviceTools.bringToFront(row.id, app: app) } catch {
+                    self?.recorder?.note("openFailed", ["device": row.key.name, "app": app.rawValue, "why": "\(error)"])
+                    self?.notice = "Could not open \(app.title) on the \(row.key.name): \(error)"
+                }
+            }
         }
     }
 
