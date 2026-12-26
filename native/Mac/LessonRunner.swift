@@ -79,9 +79,9 @@ extension Station {
         let items = stages.prefix(open).flatMap(\.items)
         let day = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate])
         lessonRun = Lessons.Run(items: items, progress: progress, at: Self.nowMs, today: day, sameAs: lessonSameKeys(),
-                                eraseKey: lessonPosition("Bksp"), habits: Set(oldKeyboardHabits.map { "key \($0)" }))
+                                eraseKey: lessonPosition("Bksp"), habits: Set(oldKeyboardHabits.map { "key \($0)" }), light: lessonLight)
         lessonStageNames = stages.prefix(open).map(\.name)
-        recorder?.note("lessonStart", ["stages": lessonStageNames, "items": items.count])
+        recorder?.note("lessonStart", ["stages": lessonStageNames, "items": items.count, "light": lessonLight.rawValue])
         nextLessonItem()
         Task { await lessonClock() }
     }

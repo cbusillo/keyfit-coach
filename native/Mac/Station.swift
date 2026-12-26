@@ -179,6 +179,10 @@ final class Station {
         guard blanksKnown, let run = lessonRun else { return [] }
         return Lessons.knownLetters(run.items, progress: run.progress).subtracting(targets)
     }
+    /// When a lesson's keys light up. The rule by each key's own time is a trial.
+    var lessonLight = Station.stored.string(forKey: "lessonLight").flatMap(Lessons.LightRule.init) ?? .growing {
+        didSet { Self.stored.set(lessonLight.rawValue, forKey: "lessonLight") }
+    }
     var lessonStageNames: [String] = []
     /// The level line and streak for the lesson panel and the headset line.
     var lessonLevel = ""
@@ -771,6 +775,9 @@ final class Station {
         case "lesson/blanks":
             // keyfit://lesson/blanks?on=1, or 0: leave known letters blank on the picture until their light comes.
             if let on = query["on"], lessonRun == nil { blanksKnown = on == "1" }
+        case "lesson/light":
+            // keyfit://lesson/light?rule=own, or growing: when keys light up, from the next lesson on.
+            if let rule = query["rule"].flatMap(Lessons.LightRule.init), lessonRun == nil { lessonLight = rule }
         case "begin":
             begin(query["activity"].flatMap(Activity.init))
         case "halt":

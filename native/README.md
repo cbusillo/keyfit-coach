@@ -64,6 +64,7 @@ open -g -a KeyFit "keyfit://start?device=iPad&lens=wide&fps=120&shutter=0.002&is
 | `begin?activity=…`, `halt` | Get what it needs ready, opening KeyFit on devices that are unlocked, then start what the coach suggests next, or a named activity (`lesson`, `logiTest`, `splitTest`, `wristCheck`, `compareShift`, `compareCommand`, `compareArrows`), and stop whatever runs. The headset can ask for these two and nothing else. |
 | `lesson/start`, `lesson/stop` | A lesson of about six minutes over the stages open now. |
 | `lesson/blanks?on=1\|0` | Leave letters already learned blank on the keyboard picture until their light comes. Off at first. |
+| `lesson/light?rule=own\|growing` | When keys light up: after half as long again as each usually takes, or later after every clean try. `growing` at first. |
 | `typing/start?keyboard=logi\|split`, `typing/stop` | The typing test: 15 short sentences on the old keyboard or the split one, with speed, mistakes left in and erased, and on the split one a finger report from the headset. Results go to `typing-tests.jsonl` in the sessions folder. |
 | `window/simulate?perSecond=1&seconds=1200` | Practice presses with nobody at the keyboard, for measuring press-window power. |
 | `debug/picture?device=…&folder=…` | One picture and the hands found in it, written to the folder for an alignment check; never part of a session. |

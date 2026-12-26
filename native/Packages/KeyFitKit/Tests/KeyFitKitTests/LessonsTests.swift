@@ -160,6 +160,48 @@ struct LessonsTests {
         #expect(run.trials.last?.beforeGlow == false)
     }
 
+    /// Runs one key through tries under the light that waits by its own time: each (answer in ms, slip first). Returns each try's wait.
+    private func waits(_ tries: [(ms: Double, slip: Bool)], progress: [String: Lessons.Progress] = [:], word: String? = nil) -> (waits: [Double], progress: Lessons.Progress) {
+        let keys = word.map { $0.map { "\($0)" } } ?? ["a"], item = Lessons.Item(id: "it", prompt: word ?? "a", keys: keys, word: word)
+        var random = Fixed(), at = 0.0, waits: [Double] = []
+        var run = Lessons.Run(items: [item], progress: progress, at: 0, today: "d", light: .own)
+        for one in tries {
+            run.next(at: at, using: &random)
+            waits.append(run.glowAt - at)
+            if one.slip { _ = run.press("no", at: at + 10) }
+            for key in keys { at += one.ms; _ = run.press(key, at: at) }
+        }
+        return (waits, run.progress["it"]!)
+    }
+
+    /// Breaks when a new key is not shown twice, a slip not once, or the wait is not the key's own.
+    @Test func theLightWaitsByTheKeysOwnTime() {
+        #expect(waits([(1000, false), (1000, false), (1000, false), (900, true), (1000, false), (1000, false)]).waits == [0, 0, 1500, 1500, 0, 1500])
+        // A farther key gets longer without being named.
+        #expect(waits([(1600, false), (1600, false), (1600, false)]).waits.last == 2400)
+        // A word is read, not shown: it never lights at once.
+        #expect(waits([(400, false), (400, false), (400, false)], word: "abc").waits == [Lessons.ownUnknownMs, Lessons.ownUnknownMs, 1000])
+    }
+
+    /// Breaks when waiting for the light makes the next wait longer, or the wait leaves its limits.
+    @Test func waitingForTheLightDoesNotEarnALongerWait() {
+        let slow = waits([(1000, false), (1000, false)] + Array(repeating: (2600, false), count: 12))
+        #expect(slow.waits.dropFirst(2).allSatisfy { $0 == 1500 })
+        #expect(waits([(9000, false), (9000, false), (9000, false)]).waits.last == Lessons.ownRange.upperBound)
+        #expect(waits([(200, false), (200, false), (200, false)]).waits.last == Lessons.ownRange.lowerBound)
+    }
+
+    /// Breaks when a key learned under the old rule is shown as new, or tries with the light on from the start count as knowing it.
+    @Test func whatWasLearnedBeforeStaysLearned() {
+        var known = Lessons.Progress()
+        known.lastDay = "d"
+        known.recent = [true, true, true]
+        let after = waits([(900, false), (900, false)], progress: ["it": known])
+        #expect(after.waits == [Lessons.ownUnknownMs, Lessons.ownUnknownMs])
+        #expect(waits([(900, false), (900, false)]).progress.recent.isEmpty)
+        #expect(Lessons.learned(waits(Array(repeating: (900, false), count: 5)).progress))
+    }
+
     /// Breaks when a label the keymap does not have is not left out.
     @Test func missingKeysAreLeftOut() {
         let stages = Lessons.stages { $0 == "a" ? "1,0" : nil }

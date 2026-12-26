@@ -77,6 +77,11 @@ public enum Lessons {
         public var recent: [Bool] = []
         /// The fastest clean try, shown to last key, in ms.
         public var bestMs: Double?
+        /// For the light that waits by the key's own time (LightRule.own): how often it has been tried, whether the last try slipped, and
+        /// the longest wait for a key in each of the latest tries that show his own pace. nil from before they were kept.
+        public var met: Int?
+        public var slippedLast: Bool?
+        public var ownMs: [Double]?
 
         public init() {}
 
@@ -87,7 +92,25 @@ public enum Lessons {
             lastDay = try saved.decodeIfPresent(String.self, forKey: .lastDay)
             recent = try saved.decodeIfPresent([Bool].self, forKey: .recent) ?? []
             bestMs = try saved.decodeIfPresent(Double.self, forKey: .bestMs)
+            met = try saved.decodeIfPresent(Int.self, forKey: .met)
+            slippedLast = try saved.decodeIfPresent(Bool.self, forKey: .slippedLast)
+            ownMs = try saved.decodeIfPresent([Double].self, forKey: .ownMs)
         }
+    }
+
+    /// When a key lights up. `growing`: at once at first and after a slip, then 300 ms later after each clean try. On new keys that is nearly
+    /// always before an answer from memory could come. `own`: a new key lights at once twice, to show where it is, and once after a
+    /// slip; otherwise the light waits half as long again as the key usually takes, so a far key gets longer by itself.
+    public enum LightRule: String, Codable, Sendable { case growing, own }
+
+    static let showings = 2, ownKept = 8, ownEnough = 2
+    static let ownShare = 1.5, ownUnknownMs = 1700.0, ownRange = 1000.0 ... 3000.0
+
+    /// The wait under `own` for something already shown. Only tries at the person's own pace count toward it (see Run.press), so waiting for
+    /// the light can never make the wait longer.
+    static func ownWait(_ p: Progress) -> Double {
+        guard let own = p.ownMs, own.count >= ownEnough else { return ownUnknownMs }
+        return min(max(ownShare * own.sorted()[own.count / 2], ownRange.lowerBound), ownRange.upperBound)
     }
 
     public static let delayStepMs = 300.0
@@ -146,6 +169,9 @@ public enum Lessons {
         /// The keys actually pressed for it, in order. Differs from the item's keys when a same-label key was used,
         /// such as the pinky Shift for the thumb Shift, which shows the move to the thumb over time.
         public var pressed: [String]?
+        /// How long the light waited, and by which rule. nil in tries from before it was kept.
+        public var waitMs: Double?
+        public var light: LightRule?
     }
 
     /// A set: warm-up, a measured block (open items once each, shuffled), then practice weighted toward items that
@@ -169,6 +195,10 @@ public enum Lessons {
         private let sameAs: [String: Set<String>]
         private let eraseKey: String?
         private let habits: Set<String>
+        private let light: LightRule
+        /// The longest wait for a key in the try so far, and when the last one came.
+        private var longestMs = 0.0
+        private var lastKeyAt = 0.0
         private var wrong: [String] = []
         /// Wrong keys in the word so far, still to erase.
         public private(set) var extra: [String] = []
@@ -183,7 +213,8 @@ public enum Lessons {
         /// `eraseKey` is Backspace. In a word a slip stays until it is erased, as in any text; a single key's slip is not
         /// kept, and reaching for Backspace after it is not another slip. `habits` are items another finger is used to (FingerReview).
         public init(items: [Item], progress: [String: Progress], at: Double, today: String, sameAs: [String: Set<String>] = [:],
-                    eraseKey: String? = nil, habits: Set<String> = []) {
+                    eraseKey: String? = nil, habits: Set<String> = [], light: LightRule = .growing) {
+            self.light = light
             self.eraseKey = eraseKey
             self.habits = habits
             self.items = items
@@ -224,7 +255,17 @@ public enum Lessons {
             shownAt = at
             let p = progress[item.id] ?? Progress()
             cold = p.lastDay != today
-            wait = cold ? coldGlowMs : p.delayMs
+            if light == .own {
+                // Anything tried before this was kept has been shown long since.
+                let met = p.met ?? (p.lastDay == nil ? 0 : showings)
+                let show = item.word == nil && (met < showings || p.slippedLast == true)
+                cold = cold && met > 0
+                wait = show ? 0 : cold ? coldGlowMs : ownWait(p)
+            } else {
+                wait = cold ? coldGlowMs : p.delayMs
+            }
+            longestMs = 0
+            lastKeyAt = at
             glowAt = at + wait
         }
 
@@ -274,6 +315,8 @@ public enum Lessons {
             }
             slipped = nil
             if at >= glowAt { aided = true }
+            longestMs = max(longestMs, at - lastKeyAt)
+            lastKeyAt = at
             pressed.append(key)
             typed += 1
             guard typed == item.keys.count else {
@@ -284,9 +327,13 @@ public enum Lessons {
             let meant = pressed == item.keys
             let beforeGlow = !aided && wrong.isEmpty
             trials.append(Trial(item: item.id, shownMacMs: shownAt, doneMacMs: at, ms: at - shownAt, beforeGlow: beforeGlow,
-                                wrong: wrong, cold: cold, block: block, pressed: pressed))
+                                wrong: wrong, cold: cold, block: block, pressed: pressed, waitMs: wait, light: light))
             var p = progress[item.id] ?? Progress()
             if meant, wait >= chanceMs || !wrong.isEmpty { p.recent = (p.recent + [beforeGlow]).suffix(learnedOf.latest) }
+            // His own pace: from memory, or with the light there from the start. A try that waited for the light says how long the light took.
+            if wrong.isEmpty, beforeGlow || wait == 0 { p.ownMs = ((p.ownMs ?? []) + [longestMs]).suffix(ownKept) }
+            p.met = (p.met ?? (p.lastDay == nil ? 0 : showings)) + 1
+            p.slippedLast = !wrong.isEmpty
             p.lastDay = today
             p.delayMs = nextDelay(p.delayMs, wrong: !wrong.isEmpty)
             if wrong.isEmpty {
