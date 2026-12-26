@@ -159,9 +159,6 @@ struct DeviceView: View {
                 if let clock = row.clock {
                     Text(String(format: "clock ±%.1f ms", clock.errorMs)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                 }
-                if !row.connected, row.locked == false {
-                    Button("Bring to front") { Task { await station.bringToFront(row) } }
-                }
             }
             if row.connected {
                 HStack {
@@ -176,7 +173,11 @@ struct DeviceView: View {
                     TextField("Shutter s", value: $row.wanted.shutter, format: .number).frame(width: 80)
                     TextField("ISO", value: $row.wanted.iso, format: .number).frame(width: 70)
                     Spacer()
-                    Button(row.camera?.running == true ? "Apply" : "Start") { station.start(row) }
+                    Button(row.camera?.running == true ? "Apply" : "Start") {
+                        // The person's own now: KeyFit will not turn it off.
+                        station.camerasOn.remove(row.id)
+                        station.start(row)
+                    }
                     if row.camera?.running == true { Button("Stop") { station.stop(row) } }
                 }
                 if let stats = row.stats {

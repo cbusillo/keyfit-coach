@@ -1,0 +1,92 @@
+import Foundation
+import KeyFitKit
+
+/// Gets the devices an activity uses ready (GettingReady in KeyFitKit): opens KeyFit on the ones that are unlocked, asks for what only
+/// a person can do, and turns cameras on and off again. Each app is opened once per Start and never a second time.
+extension Station {
+    private static let camerasKey = "camerasKeyFitTurnedOn"
+
+    /// Cameras KeyFit turned on and has not yet heard are off. Kept across restarts: a stop sent while the iPhone was out of reach is lost.
+    var camerasOn: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: Self.camerasKey) ?? []) }
+        set { UserDefaults.standard.set(newValue.sorted(), forKey: Self.camerasKey) }
+    }
+
+    private func row(for device: GettingReady.Device) -> DeviceRow? {
+        switch device {
+        case .keyboard: nil
+        case .headset: rows.first { $0.role == .headset }
+        case .phone: rows.first { $0.role == .above }
+        }
+    }
+
+    private var deviceStates: [GettingReady.Device: GettingReady.State] {
+        var states: [GettingReady.Device: GettingReady.State] = [.keyboard: .init(connected: keyboardConnected && lessonPosition("F") != nil)]
+        for device in [GettingReady.Device.headset, .phone] {
+            if let row = row(for: device) { states[device] = .init(connected: row.connected, locked: row.locked) }
+        }
+        return states
+    }
+
+    /// Returns when the activity can begin, or false when it was stopped first. What only helps is seen to on the side.
+    func getReady(for activity: Activity) async -> Bool {
+        preparing = true
+        defer {
+            preparing = false
+            activityNote = ""
+        }
+        let helpers = Task { [weak self] in
+            // A fresh look: what is known of a lock can be several seconds old.
+            await self?.lookAtLocks(for: activity)
+            self?.openApps(for: activity)
+        }
+        while !Task.isCancelled {
+            openApps(for: activity)
+            let step = GettingReady.next(activity, states: deviceStates, opened: openedForActivity)
+            if step.ready { return true }
+            activityNote = keyboardConnected && step.ask == "Plug in the keyboard." ? "One moment." : step.ask ?? "One moment."
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { await lookAtLocks(for: activity) }
+        }
+        helpers.cancel()
+        return false
+    }
+
+    private func lookAtLocks(for activity: Activity) async {
+        for device in [GettingReady.Device.headset, .phone] where activity.need(device) != .no {
+            guard let row = row(for: device), !row.connected else { continue }
+            let locked = await DeviceTools.isLocked(row.id)
+            if !row.connected { row.lockState(locked) }
+        }
+    }
+
+    private func openApps(for activity: Activity) {
+        guard currentActivity == activity else { return }
+        for device in GettingReady.next(activity, states: deviceStates, opened: openedForActivity).open {
+            guard let row = row(for: device) else { continue }
+            openedForActivity.insert(device)
+            recorder?.note("open", ["device": row.key.name])
+            Task { try? await DeviceTools.bringToFront(row.id, app: device == .headset ? DeviceTools.visionApp : DeviceTools.cameraApp) }
+        }
+    }
+
+    /// Turns the camera above on with its usual settings, whatever was last tried with it.
+    func turnOn(_ row: DeviceRow) {
+        camerasOn.insert(row.id)
+        cameraAskedMs = Self.nowMs
+        row.wanted = CaptureSettings()
+        row.wanted.framesPerSecond = 30
+        start(row)
+    }
+
+    /// A device has said whether its camera runs: when it connects, and at every change. It joins an activity under way, and a
+    /// camera KeyFit turned on that nothing uses any more is turned off.
+    func cameraReported(_ row: DeviceRow) {
+        guard row.role == .above, let running = row.camera?.running else { return }
+        let used = !preparing && currentActivity.map { $0.need(.phone) != .no } ?? false
+        if !running {
+            // Again after it dropped out, but not at once: a camera that cannot start says so each time it is asked.
+            if used, Self.nowMs - cameraAskedMs > 10_000 { turnOn(row) } else if !used { camerasOn.remove(row.id) }
+        } else if !used, camerasOn.contains(row.id) { stop(row) }
+    }
+}

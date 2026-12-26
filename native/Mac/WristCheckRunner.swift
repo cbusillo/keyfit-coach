@@ -8,7 +8,6 @@ import KeyFitKit
 extension Station {
     static let wristStills = FileManager.default.temporaryDirectory.appendingPathComponent("keyfit-wrists", isDirectory: true)
 
-    /// The camera above the keys runs for as long as the check does.
     func startWristCheck() {
         guard !busy, wristTask == nil else { return }
         guard !headsets.isEmpty else {
@@ -21,7 +20,6 @@ extension Station {
         }
         try? FileManager.default.removeItem(at: Self.wristStills)
         try? FileManager.default.createDirectory(at: Self.wristStills, withIntermediateDirectories: true)
-        start(camera)
         camera.link.send(.pictures(true))
         wristStep = ""
         wristRun = WristPoseRun()
@@ -35,7 +33,6 @@ extension Station {
             wristStep = Task.isCancelled ? "" : "Done. Thank you."
             if Task.isCancelled { try? FileManager.default.removeItem(at: Self.wristStills) }
             camera.link.send(.pictures(showPictures))
-            stop(camera)
         }
     }
 

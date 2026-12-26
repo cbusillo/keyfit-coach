@@ -196,6 +196,11 @@ final class Station {
     /// What the person started (ActivityRunner.swift): its task, its name while it counts down, a line about it, and
     /// what comes next.
     var activityTask: Task<Void, Never>?
+    /// What it is, whether its devices are still being got ready (DeviceStarter.swift), and whose apps have been opened for it.
+    var currentActivity: Activity?
+    var preparing = false
+    @ObservationIgnored var openedForActivity: Set<GettingReady.Device> = []
+    @ObservationIgnored var cameraAskedMs = 0.0
     var introPrompt: String?
     var activityNote = ""
     var nextStep = NextStep(activity: nil, title: "One moment", reason: "Waiting for the keyboard.")
@@ -219,7 +224,7 @@ final class Station {
         (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil || holdRun != nil || arrowRun != nil || finishing || introPrompt != nil || typingSetup?.keyboard == .split
     }
     /// Something is running that no other drill or test may interrupt.
-    var busy: Bool { drilling || typingRun != nil || wristTask != nil || introPrompt != nil }
+    var busy: Bool { drilling || typingRun != nil || wristTask != nil || introPrompt != nil || preparing }
     var targetColors: [String: UInt32] = [:] {
         didSet { updateLEDs() }
     }
@@ -489,7 +494,10 @@ final class Station {
                     if let row { self?.runHeadsetCommand(text, from: row) }
                 }
             default:
-                Task { @MainActor [weak row] in row?.take(message) }
+                Task { @MainActor [weak row, weak self] in
+                    row?.take(message)
+                    if case .camera = message, let row { self?.cameraReported(row) }
+                }
             }
         }
         row.link.onConnection = { [weak row] connected, note in
@@ -529,14 +537,6 @@ final class Station {
     func stop(_ row: DeviceRow) {
         row.link.send(.stop)
         recorder?.note("stop", ["device": row.key.name])
-    }
-
-    func bringToFront(_ row: DeviceRow) async {
-        do {
-            try await DeviceTools.bringToFront(row.id, app: DeviceTools.app(forModel: row.hello?.model))
-        } catch {
-            notice = "Could not bring KeyFit Camera to the front on \(row.key.name): \(error)"
-        }
     }
 
     // MARK: Session

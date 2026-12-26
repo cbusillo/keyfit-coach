@@ -4,7 +4,8 @@ import SwiftUI
 
 /// Runs whatever the person starts, always the same way: it begins when the person does, shows its result, then the next
 /// step (DayPlan in KeyFitKit). On the split keyboard it begins with a tap on F, which also puts the hands on the home
-/// row; a countdown ran out before the person was ready. Records a session around it.
+/// row; a countdown ran out before the person was ready. Gets what it needs ready first (DeviceStarter.swift), and records a session
+/// around it.
 extension Station {
     private var activityRunning: Bool { lessonRun != nil || typingRun != nil || holdRun != nil || arrowRun != nil || finishing || wristTask != nil }
 
@@ -18,21 +19,27 @@ extension Station {
         arrowResult = ""
         wristStep = ""
         activityNote = ""
-        let ownsSession = recorder == nil
-        startSession()
-        // The camera above the keys, when it is there, sees the hands of a lesson too: joint positions only, to find out
-        // whether it can judge fingers without the headset.
-        let camera = activity == .lesson ? rows.first { $0.connected && $0.role == .above && $0.camera?.running != true } : nil
-        if let camera { start(camera) }
+        currentActivity = activity
+        openedForActivity = []
         activityTask = Task { [weak self] in
-            await self?.run(activity)
+            await self?.carryOut(activity)
             guard let self else { return }
             introPrompt = nil
-            if let camera { stop(camera) }
-            if ownsSession, recorder != nil { stopSession() }
+            currentActivity = nil
+            // Joint positions only, and only while something uses them: what KeyFit turned on goes off again.
+            for row in rows where camerasOn.contains(row.id) { stop(row) }
             activityTask = nil
             refreshNextStep()
         }
+    }
+
+    private func carryOut(_ activity: Activity) async {
+        guard await getReady(for: activity) else { return }
+        let ownsSession = recorder == nil
+        startSession()
+        for row in rows where row.role == .above && row.connected && row.camera?.running != true && activity.need(.phone) != .no { turnOn(row) }
+        await run(activity)
+        if ownsSession, recorder != nil { stopSession() }
     }
 
     private func run(_ activity: Activity) async {
@@ -73,7 +80,7 @@ extension Station {
 
     /// keyfit://halt: stops whatever runs.
     func halt() {
-        if introPrompt != nil { activityTask?.cancel() }
+        if introPrompt != nil || preparing { activityTask?.cancel() }
         stopLesson()
         stopTypingTest()
         stopHoldTest()
