@@ -23,7 +23,6 @@ public enum Lessons {
 
         /// What to type, shown large. A named key looks like a key: shown bare, "Space" was typed out as a word.
         public var shown: String { word ?? (prompt.count == 1 ? prompt : "[ \(prompt) ]") }
-        public var step: String { word != nil ? "Type this word, then Space" : prompt.count == 1 ? "Type this key" : "Press the \(prompt) key" }
     }
 
     public struct Stage: Equatable, Sendable {

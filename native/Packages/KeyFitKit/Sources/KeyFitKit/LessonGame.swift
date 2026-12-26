@@ -103,8 +103,8 @@ extension Lessons {
         if let levelUp { parts.append("Level up: \(levelUp) is open") }
         if !newlyLearned.isEmpty { parts.append("Learned: " + newlyLearned.map(prompt).joined(separator: ", ")) }
         var seen = Set<String>()
-        let bests = newBests.map(\.id).filter { seen.insert($0).inserted }
-        if !bests.isEmpty { parts.append("New bests: " + bests.map(prompt).joined(separator: ", ")) }
+        let bests = newBests.map(\.id).filter { seen.insert($0).inserted }.count
+        if bests > 0 { parts.append("\(bests) new best\(bests == 1 ? "" : "s")") }
         if parts.count <= 1 { parts.append("A steady set") }
         return parts.joined(separator: ". ") + "."
     }

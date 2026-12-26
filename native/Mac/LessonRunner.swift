@@ -114,9 +114,9 @@ extension Station {
                 self?.saveWithFinger(trial)
             }
             if let best = lessonRun!.newBests.last, best.id == trial.item {
-                lessonCallout = "New best: \(prompt(trial.item)) in \(Int(best.ms)) ms"
+                lessonCallout = "New best!"
             } else if trial.pressed != lessonRun!.items.first(where: { $0.id == trial.item })?.keys {
-                lessonCallout = "That works too, but the thumb key for \(prompt(trial.item)) is the one to learn"
+                lessonCallout = "Try the thumb key for \(prompt(trial.item))."
             } else {
                 lessonCallout = ""
             }
@@ -136,13 +136,13 @@ extension Station {
         if lessonRun?.done == true {
             let run = lessonRun!
             saveLessonProgress(run.progress)
-            lessonStep = "Set done. " + endLessonSet(run)
+            lessonStep = endLessonSet(run)
             // The hands at the last presses are still on their way.
             targetColors = [:]
             setTargets([])
             try? await Task.sleep(for: .milliseconds(KeyboardPlacement.handLagMs + 500))
             lessonRun = nil
-            if let fingers = reviewFingers(spots: splitSpots, halves: true, of: "lesson") { lessonStep += " " + fingers.line }
+            if let fingers = reviewFingers(spots: splitSpots, halves: true, of: "lesson"), !fingers.others.isEmpty { lessonStep += " " + fingers.line }
         }
     }
 
@@ -178,15 +178,12 @@ extension Station {
     /// The screen and LEDs: the item to type, and once its glow is due, its next key lit in the finger's colour.
     func showLessonStep() {
         guard let run = lessonRun, let item = run.current else { return }
-        let block = run.block == "warm-up" ? "Warm-up" : run.block == "measure" ? "Measured" : "Practice"
-        let score = Lessons.score(run.trials).map { "Score \($0)" }
-        let extras = [lessonCallout.isEmpty ? nil : lessonCallout, score].compactMap { $0 }.joined(separator: ". ")
         let slip = run.slipped.map { key -> String in
             let parts = key.split(separator: ",").compactMap { Int($0) }
             let name = parts.count == 2 ? label(row: parts[0], col: parts[1], layer: 0).components(separatedBy: " / ")[0] : ""
-            return "You pressed \(name.isEmpty ? "another key" : name). \(run.extra.isEmpty ? "Now press the lit key" : "Erase it with Backspace")"
+            return "That was \(name.isEmpty ? "another key" : name)."
         }
-        lessonStep = slip ?? [item.step, block, extras].filter { !$0.isEmpty }.map { $0.hasSuffix(".") ? String($0.dropLast()) : $0 }.joined(separator: ". ")
+        lessonStep = slip ?? lessonCallout
         guard let key = run.wantedKey, run.glowing(at: Self.nowMs) else {
             targetColors = [:]
             setTargets([])

@@ -114,9 +114,11 @@ public struct TutorPanel<Controls: View>: View {
         VStack(alignment: .leading, spacing: 16) {
             InstructionView(screen: screen)
             .frame(maxWidth: .infinity, minHeight: Self.instructionHeight, maxHeight: Self.instructionHeight, alignment: .topLeading)
-            KeyboardPictureView(drawing: drawing, screen: screen)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { drawingFrame?($0) }
+            Group {
+                if let wrists = screen.wrists { WristPictureView(picture: wrists) } else { KeyboardPictureView(drawing: drawing, screen: screen) }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { drawingFrame?($0) }
             controls
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, minHeight: Self.controlsHeight, maxHeight: Self.controlsHeight, alignment: .leading)
@@ -143,7 +145,7 @@ public struct InstructionView: View {
             if let prompt = screen.prompt {
                 PromptView(prompt: prompt, typed: screen.promptTyped).frame(maxWidth: .infinity)
             }
-            Text(screen.typing?.warning ?? (screen.instruction.isEmpty ? "Ready when you are." : screen.instruction))
+            Text(screen.typing?.warning ?? (screen.instruction.isEmpty && !screen.running ? "Ready when you are." : screen.instruction))
                 .font(font).foregroundStyle(color.map(AnyShapeStyle.init) ?? AnyShapeStyle(.primary))
                 .lineLimit(screen.typing == nil && screen.prompt == nil ? 4 : 1).minimumScaleFactor(0.4)
                 .frame(maxWidth: .infinity, alignment: screen.prompt == nil ? .leading : .center)

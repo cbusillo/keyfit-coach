@@ -143,6 +143,8 @@ public struct TutorScreen: Codable, Equatable, Sendable {
     public var promptTyped: [TypingTest.Piece]?
     /// The keys with a bump to find by feel, F and J, drawn with one too.
     public var bumps: [String]?
+    /// The hands to draw in place of the keyboard, during the wrist check.
+    public var wrists: WristPicture?
     /// What to do once nothing runs.
     public var next: NextStep?
     /// The typing test's sentence while it runs.
@@ -153,8 +155,9 @@ public struct TutorScreen: Codable, Equatable, Sendable {
         labels: [String: String], running: Bool, keysHeld: Bool = false, targetColors: [String: UInt32]? = nil,
         typing: TypingTest.Line? = nil,
         wrongKey: String? = nil, prompt: String? = nil, promptTyped: [TypingTest.Piece]? = nil, bumps: [String]? = nil,
-        next: NextStep? = nil
+        next: NextStep? = nil, wrists: WristPicture? = nil
     ) {
+        self.wrists = wrists
         self.next = next
         self.wrongKey = wrongKey
         self.prompt = prompt

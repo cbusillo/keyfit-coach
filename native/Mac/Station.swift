@@ -176,17 +176,19 @@ final class Station {
     var introPrompt: String?
     var activityNote = ""
     var nextStep = NextStep(activity: nil, title: "One moment", reason: "Waiting for the keyboard.")
-    /// The wrist check while it runs (WristCheckRunner.swift): the pose on screen and the line under it.
+    /// The wrist check while it runs (WristCheckRunner.swift): the pose, the line under it, and the hands drawn.
     var wristTask: Task<Void, Never>?
     var wristPrompt: String?
     var wristStep = ""
+    var wristPicture: WristPicture?
+    @ObservationIgnored var wristRun: WristPoseRun?
     /// The hold test while it runs (HoldTestRunner.swift), its last result, and how far the wrist moved in each try.
     var holdRun: HoldTest.Run?
     var holdResult = ""
     @ObservationIgnored var holdWrists: [Int: Double] = [:]
     /// A drill has the split keyboard: its keys go only to the tutor.
     var drilling: Bool {
-        (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil || holdRun != nil || typingSetup?.keyboard == .split
+        (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil || holdRun != nil || introPrompt != nil || typingSetup?.keyboard == .split
     }
     /// Something is running that no other drill or test may interrupt.
     var busy: Bool { drilling || typingRun != nil || wristTask != nil || introPrompt != nil }
@@ -409,6 +411,7 @@ final class Station {
                     row?.hands = frame.hands ?? []
                     for side in (frame.hands ?? []).compactMap(\.side) { row?.handSeenMs[side] = Date().timeIntervalSince1970 * 1000 }
                     if let clock { self?.keepThumbFrames(frame, offsetMs: clock.offsetMs) }
+                    self?.followWrists(frame)
                 }
             case let .grid(grid):
                 Task { @MainActor [weak self] in

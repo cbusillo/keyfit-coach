@@ -1,7 +1,6 @@
 import Foundation
 
-/// Everything the coach can run. Each starts the same way (its name, what to do, a short countdown), and ends with one
-/// result and the next step.
+/// Everything the coach can run. Each waits for the person rather than a clock, and ends with one result and the next step.
 public enum Activity: String, Codable, CaseIterable, Sendable {
     case lesson, logiTest, splitTest, wristCheck, compareShift, compareCommand
 
@@ -13,17 +12,6 @@ public enum Activity: String, Codable, CaseIterable, Sendable {
         case .wristCheck: "Wrist check"
         case .compareShift: "Compare Shift positions"
         case .compareCommand: "Compare Command positions"
-        }
-    }
-
-    /// Said while it counts down.
-    public var howTo: String {
-        switch self {
-        case .lesson: "Rest both hands on the home row of the split keyboard."
-        case .logiTest: "Hands on the Logi. Read each sentence, type it, press Enter."
-        case .splitTest: "Hands on the split keyboard. Read each sentence, type it, press Enter."
-        case .wristCheck: "Rest your forearms on the desk, palms down, under the camera."
-        case .compareShift, .compareCommand: "Rest both hands on the home row. Every try starts with a tap on F."
         }
     }
 }

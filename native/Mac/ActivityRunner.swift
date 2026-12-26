@@ -2,11 +2,10 @@ import Foundation
 import KeyFitKit
 import SwiftUI
 
-/// Runs whatever the person starts, always the same way: its name and what to do, a countdown, the activity, its result,
-/// then the next step (DayPlan in KeyFitKit). Records a session around it.
+/// Runs whatever the person starts, always the same way: it begins when the person does, shows its result, then the next
+/// step (DayPlan in KeyFitKit). On the split keyboard it begins with a tap on F, which also puts the hands on the home
+/// row; a countdown ran out before the person was ready. Records a session around it.
 extension Station {
-    private static let countdown = 5
-
     private var activityRunning: Bool { lessonRun != nil || typingRun != nil || holdRun != nil || wristTask != nil }
 
     /// keyfit://begin?activity=…; without one, whatever is next.
@@ -31,22 +30,26 @@ extension Station {
     }
 
     private func run(_ activity: Activity) async {
-        introPrompt = activity == .lesson ? nextLessonTitle : activity.title
-        for left in (1 ... Self.countdown).reversed() {
-            activityNote = "\(activity.howTo) Starting in \(left)."
-            try? await Task.sleep(for: .seconds(1))
-            if Task.isCancelled {
-                activityNote = ""
-                return
+        if activity == .lesson || activity == .splitTest, let home = lessonPosition("F") {
+            introPrompt = activity == .lesson ? nextLessonTitle : activity.title
+            activityNote = "Tap F to start."
+            setTargets([home])
+            while !pressedKeys.contains(home) {
+                try? await Task.sleep(for: .milliseconds(20))
+                if Task.isCancelled { break }
             }
+            // The tap itself is not the first answer.
+            while !Task.isCancelled, !pressedKeys.isEmpty { try? await Task.sleep(for: .milliseconds(20)) }
+            setTargets([])
+            introPrompt = nil
+            activityNote = ""
+            if Task.isCancelled { return }
         }
-        introPrompt = nil
-        activityNote = ""
         switch activity {
         case .lesson: startLesson()
         case .logiTest: startTypingTest(on: .logi)
         case .splitTest: startTypingTest(on: .split)
-        case .wristCheck: startWristCheck(folder: Self.wristStills)
+        case .wristCheck: startWristCheck()
         case .compareShift: startHoldTest("shift")
         case .compareCommand: startHoldTest("command")
         }

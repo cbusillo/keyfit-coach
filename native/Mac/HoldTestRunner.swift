@@ -118,8 +118,8 @@ extension Station {
         guard let run = holdRun else { return holdResult }
         guard let (choice, letter) = run.current else { return "Done. Working out the result." }
         let count = "\(run.trials.count + 1) of \(run.plan.count)"
-        guard run.ready else { return "Settle on the home row, then tap F. \(count)" }
-        return (choice.held ? "Hold the orange key and press \(letter). " : "Tap the orange key, let go, then press \(letter). ") + count
+        guard run.ready else { return "Tap F. \(count)" }
+        return (choice.held ? "Hold orange, press \(letter). " : "Tap orange, then \(letter). ") + count
     }
 
     var holdPrompt: String? {

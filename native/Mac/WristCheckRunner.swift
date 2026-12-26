@@ -1,79 +1,70 @@
 import Foundation
 import KeyFitKit
 
-/// Checks the headset's wrist angles against the camera above the keys: walks through a few poses on screen, one at a
-/// time with a countdown, and saves one still in the middle of each, only when the headset sees both hands. The stills go
-/// to a temporary folder, for whoever measures them to delete; the session notes when each was taken.
+/// Checks the headset's wrist angles against the camera above the keys. The screen shows both hands moving and an outline
+/// to match, and takes a still when the hands get there (WristPoseRun in KeyFitKit). The stills go to a temporary folder,
+/// for whoever measures them to delete; the session notes when each was taken.
 extension Station {
-    private static let wristPoses = [
-        "Wrists straight", "Hands toward your pinkies", "Wrists straight", "Hands toward your thumbs", "Rest on the keys, as if typing",
-    ]
-    /// Seconds with both hands seen before a pose counts as held, and in all.
-    private static let settleSeconds = 4, holdSeconds = 9
-
     static let wristStills = FileManager.default.temporaryDirectory.appendingPathComponent("keyfit-wrists", isDirectory: true)
 
     /// The camera above the keys runs for as long as the check does.
-    func startWristCheck(folder: URL) {
+    func startWristCheck() {
         guard !busy, wristTask == nil else { return }
-        try? FileManager.default.removeItem(at: folder)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: Self.wristStills)
+        try? FileManager.default.createDirectory(at: Self.wristStills, withIntermediateDirectories: true)
         guard let camera = rows.first(where: { $0.connected && $0.role == .above }) else {
-            notice = "The wrist check needs the camera above the keys: unlock the iPhone and open KeyFit Camera."
+            notice = "The wrist check needs the iPhone above the keys: unlock it and open KeyFit Camera."
             return
         }
         start(camera)
         wristStep = ""
+        wristRun = WristPoseRun()
         wristTask = Task { [weak self] in
-            await self?.walkThroughPoses(folder: folder)
+            await self?.followPoses(camera: camera)
             guard let self else { return }
             wristTask = nil
+            wristRun = nil
             wristPrompt = nil
-            if Task.isCancelled { wristStep = "" }
+            wristPicture = nil
+            wristStep = Task.isCancelled ? "" : "Done. Thank you."
             stop(camera)
         }
     }
 
     func stopWristCheck() { wristTask?.cancel() }
 
-    private var handsSeen: Set<HandSides.Side> { headsets.reduce(into: []) { $0.formUnion($1.handsInView) } }
-
-    /// Waits until the headset sees both hands, saying which is missing. False when the check was stopped.
-    private func waitForBothHands() async -> Bool {
-        while handsSeen.count < 2 {
-            let missing = HandSides.Side.allCases.filter { !handsSeen.contains($0) }.map(\.rawValue)
-            wristStep = "Look down at your hands. The headset cannot see your \(missing.joined(separator: " or ")) hand."
-            guard await wait(0.5) else { return false }
+    /// Each hand arrives in frames of its own.
+    func followWrists(_ frame: FrameRecord) {
+        guard wristRun != nil else { return }
+        for hand in frame.hands ?? [] {
+            guard let side = hand.side, let world = hand.world, let forearm = hand.forearm,
+                  let bend = WristBend(side: side, points: world, forearm: forearm) else { continue }
+            wristRun?.add(side, degrees: bend.outward, ms: Self.nowMs)
         }
-        return true
     }
 
-    private func walkThroughPoses(folder: URL) async {
-        for (index, pose) in Self.wristPoses.enumerated() {
-            wristPrompt = pose
-            var held = 0
-            while held < Self.holdSeconds {
-                guard await waitForBothHands() else { return }
-                wristStep = held < Self.settleSeconds ? "Get into the pose, forearms resting. \(index + 1) of \(Self.wristPoses.count)"
-                    : "Hold still: \(Self.holdSeconds - held)"
-                guard await wait(1) else { return }
-                // Out of sight starts the pose again: a still without both hands measures nothing.
-                held = handsSeen.count == 2 ? held + 1 : 0
-                if held == Self.holdSeconds - 1 { saveStill(of: pose, index: index, folder: folder) }
+    private func followPoses(camera: DeviceRow) async {
+        while let run = wristRun, let pose = run.pose {
+            guard !Task.isCancelled else { return }
+            let seen = headsets.reduce(into: Set<HandSides.Side>()) { $0.formUnion($1.handsInView) }
+            wristPrompt = pose.title
+            wristStep = seen.count == 2 ? "Match the outline." : "Look at both hands."
+            // No picture yet, no still: wait for the camera too.
+            let held = camera.picture != nil && wristRun?.check(ms: Self.nowMs) == true
+            wristPicture = WristPicture(left: seen.contains(.left) ? run.shown(.left) : nil, right: seen.contains(.right) ? run.shown(.right) : nil,
+                                        goal: pose.goal, held: held)
+            if held {
+                saveStill(of: pose, index: run.done + 1, from: camera)
+                wristStep = "Got it."
+                try? await Task.sleep(for: .seconds(1.2))
             }
+            try? await Task.sleep(for: .milliseconds(50))
         }
-        wristStep = "Done. You can relax."
     }
 
-    private func wait(_ seconds: Double) async -> Bool {
-        try? await Task.sleep(for: .seconds(seconds))
-        return !Task.isCancelled
-    }
-
-    private func saveStill(of pose: String, index: Int, folder: URL) {
-        guard let row = rows.first(where: { $0.connected && $0.role == .above }), let jpeg = row.picture else { return }
-        let takenMacMs = Self.nowMs - (row.pictureDelayMs ?? 0)
-        try? jpeg.write(to: folder.appendingPathComponent("pose-\(index + 1).jpg"))
-        recorder?.note("wristPose", ["pose": pose, "index": index + 1, "takenMacMs": takenMacMs])
+    private func saveStill(of pose: WristPose, index: Int, from camera: DeviceRow) {
+        guard let jpeg = camera.picture else { return }
+        try? jpeg.write(to: Self.wristStills.appendingPathComponent("pose-\(index).jpg"))
+        recorder?.note("wristPose", ["pose": pose.rawValue, "index": index, "takenMacMs": Self.nowMs - (camera.pictureDelayMs ?? 0)])
     }
 }

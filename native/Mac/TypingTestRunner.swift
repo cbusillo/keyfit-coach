@@ -165,9 +165,8 @@ extension Station {
             return typingResult.map { [$0.line, $0.fingers?.line ?? ""].filter { !$0.isEmpty }.joined(separator: " ") } ?? ""
         }
         if run.ended { return "Done. Working out the result." }
-        let place = run.warmingUp ? "Warm-up \(run.finished.count + 1) of \(TypingTest.warmUps)"
-            : "Sentence \(run.finished.count - TypingTest.warmUps + 1) of \(TypingTest.scored)"
-        return place + ". Read it, type it on the \(typingSetup?.keyboard.name ?? "keyboard"), then press Enter. Fix mistakes as you normally would."
+        if run.finished.isEmpty { return "Type this on the \(typingSetup?.keyboard.name ?? "keyboard"), then press Enter." }
+        return run.warmingUp ? "Warm-up \(run.finished.count + 1) of \(TypingTest.warmUps)" : "\(run.finished.count - TypingTest.warmUps + 1) of \(TypingTest.scored)"
     }
 
     /// The sentence on screen, with a warning in place of the instruction when one is due.

@@ -62,7 +62,7 @@ struct LessonGameTests {
         record.lastScore = 60
         let line = Lessons.improved(score: 72, record: record, newBests: [("key f", 400), ("key f", 380)],
                                     newlyLearned: ["key j"], levelUp: "Top letter row") { $0.replacingOccurrences(of: "key ", with: "").uppercased() }
-        #expect(line == "Score 72, up from 60. Level up: Top letter row is open. Learned: J. New bests: F.")
+        #expect(line == "Score 72, up from 60. Level up: Top letter row is open. Learned: J. 1 new best.")
     }
 
     /// Breaks when an unsure or matching finger call makes a note, or a sure different one does not.
