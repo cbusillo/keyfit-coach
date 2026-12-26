@@ -127,9 +127,9 @@ extension Station {
         thumbStep += "  (\(run.index + 1) of \(run.plan.count))"
     }
 
-    /// Keeps the headset's hands for the running test: the last 10 seconds of each side.
+    /// Keeps the headset's hands for the running test or lesson: the last 10 seconds of each side.
     func keepThumbFrames(_ frame: FrameRecord, offsetMs: Double) {
-        guard thumbRun != nil || holdRun != nil else { return }
+        guard thumbRun != nil || busy else { return }
         let macMs = frame.wallMs - offsetMs
         for hand in frame.hands ?? [] {
             guard let side = hand.side, let world = hand.world else { continue }

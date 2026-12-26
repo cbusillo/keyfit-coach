@@ -5,13 +5,13 @@ import Testing
 /// Breaks when the typing test scores or shows a slip wrong.
 struct TypingTestTests {
     /// Types the text a tenth of a second a key; "<" is Backspace and "\n" Enter.
-    private func type(_ run: inout TypingTest.Run, _ text: String, from: Double = 0, capsLock: Bool = false, keys: Bool = false) {
+    private func type(_ run: inout TypingTest.Run, _ text: String, from: Double = 0, capsLock: Bool = false) {
         for (i, character) in text.enumerated() {
             let at = from + Double(i) * 100
             switch character {
             case "<": run.erase(at: at)
             case "\n": run.enter()
-            default: run.type(character, capsLock: capsLock, key: keys ? String(character) : nil, at: at)
+            default: run.type(character, capsLock: capsLock, at: at)
             }
         }
     }
@@ -34,7 +34,7 @@ struct TypingTestTests {
         let slip = "#" + target.dropFirst()
         type(&left, slip + "\n")
         type(&fixed, "#<" + target + "\n")
-        let a = try #require(left.result()), b = try #require(fixed.result())
+        let a = try #require(left.result), b = try #require(fixed.result)
         #expect(a.sentences[0].left == 1 && a.sentences[0].erased == 0)
         #expect(b.sentences[0].left == 0 && b.sentences[0].erased == 1)
         #expect(abs((a.leftWrong + a.erased) * Double(target.count) - 1) < 1e-9)
@@ -48,7 +48,7 @@ struct TypingTestTests {
         var (run, target) = warmRun()
         type(&run, target, from: 90000)
         run.enter()
-        let sentence = try #require(run.result()).sentences[0]
+        let sentence = try #require(run.result).sentences[0]
         #expect(sentence.ms == Double(target.count - 1) * 100)
         #expect(abs(sentence.wordsPerMinute - 120) < 1e-9)
     }
@@ -59,7 +59,7 @@ struct TypingTestTests {
         type(&run, shouted, capsLock: true)
         #expect(run.capsLock && !run.handLooksShifted)
         run.enter()
-        let result = try #require(run.result())
+        let result = try #require(run.result)
         #expect(result.sentences[0].left == 0 && result.capsLock == target.filter(\.isLetter).count)
     }
 
@@ -100,17 +100,6 @@ struct TypingTestTests {
         #expect(run.finished.count == 1 && run.finished[0].erased == 3)
         type(&run, run.target + "\n")
         #expect(run.ended && run.line == nil)
-    }
-
-    @Test func theReportCountsEachWrongFingerAndLeavesThumbsOut() throws {
-        var (run, target) = warmRun()
-        type(&run, target, keys: true)
-        for (i, character) in target.enumerated() { run.saw(character == "e" ? .ring : .index, key: String(character), macMs: Double(i) * 100 + 3) }
-        run.enter()
-        let result = try #require(run.result { $0 == " " ? .thumb : .index })
-        let e = target.filter { $0 == "e" }.count
-        #expect(result.wrongFingers == [TypingTest.Mistake(key: "E", seen: "ring", meant: "index", times: e)])
-        #expect(result.fingerPresses == target.filter { $0 != " " }.count && result.fingersSeen == result.fingerPresses)
     }
 
     @Test func sentencesComeBackOnlyWhenAllHaveBeenTyped() {

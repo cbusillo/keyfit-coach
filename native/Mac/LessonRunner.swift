@@ -67,6 +67,7 @@ extension Station {
         }
         let progress = loadLessonProgress()
         lessonStartProgress = progress
+        clearFingerLog()
         lessonCallout = ""
         refreshLessonLevel(progress)
         let open = Lessons.openStages(stages, progress: progress)
@@ -99,6 +100,7 @@ extension Station {
     /// A key went down while a lesson runs.
     func lessonKey(_ key: String, at: Double) {
         guard lessonRun != nil else { return }
+        logFinger(key, at: at)
         let before = lessonRun!.trials.count
         let finished = lessonRun!.press(key, at: at)
         if finished, var trial = lessonRun!.trials.last, lessonRun!.trials.count > before {
@@ -135,9 +137,12 @@ extension Station {
             let run = lessonRun!
             saveLessonProgress(run.progress)
             lessonStep = "Set done. " + endLessonSet(run)
-            lessonRun = nil
+            // The hands at the last presses are still on their way.
             targetColors = [:]
             setTargets([])
+            try? await Task.sleep(for: .milliseconds(KeyboardPlacement.handLagMs + 500))
+            lessonRun = nil
+            if let fingers = reviewFingers(spots: splitSpots, halves: true, of: "lesson") { lessonStep += " " + fingers.line }
         }
     }
 

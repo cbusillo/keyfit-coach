@@ -125,6 +125,8 @@ final class Station {
     @ObservationIgnored private(set) var recentFingers: [(call: FingerCall, macMs: Double)] = []
     /// The headset's hands over the last few seconds while the test runs, per side, in Mac time (ThumbHands).
     @ObservationIgnored var thumbFrames: [HandSides.Side: [ThumbHands.Frame]] = [:]
+    /// The hands at each press of the lesson or typing test under way (FingerLog.swift).
+    @ObservationIgnored var fingerLog: [FingerReview.Press] = []
     /// Practice mode while a test runs (PracticeMode.swift): whether the keyboard says it is on, the task that keeps
     /// asking for it, and why it is not on when it should be.
     var keysHeld = false
@@ -865,7 +867,6 @@ final class RecorderBox: @unchecked Sendable {
 extension Station {
     func fingerSeen(_ call: FingerCall, macMs: Double) {
         let expected = finger(of: call.key)
-        typingFinger(call, macMs: macMs)
         recentFingers.append((call, macMs))
         if recentFingers.count > 20 { recentFingers.removeFirst(recentFingers.count - 20) }
         guard let data = try? JSONEncoder().encode(call), var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any]

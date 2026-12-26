@@ -101,14 +101,6 @@ public enum TypingTest {
         public var wordsPerMinute: Double { ms > 0 ? Double(max(0, typed.count - 1)) / 5 / (ms / 60000) : 0 }
     }
 
-    /// A right press on a split-keyboard key, with the finger the headset saw.
-    struct Press: Equatable, Sendable {
-        var character: Character
-        var key: String
-        var macMs: Double
-        var seen: Finger?
-    }
-
     public struct Run: Sendable {
         public let numbers: [Int]
         public private(set) var finished: [Sentence] = []
@@ -121,7 +113,6 @@ public enum TypingTest {
         private var erased = 0
         private var firstAt: Double?
         private var lastAt = 0.0
-        private var presses: [Press] = []
 
         public init(numbers: [Int]) {
             self.numbers = numbers
@@ -142,15 +133,11 @@ public enum TypingTest {
             early = false
         }
 
-        /// `key` is the split keyboard's key, for the finger report.
-        public mutating func type(_ character: Character, capsLock: Bool = false, key: String? = nil, at: Double) {
+        public mutating func type(_ character: Character, capsLock: Bool = false, at: Double) {
             guard !ended else { return }
             touched(at: at)
             self.capsLock = capsLock
             typed.append((character, capsLock))
-            if let key, !warmingUp, right.last == true {
-                presses.append(Press(character: character, key: key, macMs: at))
-            }
         }
 
         /// Backspace, or with `word` the whole last word.
@@ -194,49 +181,17 @@ public enum TypingTest {
 
         public mutating func stop() { ended = true }
 
-        /// The finger the headset saw press a key; it arrives a little after the press.
-        public mutating func saw(_ finger: Finger, key: String, macMs: Double) {
-            guard let at = presses.lastIndex(where: { $0.key == key && abs($0.macMs - macMs) <= 50 }) else { return }
-            presses[at].seen = finger
-        }
-
-        /// The result over the scored sentences; nil before any. `meant` gives the finger a key belongs to. Thumb
-        /// keys are left out of the finger report: the headset's finger call has only been measured on finger keys.
-        public func result(meant: (String) -> Finger? = { _ in nil }) -> Result? {
+        /// The result over the scored sentences; nil before any.
+        public var result: Result? {
             let sentences = Array(finished.dropFirst(TypingTest.warmUps))
-            guard !sentences.isEmpty else { return nil }
-            let fingerPresses = presses.filter { meant($0.key) != nil && meant($0.key) != .thumb }
-            var wrong: [Mistake] = []
-            for press in fingerPresses {
-                guard let seen = press.seen, let owner = meant(press.key), seen != owner else { continue }
-                let key = press.character.uppercased()
-                if let at = wrong.firstIndex(where: { $0.key == key && $0.seen == "\(seen)" }) {
-                    wrong[at].times += 1
-                } else {
-                    wrong.append(Mistake(key: key, seen: "\(seen)", meant: "\(owner)", times: 1))
-                }
-            }
-            return Result(
-                sentences: sentences, fingerPresses: fingerPresses.count, fingersSeen: fingerPresses.filter { $0.seen != nil }.count,
-                wrongFingers: wrong.sorted { ($1.times, $0.key) < ($0.times, $1.key) }
-            )
+            return sentences.isEmpty ? nil : Result(sentences: sentences)
         }
-    }
-
-    public struct Mistake: Codable, Equatable, Sendable {
-        public var key: String
-        public var seen: String
-        public var meant: String
-        public var times: Int
     }
 
     public struct Result: Codable, Equatable, Sendable {
         public var sentences: [Sentence]
-        /// Right presses on finger keys, and how many of them the headset saw a finger on clearly.
-        public var fingerPresses: Int
-        public var fingersSeen: Int
-        /// Which keys the wrong finger seemed to press, most often first.
-        public var wrongFingers: [Mistake]
+        /// Which fingers were used, from the headset.
+        public var fingers: FingerReview.Result?
 
         /// Speed over the whole test, time spent fixing included.
         public var wordsPerMinute: Double {
@@ -257,17 +212,6 @@ public enum TypingTest {
         public var line: String {
             String(format: "%.0f words a minute. Mistakes: %.1f%% left in, %.1f%% erased.", wordsPerMinute, leftWrong * 100, erased * 100)
                 + (capsLock > 0 ? " Caps Lock was on for \(capsLock) letters; those are not counted as mistakes." : "")
-        }
-
-        /// What the headset saw, never surer than it was: its finger calls are not proven on wrong fingers yet.
-        public var fingerLine: String {
-            guard fingerPresses > 0 else { return "" }
-            guard fingersSeen > 0 else { return "Fingers were not checked: the headset did not see any press clearly." }
-            let checked = "The headset saw \(fingersSeen) of \(fingerPresses) letter presses clearly"
-            guard !wrongFingers.isEmpty else { return checked + ", all with the right finger." }
-            let shown = wrongFingers.prefix(5).map { "\($0.key) with your \($0.seen) finger \($0.times)× (meant for \($0.meant))" }
-            let more = wrongFingers.count > 5 ? ", and \(wrongFingers.count - 5) more" : ""
-            return checked + ". It thinks you pressed " + shown.joined(separator: ", ") + more + "."
         }
     }
 

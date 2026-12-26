@@ -50,6 +50,7 @@ extension Station {
         typingResult = nil
         holdResult = ""
         typingShifts = []
+        clearFingerLog()
         let ownsSession = recorder == nil
         startSession()
         var random = SystemRandomNumberGenerator()
@@ -82,6 +83,7 @@ extension Station {
         default:
             guard !event.isARepeat, let character = event.characters?.first, character.isASCII, character >= " ", character != "\u{7F}" else { break }
             typingRun?.type(character, capsLock: event.modifierFlags.contains(.capsLock), at: at)
+            logFinger(character.lowercased(), at: at)
         }
         return false
     }
@@ -89,6 +91,7 @@ extension Station {
     /// A split-keyboard key during its test.
     func typingKey(row: Int, col: Int, pressed: Bool, at: Double) {
         guard typingRun != nil, typingSetup?.keyboard == .split else { return }
+        if pressed { logFinger("\(row),\(col)", at: at) }
         let key = "\(row),\(col)", name = label(row: row, col: col, layer: 0)
         switch name.components(separatedBy: " / ").first ?? name {
         case "Shift": if pressed { typingShifts.insert(key) } else { typingShifts.remove(key) }
@@ -96,20 +99,8 @@ extension Station {
         case "Enter": if pressed { typingRun?.enter() }
         case let label:
             guard pressed, let character = TypingTest.character(label: label, shift: !typingShifts.isEmpty) else { return }
-            typingRun?.type(character, key: key, at: at)
+            typingRun?.type(character, at: at)
         }
-    }
-
-    /// The headset's call for a press. Only a fairly sure one counts, as in the lessons; it shows in the result, not
-    /// during the test.
-    func typingFinger(_ call: FingerCall, macMs: Double) {
-        guard call.confidence >= Lessons.fingerNoteConfidence else { return }
-        typingRun?.saw(call.finger, key: call.key, macMs: macMs)
-    }
-
-    func finger(of key: String) -> Finger? {
-        let parts = key.split(separator: ",").compactMap { Int($0) }
-        return parts.count == 2 ? wiring?.finger(row: parts[0], col: parts[1]) : nil
     }
 
     private func typingClock() async {
@@ -126,7 +117,12 @@ extension Station {
         guard let run = typingRun, let setup = typingSetup else { return }
         typingRun = nil
         typingSetup = nil
-        if let result = run.result(meant: finger(of:)) { save(result, setup: setup) }
+        let fingers = reviewFingers(spots: setup.keyboard == .logi ? FingerReview.ordinaryKeyboard : splitSpots, halves: setup.keyboard == .split,
+                                    of: "\(setup.keyboard.rawValue) test")
+        if var result = run.result {
+            result.fingers = fingers
+            save(result, setup: setup)
+        }
         if setup.ownsSession, recorder?.folder.lastPathComponent == setup.session { stopSession() }
     }
 
@@ -159,7 +155,7 @@ extension Station {
     /// The words above the sentence while it is typed, and the result after.
     var typingStep: String {
         guard let run = typingRun else {
-            return typingResult.map { [$0.line, $0.fingerLine].filter { !$0.isEmpty }.joined(separator: " ") } ?? ""
+            return typingResult.map { [$0.line, $0.fingers?.line ?? ""].filter { !$0.isEmpty }.joined(separator: " ") } ?? ""
         }
         if run.ended { return "Done. Working out the result." }
         let place = run.warmingUp ? "Warm-up \(run.finished.count + 1) of \(TypingTest.warmUps)"
