@@ -120,6 +120,21 @@ private func waitFor(seconds: Double = 10, _ condition: () -> Bool) async -> Boo
 }
 
 struct CaptureSettingsDecodingTests {
+    /// Breaks when the camera above the keys does not get its taller picture, another camera loses its own, or a camera without the shape gets none.
+    @Test func thePictureHasTheShapeAskedFor() {
+        let formats = [(1280, 720, 240.0), (1440, 1080, 60), (1920, 1080, 240), (1920, 1440, 60), (3840, 2160, 60), (4032, 3024, 30)].map { CaptureSettings.Format(width: $0, height: $1, maxFps: $2) }
+        func size(_ settings: CaptureSettings, _ formats: [CaptureSettings.Format]) -> [Int]? { settings.pick(formats, width: 1920).map { [formats[$0].width, formats[$0].height] } }
+        var settings = CaptureSettings()
+        #expect(size(settings, formats) == [1920, 1080])
+        settings.tall = true
+        #expect(size(settings, formats) == [1920, 1440])
+        // Quick enough comes before the shape.
+        settings.framesPerSecond = 120
+        #expect(size(settings, formats) == [1920, 1080])
+        settings.framesPerSecond = 30
+        #expect(size(settings, [formats[0]]) == [1280, 720] && settings.pick([], width: 1920) == nil)
+    }
+
     /// Breaks when a camera comes back aimed another way than it was left, or with an experiment's exposure.
     @Test func aCameraComesBackAsItWasAimed() {
         let used = CaptureSettings(arguments: ["-lens", "ultraWide", "-zoom", "1.3", "-fps", "60", "-previewWidth", "800", "-shutter", "0.01", "-iso", "400"])

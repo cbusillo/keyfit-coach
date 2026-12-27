@@ -105,6 +105,8 @@ public struct FrameRecord: Codable, Equatable, Sendable {
     public var window: String?
     /// The tracker that found these hands, "mediaPipe" or "neural"; nil from sessions before there were two.
     public var engine: String?
+    /// The picture's width over its height; nil from devices and sessions from before it was sent, all of them 16:9.
+    public var aspect: Double?
 
     public init(
         captureS: Double, wallMs: Double, trackMs: Double, exposureMs: Double, thumb: ThumbPosture?, handScore: Double?,
