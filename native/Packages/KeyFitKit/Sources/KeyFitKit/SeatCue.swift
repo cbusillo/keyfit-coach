@@ -53,6 +53,14 @@ public struct GoodSeat: Codable, Equatable, Sendable {
     public var earSureness: Double?
     /// Where the elbow was, across and down in widths of the picture; nil from before it was kept.
     public var elbow: [Double]?
+    /// How the camera was aimed. Everything here is a place in its picture, so at another lens or zoom it says nothing.
+    public var lens: CaptureSettings.Lens?
+    public var zoom: Double?
+
+    public func fits(_ settings: CaptureSettings?) -> Bool {
+        guard let lens, let zoom, let settings else { return true }
+        return settings.lens == lens && abs(settings.zoom - zoom) < 0.01
+    }
 
     /// Before anyone has shown anything. Leaning is from labelled pictures of two lessons; the others lie well outside how far someone sitting
     /// well strayed in them, 3 of 100 upper arms.

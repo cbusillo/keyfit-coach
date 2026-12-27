@@ -34,7 +34,7 @@ extension Station {
     /// The good zones for the live side picture; nil where they would mislead: while a position is being set, after the camera has moved, or in a headset
     /// without a position of its own.
     func zones(for row: DeviceRow) -> SeatZones? {
-        guard showsZones, seatPrompt == nil, !row.moved, canJudgeSeat, let good = goodSeat, let role = row.role, !role.watchesHands, let body = row.body else { return nil }
+        guard showsZones, seatPrompt == nil, !row.moved, canJudgeSeat, let good = goodSeat, let role = row.role, !role.watchesHands, good.fits(row.camera?.settings), let body = row.body else { return nil }
         return SeatZones(good: good, camera: role, body: body, wristUp: body.wristUpDegrees(hands: row.pictureHands.map(\.landmarks), camera: role))
     }
 
@@ -106,7 +106,7 @@ extension Station {
                 cueReady = true
                 // The hands are on the keys by now. Elsewhere in the picture than when the position was shown, the camera or the keyboard has moved.
                 let at = hands.isEmpty ? nil : [0, 1].map { i in hands.map { $0[i] }.sorted()[hands.count / 2] }
-                let good = goodSeat.flatMap { good in at.map(good.holds) != true || row.moved ? nil : good }
+                let good = goodSeat.flatMap { good in at.map(good.holds) != true || row.moved || !good.fits(row.camera?.settings) ? nil : good }
                 acceptView(row)
                 recorder?.note("seat", ["shown": goodSeat != nil, "used": good != nil, "hand": at ?? NSNull(), "headset": wearsHeadset, "waitMs": seatWaitMs])
                 cue = SeatCue(camera: role, good: good, lastsMs: seatWaitMs)

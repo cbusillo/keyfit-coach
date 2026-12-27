@@ -25,3 +25,12 @@ import Testing
     // Both kinds were met.
     #expect(spoke > 100 && quiet > 100)
 }
+
+/// Breaks when a saved position is used on a picture at another zoom, where every place in it is wrong.
+@Test func aPositionIsForOneLensAndZoom() {
+    var good = GoodSeat(view: SideView(ear: 0.5, shoulder: 0.5, upperArm: 0.2), hand: [0, 0], limits: [:])
+    let aimed = CaptureSettings(arguments: ["-lens", "ultraWide", "-zoom", "1.3"])
+    #expect(good.fits(aimed))
+    (good.lens, good.zoom) = (aimed.lens, aimed.zoom)
+    #expect(good.fits(aimed) && !good.fits(CaptureSettings(arguments: ["-lens", "ultraWide", "-zoom", "1"])) && !good.fits(CaptureSettings(arguments: ["-zoom", "1.3"])))
+}

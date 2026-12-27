@@ -169,6 +169,7 @@ extension Station {
             return
         }
         if !elbows.isEmpty { good.elbow = [0, 1].map { i in elbows.map { $0[i] }.sorted()[elbows.count / 2] } }
+        (good.lens, good.zoom) = (row.camera?.settings.lens, row.camera?.settings.zoom)
         save(good, headset: seatWithHeadset)
         append(["run": run, "saved": true, "headset": seatWithHeadset, "skipped": seatSkipped.map(\.rawValue), "limits": good.limits, "unclear": unclear.map(\.rawValue)], to: "seat-examples.jsonl")
         let names: [Seat: String] = [.leaning: "leaning in", .slouching: "slouching", .shouldersUp: "shoulders up"]
