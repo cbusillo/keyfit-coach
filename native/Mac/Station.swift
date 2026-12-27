@@ -1113,7 +1113,7 @@ final class Station {
     /// `status.json` in the sessions folder: each device's status line, so an agent can read what the window shows.
     func writeStatus() {
         let devices: [[String: Any]] = rows.map { row in
-            var fields: [String: Any] = ["name": row.key.name, "status": row.status, "connected": row.connected]
+            var fields: [String: Any] = ["name": row.key.name, "status": row.status, "connected": row.connected, "tilt": row.pictureTilt ?? NSNull()]
             if let clock = row.clock { fields["clockErrorMs"] = clock.errorMs }
             if let camera = row.camera { fields["running"] = camera.running }
             fields["hands"] = row.hands.map { hand -> String in
