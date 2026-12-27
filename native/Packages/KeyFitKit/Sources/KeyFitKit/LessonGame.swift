@@ -122,6 +122,8 @@ extension Lessons {
         /// The share of the time the head was over the shoulder, and in the lesson before; nil when it could not be told.
         public var headOver: Double?
         public var headOverBefore: Double?
+        /// The ear was behind hair, so nothing is said of the head.
+        public var hidEar: Bool?
         /// How often the head went down to the keys; nil when it could not be told.
         public var lookedDown: Int?
         /// The wrong finger used most, in a few words; nil when there was none to speak of, or it could not be told.

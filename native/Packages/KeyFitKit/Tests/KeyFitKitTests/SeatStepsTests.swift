@@ -38,6 +38,24 @@ struct SeatStepsTests {
         #expect(short.lesson == nil)
     }
 
+    /// Breaks when a lesson with hair over the ear gives a number for the head, moves the steps, or passes without a word: a guessed ear once
+    /// made the head's share go from a tenth to most of a lesson.
+    @Test func aHiddenEarSaysNothingOfTheHead() {
+        let judge = SeatJudge(camera: .right, headLimit: SeatSteps.headLimit), steps = SeatSteps()
+        func look(_ ear: Double) -> SeatLook { SeatLook(view: SideView(ear: 0.5, shoulder: 0.5, upperArm: 0.18, earDown: 0.1, shoulderDown: 0.2), ear: ear, elbow: 95, forearm: 0) }
+        func tally(_ ears: [Double]) -> SeatSteps.Tally {
+            var tally = SeatSteps.Tally()
+            for ear in ears { _ = tally.add(head: judge.head(look(ear)), off: [:], steps: steps) }
+            return tally
+        }
+        let hidden = tally(Array(repeating: 0.63, count: 170) + Array(repeating: 0.8, count: 10))
+        #expect(hidden.lesson == nil && hidden.hidesEar)
+        let seen = tally(Array(repeating: 0.8, count: 80) + Array(repeating: 0.63, count: 100))
+        #expect(seen.lesson?.looks == 80 && !seen.hidesEar)
+        // Over before it could tell: not hair.
+        #expect(!tally(Array(repeating: 0.63, count: 20)).hidesEar)
+    }
+
     /// Breaks when a part not being learned is pointed at, or the head waits for the wider limit.
     @Test func onlyThePartBeingLearnedIsShown() {
         var cue = SeatCue(only: .headBack), judge = SeatJudge(camera: .right, headLimit: SeatSteps.headLimit)

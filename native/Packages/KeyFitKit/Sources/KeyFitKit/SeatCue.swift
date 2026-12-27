@@ -188,8 +188,9 @@ public struct SeatJudge: Sendable {
         self.headLimit = headLimit
     }
 
-    /// The head, in degrees, where the ear is seen well enough.
-    public func head(_ look: SeatLook) -> Double? { look.ear >= BodyPoints.earGuessed ? look.view.headDegrees(forward: forward) : nil }
+    /// The head, in degrees, for what is said of a whole lesson: only where the ear is in sight. Behind hair its place is a guess, and the guess moves with
+    /// the hair from one lesson to the next.
+    public func head(_ look: SeatLook) -> Double? { look.ear >= BodyPoints.earInSight ? look.view.headDegrees(forward: forward) : nil }
 
     /// Someone typing: it learns from the look as well.
     public mutating func add(_ look: SeatLook, ms: Double) -> [SeatFix: Double] {

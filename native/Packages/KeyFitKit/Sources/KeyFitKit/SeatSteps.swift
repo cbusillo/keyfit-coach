@@ -60,15 +60,16 @@ public struct SeatSteps: Equatable, Sendable {
     /// Counts a lesson as it goes.
     public struct Tally: Sendable {
         private var heads: [Double] = []
+        private var hidden = 0
         private var others: [SeatFix: (off: Int, of: Int)] = [:]
         private var latest: [Bool] = []
         public private(set) var wentBack = false
 
         public init() {}
 
-        /// `head`: degrees, nil when the ear is not seen; `off`: what SeatJudge says. True when the part being learned has slipped for good, once a lesson.
+        /// `head`: degrees, nil when the ear is not in sight; `off`: what SeatJudge says. True when the part being learned has slipped for good, once a lesson.
         public mutating func add(head: Double?, off: [SeatFix: Double], steps: SeatSteps) -> Bool {
-            if let head { heads.append(head) }
+            if let head { heads.append(head) } else { hidden += 1 }
             for (fix, value) in off where fix != .headBack { others[fix] = ((others[fix]?.off ?? 0) + (value >= 1 ? 1 : 0), (others[fix]?.of ?? 0) + 1) }
             guard let now = steps.part == .headBack ? head.map({ $0 > SeatSteps.headLimit }) : off[steps.part].map({ $0 >= 1 }) else { return false }
             latest = (latest + [now]).suffix(SeatSteps.slipLooks)
@@ -76,6 +77,9 @@ public struct SeatSteps: Equatable, Sendable {
             wentBack = true
             return true
         }
+
+        /// Too little of the head could be told, and most of the time because the ear was not in sight.
+        public var hidesEar: Bool { lesson == nil && hidden >= SeatSteps.enough && hidden > heads.count }
 
         /// nil when too little was seen.
         public var lesson: SeatLesson? {
