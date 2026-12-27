@@ -51,7 +51,8 @@ extension Station {
 
     func holdKey(_ key: String, pressed: Bool, at: Double) {
         guard holdRun != nil else { return }
-        if holdRun!.key(key, pressed: pressed, at: at), let trial = holdRun!.trials.last {
+        let right = holdRun!.key(key, pressed: pressed, at: at)
+        if right, let trial = holdRun!.trials.last {
             let index = holdRun!.trials.count - 1, question = holdRun!.question, run = holdRunID
             Task { [weak self] in
                 // The press shows in the headset's hands a little later.
@@ -72,7 +73,7 @@ extension Station {
                 return
             }
         }
-        showHoldStep()
+        showHoldStep(pressed: right ? key : nil)
     }
 
     private func measureHoldWrist(_ trial: HoldTest.Trial, index: Int, question: HoldTest.Question) {
@@ -107,9 +108,9 @@ extension Station {
     }
 
     /// The lit keys are the whole instruction.
-    private func showHoldStep() {
+    private func showHoldStep(pressed: String? = nil) {
         targetColors = [:]
-        setTargets(holdRun?.lit ?? [])
+        light(holdRun?.lit ?? [], pressed: pressed) { [weak self] in if self?.holdRun != nil { self?.showHoldStep() } }
     }
 
     var holdStep: String { holdRun == nil ? holdResult : "" }

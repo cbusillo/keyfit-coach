@@ -30,7 +30,8 @@ extension Station {
 
     func arrowKey(_ key: String, pressed: Bool, at: Double) {
         guard arrowRun != nil else { return }
-        if let press = arrowRun!.key(key, pressed: pressed, at: at) {
+        let right = arrowRun!.key(key, pressed: pressed, at: at)
+        if let press = right {
             let index = arrowRun!.presses.count - 1, run = arrowRunID
             Task { [weak self] in
                 // The press shows in the headset's hands a little later.
@@ -39,7 +40,7 @@ extension Station {
                 arrowSeen[index] = lookAtArrow(press)
             }
         }
-        guard let run = arrowRun, run.current == nil else { return showArrowStep() }
+        guard let run = arrowRun, run.current == nil else { return showArrowStep(pressed: right?.key) }
         // Over: Stop can no longer lose it while the last hands arrive.
         finishing = true
         stopArrowTest()
@@ -76,14 +77,14 @@ extension Station {
               var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         fields["at"] = ISO8601DateFormatter().string(from: Date())
         fields["session"] = recorder?.folder.lastPathComponent ?? NSNull()
-        fields["rules"] = "every key lit; three in a row from one set, sets mixed; Space held"
+        fields["rules"] = "every key lit; three in a row from one set, sets mixed; Space held; never the key just pressed"
         append(fields, to: "arrow-tests.jsonl")
     }
 
     /// The lit key is the whole instruction.
-    private func showArrowStep() {
+    private func showArrowStep(pressed: String? = nil) {
         targetColors = [:]
-        setTargets(arrowRun?.lit ?? [])
+        light(arrowRun?.lit ?? [], pressed: pressed) { [weak self] in if self?.arrowRun != nil { self?.showArrowStep() } }
     }
 
     var arrowStep: String { arrowRun == nil ? arrowResult : "" }

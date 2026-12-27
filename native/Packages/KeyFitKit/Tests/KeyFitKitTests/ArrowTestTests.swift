@@ -8,7 +8,7 @@ struct ArrowTestTests {
 
     private func start() -> ArrowTest.Run {
         var random = SystemRandomNumberGenerator()
-        return ArrowTest.Run(choices: choices, home: "home", hold: "space", using: &random)
+        return ArrowTest.Run(choices: choices, home: "j", hold: "space", using: &random)
     }
 
     /// A whole run, Space held throughout, each key taking `ms(choice, key)`.
@@ -17,7 +17,7 @@ struct ArrowTestTests {
         _ = run.key("space", pressed: true, at: at)
         while let now = run.current {
             at += 100
-            for pressed in [true, false] { _ = run.key("home", pressed: pressed, at: at) }
+            for pressed in [true, false] { _ = run.key("j", pressed: pressed, at: at) }
             for key in now.keys {
                 #expect(run.lit == [key])
                 if slip(now.choice) { for pressed in [true, false] { _ = run.key("other", pressed: pressed, at: at) } }
@@ -33,12 +33,12 @@ struct ArrowTestTests {
     @Test func spaceMustBeHeldAndEachRowStartsFromHome() throws {
         var run = start()
         let key = try #require(run.current).keys[0]
-        #expect(Set(run.lit) == ["home", "space"])
-        for pressed in [true, false] { _ = run.key("home", pressed: pressed, at: 0) }
-        #expect(Set(run.lit) == ["home", "space"])
+        #expect(Set(run.lit) == ["j", "space"])
+        for pressed in [true, false] { _ = run.key("j", pressed: pressed, at: 0) }
+        #expect(Set(run.lit) == ["j", "space"])
         _ = run.key("space", pressed: true, at: 1)
-        #expect(run.lit == ["home"])
-        for pressed in [true, false] { _ = run.key("home", pressed: pressed, at: 2) }
+        #expect(run.lit == ["j"])
+        for pressed in [true, false] { _ = run.key("j", pressed: pressed, at: 2) }
         #expect(run.lit == [key])
         // Space let go: it lights again, and the key is no slip without it.
         _ = run.key("space", pressed: false, at: 3)
@@ -51,7 +51,7 @@ struct ArrowTestTests {
         #expect(wrong == nil && run.slipped == "wrong")
         let right = run.key(key, pressed: true, at: 12)
         let press = try #require(right)
-        #expect(press.ms == 10 && press.slips == 1 && press.from == "home")
+        #expect(press.ms == 10 && press.slips == 1 && press.from == "j")
     }
 
     @Test func everySetAndKeyGetsTheSame() {
@@ -61,7 +61,7 @@ struct ArrowTestTests {
                 let keys = plan.filter { $0.choice == i }.flatMap(\.keys)
                 #expect(keys.count == 24 && choice.keys.allSatisfy { key in keys.filter { $0 == key }.count == 6 })
             }
-            #expect(plan.allSatisfy { row in zip(row.keys, row.keys.dropFirst()).allSatisfy { $0 != $1 } })
+            #expect(start().plan.allSatisfy { row in row.keys[0] != "j" && zip(row.keys, row.keys.dropFirst()).allSatisfy { $0 != $1 } })
         }
     }
 

@@ -29,6 +29,7 @@ Every activity tests one thing, named in its code, and its screen follows from t
 - One place to look. Never the words and the lit key as two instructions at once.
 - What no lit key can show, such as nudging the ball, is said in one line until it has been done once.
 - A slip shows in red where the eyes already are: in the word as typed, or right beside a single letter.
+- A test of reach never lights the key just pressed. Where it cannot be helped, the light goes clearly off first and the clock starts when it is back.
 - Nothing changes silently. If something has to change, the activity ends first.
 - Showing a new key for the first time is teaching, not testing. It lights at once, and those tries are not counted.
 

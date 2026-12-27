@@ -62,12 +62,13 @@ public enum ArrowTest {
             self.choices = choices
             self.home = home
             self.hold = hold
-            /// Each key of the set as often as the others, and never twice in a row.
+            /// Each key of the set as often as the others, and never the one just pressed, the start key included: lit again, it takes a moment to see that it is
+            /// asked for a second time (December 27: 0.71 seconds against 0.58).
             func rows(_ choice: Int, _ count: Int) -> [[String]] {
                 while true {
                     var left = Array(repeating: choices[choice].keys, count: (count * ArrowTest.inARow + 3) / 4).flatMap { $0 }.shuffled(using: &random)
                     let made = (0 ..< count).map { _ in (0 ..< ArrowTest.inARow).map { _ in left.removeLast() } }
-                    if made.allSatisfy({ row in zip(row, row.dropFirst()).allSatisfy { $0 != $1 } }) { return made }
+                    if made.allSatisfy({ row in row[0] != home && zip(row, row.dropFirst()).allSatisfy { $0 != $1 } }) { return made }
                 }
             }
             // One row of each to begin with, which are not counted.

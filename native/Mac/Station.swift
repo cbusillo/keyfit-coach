@@ -306,6 +306,7 @@ final class Station {
     /// The arrow comparison while it runs (ArrowTestRunner.swift), and its last result.
     var arrowRun: ArrowTest.Run?
     @ObservationIgnored var arrowRunID = 0
+    @ObservationIgnored var darkUntilMs = 0.0
     @ObservationIgnored var arrowSeen: [Int: (wristMm: Double?, finger: String?)] = [:]
     /// A finished lesson or hold test whose last hands are still on their way: its result is not in yet, and nothing else starts.
     var finishing = false
@@ -452,6 +453,18 @@ final class Station {
         targets = Set(keys)
         otherTargets = Set(others)
         targetLabels = labels
+    }
+
+    /// Lights keys to be followed. One that was just pressed goes dark for a moment first, or nobody could see that it is wanted again.
+    func light(_ keys: [String], pressed key: String?, again: @escaping @MainActor () -> Void) {
+        if let key, keys.contains(key) {
+            darkUntilMs = Self.nowMs + 400
+            Task {
+                try? await Task.sleep(for: .milliseconds(410))
+                again()
+            }
+        }
+        setTargets(Self.nowMs < darkUntilMs ? [] : keys)
     }
 
     /// Tells each camera tracking press windows about a key press, on that camera's own clock.
