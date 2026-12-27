@@ -24,10 +24,10 @@ class HalfWiring:
 WIRING = {
     "right": HalfWiring(finger_rows=[12, 11, 10, 9], finger_cols=[1, 2, 3, 4, 5, 6], thumbs=[(13, col) for col in range(6)]),
     "left": HalfWiring(
-        # The 310 degree key (Tab) was column 4 until Dec 26 2026, when its board was moved to the free place after it.
+        # Moved to free places on Dec 26 2026: the 10 degree key (Space) from (5, 6), the 310 degree key (Tab) from (6, 4).
         finger_rows=[5, 4, 3, 2],
         finger_cols=[5, 4, 3, 2, 1, 0],
-        thumbs=[(5, 6)] + [(6, col) for col in [5, 3, 2, 1, 0]],
+        thumbs=[(4, 6)] + [(6, col) for col in [5, 3, 2, 1, 0]],
     ),
 }
 

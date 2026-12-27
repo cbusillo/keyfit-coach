@@ -662,6 +662,11 @@ final class Station {
         defer { keymapBusy = false }
         do {
             let layout = try firmwareLayout()
+            // A key moved in the files is drawn and lit in its new place at once.
+            if let wiring, wiring != layout.wiring {
+                loadDrawing()
+                loadLEDMap()
+            }
             let shape = (rows: layout.keymap.layers[0].count, cols: layout.keymap.layers[0][0].count)
             let live = try await Task.detached { try ViaKeyboard.readKeymap(rows: shape.rows, cols: shape.cols) }.value
             let differences = KeyDifference.between(live: live, files: layout.keymap, names: layout.names, wiring: layout.wiring)
