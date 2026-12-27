@@ -65,6 +65,25 @@ None of them is about two neighboring fingers mixed up on a keyboard. This is th
 - That is written beside the test before the first day. A tie changes nothing.
 - Days are what is counted, not presses: the presses of one day are not independent of each other. The numbers of days are KeyFit's own.
 
+## Anything done with the headset on
+
+- All of it is in the headset: every step shown large, near the hands and never over them, and spoken there. No window in the way of the desk.
+- Nothing needs the Mac's keyboard or screen, and nothing on the Mac takes the focus.
+- It goes on by itself once a hand is held still. Where something has to be set up, there is a large Next to pinch, or "next" said aloud.
+- No number is read or typed. What has to be known is built into a thing he can lay a hand on, checked beforehand with the headset off.
+- As few steps as can still pass or fail.
+
+## Before asking anyone for a run
+
+A run that needs a person is asked for once, and only after it has been gone through without them:
+
+- every screen and every way on, in the simulator, with pictures of each
+- saved readings played through it, so each step starts, ends and moves on by itself; and played wrong: a hand out of view, a hand that will not keep still, a step skipped, the link dropping, another app coming to the front
+- the scoring, on made-up readings with known answers, a pass and a fail
+- on the real device, whatever can be seen without wearing or holding it
+
+Then it is said what was gone through and what cannot be known without them. "Ready" means that list is done. This came of a run on December 27 that waited two minutes for a key press nobody wearing a headset could give.
+
 ## How sitting is judged
 
 Against published guidance, never against a place in the picture. A place in the picture once called a moved chair a slouch, and a figure all in one color was read as the wrong part.
