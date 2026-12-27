@@ -19,7 +19,11 @@ final class HandModel {
     /// Changes whenever the space should be opened or closed again.
     private(set) var spaceRequest = 0
     private(set) var spaceOpen = false
-    @ObservationIgnored private var windowInFront = false
+    @ObservationIgnored private(set) var windowInFront = false
+    /// The system has said that the space is open; what is in it can appear before that, and even when it then fails.
+    var spaceStands = false
+    @ObservationIgnored private var asking: Task<Void, Never>?
+    @ObservationIgnored var askingForSpace = false
     private(set) var status = "Waiting to start."
     private(set) var linkNote = "Not approved on the Mac yet."
     let outbox = Outbox()
@@ -224,10 +228,23 @@ final class HandModel {
         reportTracking()
         report("space closed")
         // KeyFit may be in front again before the old space has quite closed; what asked for a new one then found this one still open.
-        Task { [weak self] in
-            for _ in 0 ..< 5 {
+        askAgain()
+    }
+
+    /// Right after the headset wakes the first try can fail.
+    func spaceFailed() {
+        note("the space could not open")
+        spaceOpen = false
+        askAgain()
+    }
+
+    private func askAgain() {
+        spaceStands = false
+        asking?.cancel()
+        asking = Task { [weak self] in
+            for _ in 0 ..< 10 {
                 try? await Task.sleep(for: .seconds(1))
-                guard let self, wantsTracking, !spaceOpen else { return }
+                guard !Task.isCancelled, let self, wantsTracking, !spaceStands else { return }
                 if windowInFront { spaceRequest += 1 }
             }
         }

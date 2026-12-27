@@ -39,7 +39,7 @@ struct KeyFitVisionApp: App {
                 }
             }
             .task(id: model.slopeCheck == nil) { await model.standPanel() }
-            .modifier(WindowAway(away: model.slopeCheck != nil, quietly: model.leavesQuietly) { model.phaseChanged("closed") })
+            .modifier(WindowAway(away: model.slopeCheck != nil && model.spaceStands, quietly: model.leavesQuietly, inFront: { model.windowInFront }) { model.phaseChanged("closed") })
             .onAppear { model.spaceOpened() }
             .onDisappear { model.spaceClosed() }
         }
@@ -51,14 +51,28 @@ struct KeyFitVisionApp: App {
 private struct WindowAway: ViewModifier {
     let away: Bool
     let quietly: Bool
+    let inFront: () -> Bool
     let closed: () -> Void
+    @State private var gone = false
     @Environment(\.dismissWindow) private var dismissWindow
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissImmersiveSpace) private var dismissSpace
 
     func body(content: Content) -> some View {
-        content.onChange(of: away, initial: true) { was, now in
-            if now { dismissWindow(id: HandModel.windowID); closed() } else if was, quietly { Task { await dismissSpace() } } else if was { openWindow(id: HandModel.windowID) }
+        content.task(id: away) {
+            if away {
+                // Closed while the system is still settling, right after a start, it takes the space along and leaves nothing on the screen.
+                repeat {
+                    try? await Task.sleep(for: .seconds(2))
+                    guard !Task.isCancelled else { return }
+                } while !inFront()
+                dismissWindow(id: HandModel.windowID)
+                gone = true
+                closed()
+            } else if gone {
+                gone = false
+                if quietly { await dismissSpace() } else { openWindow(id: HandModel.windowID) }
+            }
         }
     }
 }
@@ -118,11 +132,19 @@ struct StatusView: View {
         }
         .task(id: model.spaceRequest) {
             if model.wantsTracking, !model.spaceOpen {
-                switch await openSpace(id: HandModel.spaceID) {
-                case .opened: break
-                case .userCancelled: model.note("the space was declined on the headset")
-                case .error: model.note("the space could not open")
-                @unknown default: break
+                // Asked for twice at once, as when the window opens and comes to the front, the second is refused while the first is under way.
+                guard !model.askingForSpace else { return }
+                model.askingForSpace = true
+                // Not in this task: the next request would cancel it before the answer is in.
+                Task {
+                    let answer = await openSpace(id: HandModel.spaceID)
+                    model.askingForSpace = false
+                    switch answer {
+                    case .opened: model.spaceStands = true
+                    case .userCancelled: model.note("the space was declined on the headset")
+                    case .error: model.spaceFailed()
+                    @unknown default: break
+                    }
                 }
             } else if !model.wantsTracking, model.spaceOpen {
                 await dismissSpace()
