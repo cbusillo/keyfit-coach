@@ -30,7 +30,8 @@ public enum Link {
 
     /// TCP with TLS on a pre-shared key: only a peer holding this device's key can connect, and the stream is
     /// encrypted. Each device has its own key, named by its device ID.
-    public static func parameters(for key: LinkKey) -> NWParameters {
+    /// `direct` also allows Apple's device-to-device wireless.
+    public static func parameters(for key: LinkKey, direct: Bool = true) -> NWParameters {
         let tls = NWProtocolTLS.Options()
         let psk = HMAC<SHA256>.authenticationCode(for: Data(key.deviceID.utf8), using: SymmetricKey(data: key.secret))
         let pskData = Data(psk).withUnsafeBytes { DispatchData(bytes: $0) }
@@ -39,6 +40,9 @@ public enum Link {
         sec_protocol_options_append_tls_ciphersuite(
             tls.securityProtocolOptions, tls_ciphersuite_t(rawValue: UInt16(TLS_PSK_WITH_AES_128_GCM_SHA256))!
         )
+        // Every connection proves its key afresh: a resumed session was let in on an earlier one's, whatever key it brought.
+        sec_protocol_options_set_tls_resumption_enabled(tls.securityProtocolOptions, false)
+        sec_protocol_options_set_tls_tickets_enabled(tls.securityProtocolOptions, false)
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true
         tcp.enableKeepalive = true
@@ -47,7 +51,7 @@ public enum Link {
         tcp.keepaliveCount = 3
         tcp.connectionDropTime = 5
         let parameters = NWParameters(tls: tls, tcp: tcp)
-        parameters.includePeerToPeer = true
+        parameters.includePeerToPeer = direct
         return parameters
     }
 
@@ -261,6 +265,12 @@ public final class MacLink: @unchecked Sendable {
 
     public static let pingEvery: TimeInterval = 0.5
     public static let retryAfter: TimeInterval = 2
+    /// A try that has not connected by then is given up for the next.
+    static let giveUpAfter: TimeInterval = 6
+    /// The network first: over the device-to-device link an iPhone's pictures fell six seconds behind. That link is for when there is no
+    /// network between them, so only every third try in a row may take it.
+    static func mayGoDirect(failures: Int) -> Bool { failures % 3 == 2 }
+    private var failures = 0
 
     public init(key: LinkKey, endpoint: NWEndpoint? = nil) {
         self.key = key
@@ -294,9 +304,10 @@ public final class MacLink: @unchecked Sendable {
 
     private func connect() {
         guard running, stream == nil else { return }
-        let next = LinkStream<DeviceMessage, MacMessage>(NWConnection(to: endpoint, using: Link.parameters(for: key)))
+        let next = LinkStream<DeviceMessage, MacMessage>(NWConnection(to: endpoint, using: Link.parameters(for: key, direct: Self.mayGoDirect(failures: failures))))
         next.onReady = { [self] in
             connected = true
+            failures = 0
             clock = ClockEstimator()
             latestEstimate.withLock { published = nil }
             onConnection?(true, "connected")
@@ -318,12 +329,15 @@ public final class MacLink: @unchecked Sendable {
             stream = nil
             pinging?.cancel()
             pinging = nil
-            if connected { onConnection?(false, reason) }
+            if connected { onConnection?(false, reason) } else { failures += 1 }
             connected = false
             queue.asyncAfter(deadline: .now() + Self.retryAfter) { [self] in connect() }
         }
         stream = next
         next.start(on: queue)
+        queue.asyncAfter(deadline: .now() + Self.giveUpAfter) { [self, weak next] in
+            if let next, stream === next, !connected { next.cancel() }
+        }
     }
 
     private func startPinging() {

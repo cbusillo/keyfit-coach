@@ -138,3 +138,9 @@ struct CaptureSettingsDecodingTests {
         #expect(again == settings)
     }
 }
+
+/// Breaks when a device can end up on the slow device-to-device link at once, or can never use it where there is no network.
+@Test func theNetworkIsTriedBeforeTheDirectLink() {
+    #expect(!MacLink.mayGoDirect(failures: 0) && !MacLink.mayGoDirect(failures: 1))
+    #expect((0 ..< 6).contains { MacLink.mayGoDirect(failures: $0) })
+}
