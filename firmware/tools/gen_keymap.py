@@ -27,7 +27,7 @@ WIRING = {
         # Moved to free places on Dec 26 2026: the 10 degree key (Space) from (5, 6), the 310 degree key (Tab) from (6, 4).
         finger_rows=[5, 4, 3, 2],
         finger_cols=[5, 4, 3, 2, 1, 0],
-        thumbs=[(4, 6)] + [(6, col) for col in [5, 3, 2, 1, 0]],
+        thumbs=[(0, 6)] + [(6, col) for col in [5, 3, 2, 1, 0]],
     ),
 }
 

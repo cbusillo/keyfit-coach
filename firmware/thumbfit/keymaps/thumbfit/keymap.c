@@ -19,11 +19,11 @@ enum custom_keycodes { DRAG_SCROLL = QK_KB_0, SNIPE, SPD_DN, SPD_UP };
 // Raw matrix [row][col], 14 x 7, measured Dec 4 2026 (firmware/tools/gen_keymap.py writes this block).
 const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
   [_BASE] = { // outer columns: Shift bottom, Enter right home, Cmd Tab Esc left; 10 deg thumbs: Space (hold Nav), Backspace (hold Sym)
-    {XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    },
+    {XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , LT(_NAV, KC_SPC)},
     {XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    },
     {KC_LSFT , KC_Z    , KC_X    , KC_C    , KC_V    , KC_B    , XXXX    },
     {KC_LGUI , KC_A    , KC_S    , KC_D    , KC_F    , KC_G    , XXXX    },
-    {KC_TAB  , KC_Q    , KC_W    , KC_E    , KC_R    , KC_T    , LT(_NAV, KC_SPC)},
+    {KC_TAB  , KC_Q    , KC_W    , KC_E    , KC_R    , KC_T    , XXXX    },
     {KC_ESC  , KC_1    , KC_2    , KC_3    , KC_4    , KC_5    , XXXX    },
     {KC_ESC  , KC_LGUI , MO(_NAV), KC_LSFT , XXXX    , KC_TAB  , XXXX    },
     {XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    },

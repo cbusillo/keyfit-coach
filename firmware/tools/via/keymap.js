@@ -78,7 +78,8 @@ export function parseKeymap(source) {
     const layers = [];
     for (const block of source.matchAll(/\[(_\w+)] = \{[^\n]*\n([\s\S]*?)\n\s*},/g)) {
         const grid = [...block[2].matchAll(/\{([^{}]*)}/g)].map((row) =>
-            row[1].split(",").map((code) => code.trim()),
+            // Not the comma inside a key such as LT(_NAV, KC_SPC).
+            row[1].split(/,(?![^(]*\))/).map((code) => code.trim()),
         );
         layers[layerNames.indexOf(block[1])] = { name: block[1].slice(1), grid };
     }

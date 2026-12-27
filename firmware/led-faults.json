@@ -3,7 +3,7 @@
   "checked": "2026-12-06T17:06:27Z",
   "design": "074e5f65396a",
   "faulty": {
-    "40": "Space's LED since its key was moved on December 26; colours sent here or to 41 disturb the thumb strip",
+    "36": "Space's LED since its key was moved again on December 26: right by camera, alone and beside a bright LED; waits for a look by eye",
     "41": "The 10-degree key's LED: lit red or green it makes the faulty thumb piece next on the chain light in wrong colours (colour sweep and the Vision trial, December 6). Off at the Director's request.",
     "42": "v1 thumb piece: wrong colours and flicker under load (camera tests December 6, sessions 2026-12-06T16-31-40Z and 2026-12-06T17-06-27Z)",
     "43": "v1 thumb piece: wrong colours and flicker under load (camera tests December 6, sessions 2026-12-06T16-31-40Z and 2026-12-06T17-06-27Z)",
@@ -12,5 +12,5 @@
     "46": "v1 thumb piece: wrong colours and flicker under load (camera tests December 6, sessions 2026-12-06T16-31-40Z and 2026-12-06T17-06-27Z)",
     "47": "Tab's LED since its board was moved on December 26; not tested there yet"
   },
-  "note": "The left thumb keys' LEDs (40 to 47) stay dark until each has been seen right under load by eye and camera."
+  "note": "The left thumb keys' LEDs (36 and 42 to 47) and 41 stay dark until each has been seen right under load by eye and camera."
 }
