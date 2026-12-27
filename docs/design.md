@@ -54,7 +54,7 @@ What that rests on, and how far it reaches:
 
 None of them is about two neighboring fingers mixed up on a keyboard. This is the best guess from nearby work.
 
-**Learned** takes two things: three of the last four tries right and before the light, and a right first try on a later day. How well practice goes says little of what is kept ([Soderstrom and Bjork 2015](https://pubmed.ncbi.nlm.nih.gov/25910388/)). That one later day is enough is KeyFit's own rule. The next stage opens on the first alone, so nobody waits a day.
+**Learned** takes two things: three of the last four tries right and before the light, and a right first try on a later day. How well practice goes says little of what is kept ([Soderstrom and Bjork 2015](https://pubmed.ncbi.nlm.nih.gov/25910388/), read in the abstract only). That one later day is enough is KeyFit's own rule. The next stage opens on the first alone, so nobody waits a day.
 
 **A letter right alone and missed after the same letter in a word** is practised in pieces that grow, spread through the lesson. No clear answer from studies was found for that; it is kept for as long as it helps.
 
