@@ -285,6 +285,18 @@ public final class MacLink: @unchecked Sendable {
     /// network between them, so only every third try in a row may take it.
     static func mayGoDirect(failures: Int) -> Bool { failures % 3 == 2 }
     private var failures = 0
+    /// Its app was just opened: tries follow close on each other until then, and none is waited for long.
+    private var hurriedUntil = Date.distantPast
+    private var hurried: Bool { Date() < hurriedUntil }
+
+    /// The app on the other side has just been opened. Without this a try begun while it was away held up the next by as much as eight seconds.
+    public func hurry(for seconds: TimeInterval = 15) {
+        queue.async { [self] in
+            guard running, !connected else { return }
+            hurriedUntil = Date() + seconds
+            if let stream { stream.cancel() } else { connect() }
+        }
+    }
 
     public init(key: LinkKey, endpoint: NWEndpoint? = nil) {
         self.key = key
@@ -345,11 +357,11 @@ public final class MacLink: @unchecked Sendable {
             pinging = nil
             if connected { onConnection?(false, reason) } else { failures += 1 }
             connected = false
-            queue.asyncAfter(deadline: .now() + Self.retryAfter) { [self] in connect() }
+            queue.asyncAfter(deadline: .now() + (hurried ? 0.3 : Self.retryAfter)) { [self] in connect() }
         }
         stream = next
         next.start(on: queue)
-        queue.asyncAfter(deadline: .now() + Self.giveUpAfter) { [self, weak next] in
+        queue.asyncAfter(deadline: .now() + (hurried ? 2 : Self.giveUpAfter)) { [self, weak next] in
             if let next, stream === next, !connected { next.cancel() }
         }
     }

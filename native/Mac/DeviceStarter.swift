@@ -112,6 +112,18 @@ extension Station {
         }
     }
 
+    /// A camera that was on is gone: its app was closed or something else came to the front. It is opened again by itself, once; closed again soon after,
+    /// someone wants their phone, and it is left alone.
+    func reopen(_ row: DeviceRow) async {
+        guard row.role != .headset, !row.opening, Self.nowMs - (reopenedMs[row.id] ?? 0) > 600_000 else { return }
+        // It may only have been the network, which comes back by itself.
+        try? await Task.sleep(for: .seconds(2))
+        guard !row.connected, !row.opening, await DeviceTools.isLocked(row.id) == false, !row.connected else { return }
+        reopenedMs[row.id] = Self.nowMs
+        recorder?.note("reopen", ["device": row.key.name])
+        await bringUp(row, byHand: !camerasOn.contains(row.id))
+    }
+
     /// Cameras that are not on, of those that are ours to turn on.
     var camerasOff: [DeviceRow] { rows.filter { $0.role != nil && $0.role != .headset && !($0.connected && $0.camera?.running == true) } }
 
@@ -171,7 +183,10 @@ extension Station {
             notice = "Which KeyFit app does \(row.key.name) run? Approve it again."
             return
         }
-        do { try await DeviceTools.bringToFront(row.id, app: app) } catch {
+        do {
+            try await DeviceTools.bringToFront(row.id, app: app)
+            row.link.hurry()
+        } catch {
             recorder?.note("openFailed", ["device": row.key.name, "app": app.rawValue, "why": "\(error)"])
             notice = "Could not open \(app.title) on the \(row.key.name): \(error)"
         }

@@ -289,6 +289,8 @@ final class Station {
     var setupFix: SetupCheck.Fix?
     /// The device whose camera stands elsewhere than at the last lesson, and each one's last picture.
     @ObservationIgnored var cameraPlaces: [String: Data] = [:]
+    /// When each camera app was last opened again by itself.
+    @ObservationIgnored var reopenedMs: [String: Double] = [:]
     @ObservationIgnored var seatTally: SeatSteps.Tally?
     @ObservationIgnored var looksDown = LooksDown()
     /// One for each device.
@@ -643,7 +645,10 @@ final class Station {
         row.link.onConnection = { [weak row] connected, note in
             recording.current?.note("link", ["device": name, "connected": connected, "note": note])
             Task { @MainActor [weak row, weak self] in
+                // Locking says so first, and is meant.
+                let wasOn = row?.camera?.running == true && row?.state?.reason != "locking"
                 row?.linked(connected, note: note)
+                if !connected, wasOn, let row { Task { [weak self] in await self?.reopen(row) } }
                 if connected { self?.followPictures() }
                 if connected, let row { self?.greet(row) }
                 if !connected { row?.picture = nil }
