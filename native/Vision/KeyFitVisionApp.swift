@@ -54,6 +54,7 @@ struct StatusView: View {
                             screen: model.screen, begin: { model.ask("keyfit://begin?activity=\($0.rawValue)") }, stop: { model.ask("keyfit://halt") },
                             setAside: model.screen.canSetAside == true ? { model.ask("keyfit://lesson/setaside") } : nil,
                             count: model.screen.asksToCount == true ? { model.ask("keyfit://lesson/count") } : nil,
+                            comfort: model.screen.asksComfort == true ? { model.ask("keyfit://arrows/comfort?yes=\($0 ? 1 : 0)") } : nil,
                             position: { model.ask("keyfit://posture/show") }
                         )
                         HStack {

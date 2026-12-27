@@ -178,7 +178,7 @@ public struct TutorPanel<Controls: View>: View {
             InstructionView(screen: screen)
             .frame(maxWidth: .infinity, minHeight: Self.instructionHeight, maxHeight: Self.instructionHeight, alignment: .topLeading)
             Group {
-                if let wrists = screen.wrists { WristPictureView(picture: wrists) } else { KeyboardPictureView(drawing: drawing, screen: screen) }
+                if let board = screen.board { ArrowBoardView(board: board) } else if let wrists = screen.wrists { WristPictureView(picture: wrists) } else { KeyboardPictureView(drawing: drawing, screen: screen) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { drawingFrame?($0) }
@@ -186,6 +186,25 @@ public struct TutorPanel<Controls: View>: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, minHeight: Self.controlsHeight, maxHeight: Self.controlsHeight, alignment: .leading)
         }
+    }
+}
+
+/// A dot, and the ring to bring it to. Nothing else, so there is one place to look.
+struct ArrowBoardView: View {
+    let board: ArrowLearning.Board
+
+    var body: some View {
+        Canvas { context, size in
+            let across = ArrowLearning.Board.across, down = ArrowLearning.Board.down, side = min(size.width / Double(across), size.height / Double(down))
+            let left = (size.width - side * Double(across)) / 2, top = (size.height - side * Double(down)) / 2
+            func box(_ at: ArrowLearning.Board.Square, _ share: Double) -> CGRect {
+                CGRect(x: left + (Double(at.x) + (1 - share) / 2) * side, y: top + (Double(at.y) + (1 - share) / 2) * side, width: side * share, height: side * share)
+            }
+            for x in 0 ..< across { for y in 0 ..< down { context.stroke(Path(roundedRect: box(.init(x: x, y: y), 0.92), cornerRadius: side * 0.12), with: .color(.secondary.opacity(0.35)), lineWidth: 1) } }
+            context.stroke(Path(ellipseIn: box(board.ring, 0.66)), with: .color(.orange), lineWidth: side * 0.09)
+            context.fill(Path(ellipseIn: box(board.dot, 0.42)), with: .color(.primary))
+        }
+        .accessibilityElement().accessibilityLabel("Move the dot to the ring")
     }
 }
 
@@ -402,11 +421,14 @@ public struct NextStepBar: View {
     let setAside: (() -> Void)?
     /// Keeps a lesson that was stopped early; nil when there is none to decide about. Asked in place of what comes next.
     let count: (() -> Void)?
+    /// Whether the run just done was comfortable; nil when it is not asked.
+    let comfort: ((Bool) -> Void)?
     /// Leads the person into their position; nil without a camera at their side.
     let position: (() -> Void)?
     @State private var showsDetails = false
 
-    public init(screen: TutorScreen, begin: @escaping (Activity) -> Void, stop: @escaping () -> Void, setAside: (() -> Void)? = nil, count: (() -> Void)? = nil, position: (() -> Void)? = nil) {
+    public init(screen: TutorScreen, begin: @escaping (Activity) -> Void, stop: @escaping () -> Void, setAside: (() -> Void)? = nil, count: (() -> Void)? = nil, comfort: ((Bool) -> Void)? = nil, position: (() -> Void)? = nil) {
+        self.comfort = comfort
         self.position = position
         self.count = count
         self.setAside = setAside
@@ -420,7 +442,10 @@ public struct NextStepBar: View {
             if screen.running {
                 Button("Stop", action: stop).controlSize(.large)
             } else {
-                if let count, let setAside {
+                if let comfort {
+                    Button("Comfortable") { comfort(true) }.controlSize(.large)
+                    Button("Not comfortable") { comfort(false) }.controlSize(.large)
+                } else if let count, let setAside {
                     // Stopping early mostly means something was off.
                     Button("Don't count it", action: setAside).buttonStyle(.borderedProminent).controlSize(.large)
                     Button("Count it", action: count).controlSize(.large)

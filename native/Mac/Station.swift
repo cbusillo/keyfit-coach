@@ -303,8 +303,13 @@ final class Station {
     /// The hold test while it runs (HoldTestRunner.swift), its last result, and how far the wrist moved in each try.
     var holdRun: HoldTest.Run?
     var holdResult = ""
-    /// The arrow comparison while it runs (ArrowTestRunner.swift), and its last result.
-    var arrowRun: ArrowTest.Run?
+    /// Learning the arrows while it runs (ArrowLearner.swift), its keys, whether Space is held, and the run whose comfort is asked about.
+    var arrowRun: ArrowLearning.Run?
+    var arrowHeld = false
+    var asksComfort: String?
+    @ObservationIgnored var arrowMap: [String: ArrowLearning.Way] = [:]
+    @ObservationIgnored var arrowHold: String?
+    @ObservationIgnored var arrowMonitor: Any?
     @ObservationIgnored var arrowRunID = 0
     @ObservationIgnored var darkUntilMs = 0.0
     @ObservationIgnored var arrowSeen: [Int: (wristMm: Double?, finger: String?)] = [:]
@@ -315,10 +320,10 @@ final class Station {
     @ObservationIgnored var holdWrists: [Int: Double] = [:]
     /// A drill has the split keyboard: its keys go only to the tutor.
     var drilling: Bool {
-        (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil || holdRun != nil || arrowRun != nil || finishing || introPrompt != nil || seatPrompt != nil || typingSetup?.keyboard == .split
+        (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil || holdRun != nil || arrowRun?.keyboard == .split || finishing || introPrompt != nil || seatPrompt != nil || typingSetup?.keyboard == .split
     }
     /// Something is running that no other drill or test may interrupt.
-    var busy: Bool { drilling || typingRun != nil || wristTask != nil || introPrompt != nil || preparing || settingAside || seatPrompt != nil }
+    var busy: Bool { drilling || arrowRun != nil || typingRun != nil || wristTask != nil || introPrompt != nil || preparing || settingAside || seatPrompt != nil }
     var targetColors: [String: UInt32] = [:] {
         didSet { updateLEDs() }
     }
@@ -492,7 +497,7 @@ final class Station {
             keysHeld = false
             practiceHeardMs = 0
             holdRun?.releaseAll()
-            arrowRun?.releaseAll()
+            arrowHeld = false
             boardClock.reset()
             recorder?.note("keyboard", ["connected": connected])
             // It may be the other half now, with a keymap of its own: what the last one differed in must not be applied to it.
@@ -926,6 +931,8 @@ final class Station {
             seatGuide?.skip()
         case "lesson/setaside":
             Task { await setLessonAside() }
+        case "arrows/comfort":
+            answerComfort(query["yes"] == "1")
         case "lesson/count":
             stoppedEarly = false
         case "posture/wait":

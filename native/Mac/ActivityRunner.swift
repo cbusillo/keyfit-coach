@@ -32,7 +32,7 @@ extension Station {
         lessonBefore = nil
         typingResult = nil
         holdResult = ""
-        arrowResult = ""
+        (arrowResult, asksComfort) = ("", nil)
         wristStep = ""
         activityNote = ""
         // Someone in a headset cannot be asked to click the Mac's window, wherever they pressed Start.
@@ -73,7 +73,7 @@ extension Station {
     }
 
     private func run(_ activity: Activity) async {
-        if [.lesson, .shortSplit, .splitTest, .wristCheck].contains(activity) {
+        if [.lesson, .shortSplit, .splitTest, .wristCheck, .arrows].contains(activity) {
             guard let home = lessonPosition("F") else {
                 activityNote = "This starts with a tap on F, and KeyFit does not know where F is yet. Is the keyboard plugged in?"
                 return
@@ -112,7 +112,8 @@ extension Station {
         case .wristCheck: startWristCheck()
         case .compareShift: startHoldTest("shift")
         case .compareCommand: startHoldTest("command")
-        case .compareArrows: startArrowTest()
+        case .arrowsLogi: startArrows(on: .logi)
+        case .arrows: startArrows(on: .split)
         }
         // It says in the notice why it did not start.
         if !activityRunning { activityNote = notice }
@@ -125,7 +126,7 @@ extension Station {
         stopLesson()
         stopTypingTest()
         stopHoldTest()
-        stopArrowTest()
+        stopArrows()
         stopWristCheck()
         seatTask?.cancel()
         if thumbRun != nil { stopThumbTest() }
@@ -174,6 +175,7 @@ struct ActivityView: View {
                 NextStepBar(screen: station.screen, begin: { station.begin($0) }, stop: { station.halt() },
                             setAside: station.canSetAside ? { Task { await station.setLessonAside() } } : nil,
                             count: station.canSetAside && station.stoppedEarly ? { station.stoppedEarly = false } : nil,
+                            comfort: station.asksComfort == nil ? nil : { station.answerComfort($0) },
                             position: station.sideCamera == nil ? nil : { station.showSeat() })
             }
             .frame(height: TutorPanel<EmptyView>.instructionHeight + 410 + TutorPanel<EmptyView>.controlsHeight + 32)

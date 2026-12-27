@@ -150,6 +150,10 @@ public struct TutorScreen: Codable, Equatable, Sendable {
     public var bumps: [String]?
     /// The hands to draw in place of the keyboard, during the wrist check.
     public var wrists: WristPicture?
+    /// The dot and the ring to bring it to, in place of the keyboard, while arrows are learned.
+    public var board: ArrowLearning.Board?
+    /// Whether the run just done was comfortable is asked.
+    public var asksComfort: Bool?
     /// What to do once nothing runs.
     public var next: NextStep?
     /// How far a lesson has come, 0 to 1; nil when nothing shows it.
@@ -173,8 +177,10 @@ public struct TutorScreen: Codable, Equatable, Sendable {
         labels: [String: String], running: Bool, keysHeld: Bool = false, targetColors: [String: UInt32]? = nil,
         typing: TypingTest.Line? = nil,
         wrongKey: String? = nil, prompt: String? = nil, promptTyped: [TypingTest.Piece]? = nil, bumps: [String]? = nil,
-        next: NextStep? = nil, wrists: WristPicture? = nil, progress: Double? = nil, result: Lessons.Result? = nil, leaning: Bool? = nil, seat: SeatFix? = nil, chair: Double? = nil, canSetAside: Bool? = nil, asksToCount: Bool? = nil, promptWrong: String? = nil
+        next: NextStep? = nil, wrists: WristPicture? = nil, progress: Double? = nil, result: Lessons.Result? = nil, leaning: Bool? = nil, seat: SeatFix? = nil, chair: Double? = nil, canSetAside: Bool? = nil, asksToCount: Bool? = nil, promptWrong: String? = nil, board: ArrowLearning.Board? = nil, asksComfort: Bool? = nil
     ) {
+        self.board = board
+        self.asksComfort = asksComfort
         self.promptWrong = promptWrong
         self.canSetAside = canSetAside
         self.asksToCount = asksToCount

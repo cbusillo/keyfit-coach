@@ -74,7 +74,7 @@ extension Station {
         lessonResult = nil
         typingResult = nil
         holdResult = ""
-        arrowResult = ""
+        (arrowResult, asksComfort) = ("", nil)
         typingShifts = []
         clearFingerLog()
         let ownsSession = recorder == nil

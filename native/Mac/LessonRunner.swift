@@ -65,7 +65,7 @@ extension Station {
         closeLightTest()
         typingResult = nil
         holdResult = ""
-        arrowResult = ""
+        (arrowResult, asksComfort) = ("", nil)
         let stages = lessonStages
         guard !stages.isEmpty, liveKeymap != nil else {
             notice = "Lessons need the keyboard's keymap and drawing: is the keyboard plugged in, and the firmware folder set?"

@@ -30,7 +30,7 @@ extension Station {
         if thumbRun != nil { stopThumbTest() }
         typingResult = nil
         holdResult = ""
-        arrowResult = ""
+        (arrowResult, asksComfort) = ("", nil)
         var random = SystemRandomNumberGenerator()
         let plan = ThumbTest.plan(thumbTargets, rounds: rounds, using: &random)
         let layout = liveKeymap.map { keymap in

@@ -2,7 +2,7 @@ import Foundation
 
 /// Everything the coach can run. Each waits for the person rather than a clock, and ends with one result and the next step.
 public enum Activity: String, Codable, CaseIterable, Sendable {
-    case lesson, shortLogi, shortSplit, logiTest, splitTest, wristCheck, compareShift, compareCommand, compareArrows
+    case lesson, shortLogi, shortSplit, logiTest, splitTest, wristCheck, compareShift, compareCommand, arrowsLogi, arrows
 
     public var title: String {
         switch self {
@@ -14,7 +14,8 @@ public enum Activity: String, Codable, CaseIterable, Sendable {
         case .wristCheck: "Wrist check"
         case .compareShift: "Compare Shift positions"
         case .compareCommand: "Compare Command positions"
-        case .compareArrows: "Compare arrow positions"
+        case .arrowsLogi: "Arrows, Logi"
+        case .arrows: "Arrows, split keyboard"
         }
     }
 }
@@ -30,8 +31,8 @@ extension Activity {
 
     public var tests: Tests {
         switch self {
-        case .lesson, .shortLogi, .shortSplit, .logiTest, .splitTest: .memory
-        case .wristCheck, .compareShift, .compareCommand, .compareArrows: .reach
+        case .lesson, .shortLogi, .shortSplit, .logiTest, .splitTest, .arrowsLogi, .arrows: .memory
+        case .wristCheck, .compareShift, .compareCommand: .reach
         }
     }
 }

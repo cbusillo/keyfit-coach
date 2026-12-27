@@ -26,8 +26,8 @@ extension Station {
             targets: targets.sorted(), dimTargets: dimTargets.sorted(), otherTargets: otherTargets.sorted(),
             pressed: pressedKeys.sorted(), labels: labels, running: lessonResult == nil && (thumbRun != nil || busy || activityTask != nil), keysHeld: keysHeld,
             targetColors: targetColors.isEmpty ? nil : targetColors, typing: typingLine,
-            wrongKey: lessonRun?.slipped ?? arrowRun?.slipped ?? holdRun?.slipped, prompt: introPrompt ?? seatPrompt ?? lessonPrompt, promptTyped: lessonTyped, bumps: ["F", "J"].compactMap(lessonPosition),
-            next: nextStep, wrists: wristPicture, progress: lessonRun?.share ?? arrowRun?.share ?? holdRun?.share ?? thumbRun.map { Double($0.index) / Double(max(1, $0.plan.count)) }, result: lessonResult, leaning: leanCue, seat: seatShown, chair: chairLean, canSetAside: canSetAside, asksToCount: canSetAside && stoppedEarly, promptWrong: lessonWrong
+            wrongKey: lessonRun?.slipped ?? holdRun?.slipped, prompt: introPrompt ?? seatPrompt ?? lessonPrompt ?? arrowPrompt, promptTyped: lessonTyped, bumps: ["F", "J"].compactMap(lessonPosition),
+            next: nextStep, wrists: wristPicture, progress: lessonRun?.share ?? arrowRun?.share ?? holdRun?.share ?? thumbRun.map { Double($0.index) / Double(max(1, $0.plan.count)) }, result: lessonResult, leaning: leanCue, seat: seatShown, chair: chairLean, canSetAside: canSetAside, asksToCount: canSetAside && stoppedEarly, promptWrong: lessonWrong, board: arrowBoard, asksComfort: asksComfort != nil
         ).following(tests, urgent: stopping ? "Keep holding Esc to stop." : holdProblemDuringTest ?? [wristRun == nil ? "" : wristStep, thumbStep].first { !$0.isEmpty })
     }
 
@@ -66,7 +66,7 @@ extension Station {
     }
 
     /// The links a headset's controls may run: starting and stopping a recorded run. Anything else is refused.
-    static let headsetCommands: Set<String> = ["begin", "halt", "posture/show", "posture/confirm", "posture/skip", "lesson/setaside", "lesson/count"]
+    static let headsetCommands: Set<String> = ["begin", "halt", "posture/show", "posture/confirm", "posture/skip", "lesson/setaside", "lesson/count", "arrows/comfort"]
 
     func runHeadsetCommand(_ text: String, from row: DeviceRow) {
         guard row.role == .headset, let url = URL(string: text), url.scheme == "keyfit",
