@@ -11,3 +11,21 @@ The Director's rule, December 26, 2026:
 - While someone types, nothing has to be read. A cue is a small picture, always in the same place.
 - The word and the keyboard picture never move or change size during a lesson.
 - Look at every new screen at real size, on the Mac and in the headset, before it is built in.
+
+## What an activity tests decides its screen
+
+The Director's rule, December 27, 2026, after a test of three sets of arrow keys that changed under him:
+
+> you and the builder need to be aware of, are you checking the way my fingers move, or are you checking my brain, or are you checking which finger presses... if it's trying to test my reach, and the keys might change, don't tell me what keys to press, just show me so I can mimic the on-screen keyboard with my fingers. But if I'm supposed to be using my memory... then I want to see the instructions at the top. Just press the left button and I need my fingers to naturally do the thing.
+
+Every activity tests one thing, named in its code, and its screen follows from that.
+
+| Tests | On the screen | Never |
+| --- | --- | --- |
+| Reach: how the hand moves | Only the lit keys on the picture, in the order they go down. Sets of keys may be mixed. | Key names, letters or arrows at the top |
+| Memory: whether it is known | Only what to do, at the top, such as a word, "←" or "Undo". A key lights only after a fair chance to answer. | Keys that change: one set stays for the whole session or longer |
+| Finger use: which finger presses | Either of the two screens. The finger is checked afterward. | A word about fingers while typing |
+
+- One place to look. Never the words and the lit key as two instructions at once.
+- Nothing changes silently. If something has to change, the activity ends first.
+- Showing a new key for the first time is teaching, not testing. It lights at once, and those tries are not counted.
