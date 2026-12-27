@@ -39,4 +39,15 @@ struct DayPlanTests {
         #expect(resting.reason.contains(best) && !rested.reason.contains("after"))
         #expect(done.reason != rested.reason)
     }
+
+    /// Breaks when nothing beside Start says what comes next and from when, or the time stays once it has come.
+    @Test func besideStartIsWhatComesNextAndFromWhen() {
+        func quiet(_ lessons: [Double], _ level: String = "Bottom letter row", taught: Bool = false) -> String? {
+            DayPlan.next(DayPlan.Day(nowMs: 60_000_000, lessonEndsMs: lessons.map { $0 * 60_000 }, logiDays: 3, sinceLogi: 1, level: level, lettersTaught: taught, sinceSplit: 1)).quiet
+        }
+        let time = Date(timeIntervalSince1970: (990 + DayPlan.restMinutes) * 60).formatted(date: .omitted, time: .shortened)
+        #expect(quiet([800, 990]) == "Bottom row, after \(time)" && quiet([800, 1000 - DayPlan.restMinutes]) == "Bottom row")
+        #expect(quiet(Array(repeating: 100, count: DayPlan.lessonsADay)) == "Bottom row, best tomorrow")
+        #expect(quiet([990], "Sentences", taught: true)?.hasSuffix("5 minutes of real typing") == true)
+    }
 }

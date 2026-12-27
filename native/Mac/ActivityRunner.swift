@@ -152,7 +152,7 @@ extension Station {
             nowMs: now.timeIntervalSince1970 * 1000,
             lessonEndsMs: (loadLessonRecord().finishedMs ?? []).filter { daysAgo(Date(timeIntervalSince1970: $0 / 1000)) == 0 },
             logiDays: Set(logi).count, sinceLogi: logi.min(),
-            level: Lessons.level(stages, progress: progress)?.name,
+            level: [.allShown, .sentences].contains(Lessons.course(stages, progress: progress, speeds: lessonSpeeds)) ? "Sentences" : Lessons.level(stages, progress: progress)?.name,
             lettersTaught: [.allShown, .sentences].contains(Lessons.course(stages, progress: progress, speeds: lessonSpeeds)), sinceSplit: split.min()
         )
         // The stage after the home and top rows' words is open once those are learned.
