@@ -5,9 +5,8 @@ import Foundation
 /// halves move on their own, so each has its own pose.
 public enum KeyboardPlacement {
     /// How far the headset's hand poses run behind the keyboard's press times, in milliseconds: a pressing fingertip
-    /// is where the headset shows it this long after the press. Measured on the Director's presses on December 7
-    /// (session 2026-12-08T01-54-59Z): placement agreed best from +90 to +170 ms, while the key was down, and was
-    /// poor at 0 (5 of 12 presses agreeing on the left half instead of 9 to 10).
+    /// is where the headset shows it this long after the press. Measured on recorded presses: placement
+    /// agreed best from +90 to +170 ms, while the key was down, and was poor at 0.
     public static let handLagMs = 110.0
 
     /// A rigid pose taking a point of the layout (metres: x right, y toward the number row, z up) into the world.

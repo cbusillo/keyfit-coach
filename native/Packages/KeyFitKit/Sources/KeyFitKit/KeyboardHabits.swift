@@ -114,8 +114,7 @@ public enum BallBrush {
         public var counts: Int
     }
 
-    /// First values, from about 170 recorded bursts on December 6: the median burst moved 15 (left) to 26 (right)
-    /// counts. To be tuned on real typing sessions.
+    /// First values, from recorded bursts. To be tuned on real typing sessions.
     public struct Limits: Sendable {
         public var gapMs = 100.0
         public var maxCounts = 30

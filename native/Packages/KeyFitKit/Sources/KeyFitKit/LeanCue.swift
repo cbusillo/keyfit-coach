@@ -110,7 +110,7 @@ public struct BodyPoints: Codable, Equatable, Sendable {
     }
 
     /// How far the near wrist is bent back, in degrees, negative when bent down: the forearm from this picture's elbow against `hands`, the
-    /// hands found in the same picture as shares of it. Against a worn headset, over 46 degrees of bending, it was usually within 4.
+    /// hands found in the same picture as shares of it. It needs the wrist in clear sight.
     public func wristUpDegrees(hands: [[[Double]]], camera: CameraRole) -> Double? {
         guard let elbow = points[.elbow], let hand = nearHand(hands) else { return nil }
         return Self.wristUpDegrees(elbow: elbow, heel: hand[0], knuckle: hand[9], tall: tall, camera: camera)
