@@ -75,9 +75,9 @@ struct TypingTestTests {
     @Test func theBoxShowsExactlyWhatIsTyped() {
         var (run, target) = warmRun()
         type(&run, String(target.prefix(4)) + "#")
-        #expect(shown(run.line!) == String(target.prefix(4)) + "[#]" && run.line!.target == target)
+        #expect(shown(run.line!) == String(target.prefix(4)) + "[#]" && run.line!.target == target + "⏎")
         type(&run, "<<")
-        #expect(shown(run.line!) == String(target.prefix(3)) && run.line!.target == target)
+        #expect(shown(run.line!) == String(target.prefix(3)) && run.line!.target == target + "⏎")
     }
 
     @Test func aHandOnTheWrongKeysIsNoticed() {
@@ -152,5 +152,17 @@ struct TypingTestTests {
                 #expect(run.finished.count == 1, "\(text)")
             }
         }
+    }
+
+    /// Breaks when a line does not show the key that ends it, or that mark counts as something to type.
+    @Test(arguments: [false, true]) func aLineShowsTheKeyThatEndsIt(short: Bool) throws {
+        var random = SystemRandomNumberGenerator()
+        var run = TypingTest.Run(numbers: TypingTest.pick(earlier: [], short: short, using: &random))
+        while let line = run.line {
+            #expect(line.target == run.target + (short ? "␣" : "⏎"))
+            type(&run, run.target + (short ? " " : "\n"))
+        }
+        let result = try #require(run.result)
+        #expect(result.leftWrong == 0 && result.sentences.allSatisfy { $0.right == TypingTest.sentence($0.number).count })
     }
 }

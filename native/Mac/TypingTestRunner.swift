@@ -185,7 +185,7 @@ extension Station {
             return typingResult.map { [$0.line, $0.fingers?.line ?? ""].filter { !$0.isEmpty }.joined(separator: " ") } ?? ""
         }
         if run.ended { return "Done. Working out the result." }
-        if run.finished.isEmpty { return "Type this on the \(typingSetup?.keyboard.name ?? "keyboard"), then press \(run.isShort ? "Space" : "Enter")." }
+        if run.finished.isEmpty { return "Type this on the \(typingSetup?.keyboard.name ?? "keyboard")." }
         return run.warmingUp ? "Warm-up \(run.finished.count + 1) of \(run.warmUps)" : "\(run.finished.count - run.warmUps + 1) of \(run.scored)"
     }
 

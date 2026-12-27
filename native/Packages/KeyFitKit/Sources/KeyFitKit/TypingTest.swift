@@ -125,7 +125,13 @@ public enum TypingTest {
         public var scored: Int { numbers.count - warmUps }
         public var warmingUp: Bool { finished.count < warmUps }
         private var right: [Bool] { TypingTest.rightness(target, typed: typed.map(\.character)) }
-        public var line: Line? { ended ? nil : TypingTest.line(target, typed: typed.map(\.character)) }
+        /// With the key that ends it as its last character, as a lesson's words show theirs.
+        public var line: Line? {
+            guard !ended else { return nil }
+            var line = TypingTest.line(target, typed: typed.map(\.character))
+            line.target += isShort ? "␣" : "⏎"
+            return line
+        }
         public var handLooksShifted: Bool {
             !ended && !capsLock && right.reversed().prefix { !$0 }.count >= TypingTest.shiftedHand
         }
