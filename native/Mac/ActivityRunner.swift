@@ -27,6 +27,7 @@ extension Station {
         closeLightTest()
         if thumbRun != nil { stopThumbTest() }
         lessonStep = ""
+        seatStep = ""
         lessonResult = nil
         lessonBefore = nil
         typingResult = nil
@@ -118,6 +119,7 @@ extension Station {
         stopHoldTest()
         stopArrowTest()
         stopWristCheck()
+        seatTask?.cancel()
         if thumbRun != nil { stopThumbTest() }
         if activityTask == nil { stopSession() }
     }

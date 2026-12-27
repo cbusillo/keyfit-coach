@@ -127,7 +127,7 @@ public struct KeyboardPictureView: View {
         .overlay(alignment: .bottomTrailing) {
             if !screen.running, let leaned = screen.result?.leaned, leaned > 0 {
                 HStack(spacing: 8) {
-                    SeatFigure(leaning: true, color: .primary).scaleEffect(52 / 84).frame(width: 50, height: 52)
+                    SeatFigure(seat: .leaning, color: .primary).scaleEffect(52 / 84).frame(width: 50, height: 52)
                     Text("Leaned in \(leaned) time\(leaned == 1 ? "" : "s")")
                 }
                 .font(.system(size: 16)).padding(6)
@@ -217,7 +217,7 @@ public struct InstructionView: View {
         // In the gap under the words, so it takes no room from them and nothing moves when it comes or goes.
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .topTrailing) {
-            if let leaning = screen.leaning { SeatFigure(leaning: leaning) }
+            if let leaning = screen.leaning { SeatFigure(seat: leaning ? screen.seat ?? .leaning : nil) }
         }
         .overlay(alignment: .bottom) {
             if let progress = screen.progress { ProgressLine(share: progress).offset(y: 6) }
@@ -225,22 +225,26 @@ public struct InstructionView: View {
     }
 }
 
-/// Someone at a desk seen from the side: grey and upright, or tipped toward the screen and orange. Always in the same place, to be caught
+/// Someone at a desk seen from the side: grey and upright, or orange and tipped toward the screen, sunk, or with the shoulders up. Always in the same place, to be caught
 /// without reading.
 struct SeatFigure: View {
-    let leaning: Bool
+    let seat: Seat?
     var color: Color?
 
     var body: some View {
         Canvas { context, size in
-            let u = size.height / 10, color = color ?? (leaning ? .orange : .secondary.opacity(0.45)), tip = leaning ? 27 * Double.pi / 180 : 0
+            let u = size.height / 10, color = color ?? (seat == nil ? .secondary.opacity(0.45) : .orange), tip = seat == .leaning ? 27 * Double.pi / 180 : 0
             func line(_ points: [CGPoint], _ width: Double, _ color: Color) {
                 var path = Path()
                 path.addLines(points)
                 context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: u * width, lineCap: .round, lineJoin: .round))
             }
             func up(_ from: CGPoint, _ length: Double) -> CGPoint { CGPoint(x: from.x + sin(tip) * u * length, y: from.y - cos(tip) * u * length) }
-            let hip = CGPoint(x: u * 3.4, y: u * 7.6), shoulder = up(hip, 4), head = up(shoulder, 2.1)
+            let slouched = seat == .slouching, shrugged = seat == .shouldersUp
+            // Sunk: the hips slide forward, the back rounds and the head hangs. Shoulders up: they close on a head that stays where it was.
+            let hip = CGPoint(x: u * (slouched ? 4.2 : 3.4), y: u * 7.6)
+            let shoulder = slouched ? CGPoint(x: u * 3.1, y: u * 4.9) : up(hip, shrugged ? 4.7 : 4)
+            let head = slouched ? CGPoint(x: u * 4.3, y: u * 3.3) : up(hip, 6.1)
             line([CGPoint(x: u * 1.7, y: u * 3.6), CGPoint(x: u * 1.7, y: u * 9.1), CGPoint(x: u * 5.6, y: u * 9.1)], 0.45, .secondary.opacity(0.35))
             // One layer, so the parts do not show through each other.
             context.drawLayer { layer in
@@ -255,7 +259,7 @@ struct SeatFigure: View {
             }
         }
         .frame(width: 84, height: 84)
-        .accessibilityElement().accessibilityLabel(leaning ? "Leaning in" : "Sitting well")
+        .accessibilityElement().accessibilityLabel(seat == .leaning ? "Leaning in" : seat == .slouching ? "Slouching" : seat == .shouldersUp ? "Shoulders up" : "Sitting well")
     }
 }
 

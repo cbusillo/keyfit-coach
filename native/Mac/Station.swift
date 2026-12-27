@@ -231,7 +231,13 @@ final class Station {
     /// The left ball's trial, by day: `scroll-counts.json` in the sessions folder.
     @ObservationIgnored var scrollCounts: [String: StrayScrolls]?
     /// The person has moved in toward the desk; and what is shown of it, nil when nothing is.
-    @ObservationIgnored var leaning = false
+    @ObservationIgnored var seatNow: Seat?
+    /// What the figure shows of it.
+    var seatShown: Seat?
+    /// Someone is showing how they sit (SeatShow.swift): what to do now.
+    var seatPrompt: String?
+    var seatStep = ""
+    @ObservationIgnored var seatTask: Task<Void, Never>?
     var leanCue: Bool?
     /// What to put right before a lesson, while it waits.
     var setupFix: SetupCheck.Fix?
@@ -264,7 +270,7 @@ final class Station {
         (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil || holdRun != nil || arrowRun != nil || finishing || introPrompt != nil || typingSetup?.keyboard == .split
     }
     /// Something is running that no other drill or test may interrupt.
-    var busy: Bool { drilling || typingRun != nil || wristTask != nil || introPrompt != nil || preparing || settingAside }
+    var busy: Bool { drilling || typingRun != nil || wristTask != nil || introPrompt != nil || preparing || settingAside || seatPrompt != nil }
     var targetColors: [String: UInt32] = [:] {
         didSet { updateLEDs() }
     }
@@ -837,6 +843,10 @@ final class Station {
                 await measureLights(device: query["device"] ?? "iPhone", spots: Station.parseIndices(query["spots"] ?? ""),
                                     cases: (query["cases"] ?? "").split(separator: ";").map(String.init))
             }
+        case "posture/show":
+            showSeat()
+        case "posture/wait":
+            if let seconds = query["seconds"].flatMap(Double.init), (1 ... 20).contains(seconds) { seatWaitMs = seconds * 1000 }
         case "lesson/start":
             startLesson()
         case "lesson/stop":

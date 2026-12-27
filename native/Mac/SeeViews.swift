@@ -148,6 +148,12 @@ struct CamerasView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            if station.sideCamera != nil {
+                HStack {
+                    Button("Show how you sit") { station.showSeat() }.disabled(station.busy)
+                    Text(station.goodSeat == nil ? "So KeyFit knows your good position. About a minute." : "Saved.").foregroundStyle(.secondary)
+                }
+            }
             if station.rows.isEmpty {
                 Text("No camera approved yet. Connect an iPhone or iPad, then use Look for devices at the top.").foregroundStyle(.secondary)
             }

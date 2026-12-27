@@ -111,7 +111,7 @@ extension Station {
         if row.role == .headset { return followHeadset() }
         guard let status = row.camera, ledWatch?.device != row.key.name else { return }
         if status.startedHere == true { camerasOn.remove(row.id) }
-        let used = row.role == .above && !preparing && currentActivity.map(usesPhone) ?? false
+        let used = seatPrompt != nil && row.role?.watchesHands == false || row.role == .above && !preparing && currentActivity.map(usesPhone) ?? false
         if !status.running {
             guard used else {
                 camerasOn.remove(row.id)

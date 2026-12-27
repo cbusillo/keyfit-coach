@@ -19,14 +19,14 @@ extension Station {
         }
         let layers = ["Nav", "Sym", "Mouse"], held = layer - 1
         return TutorScreen(
-            instruction: stopping ? "Keep holding Esc to stop." : [[activityNote, wristStep, holdStep, arrowStep, typingStep, lessonStep, thumbStep].first { !$0.isEmpty }, holdProblemDuringTest].compactMap { $0 }
+            instruction: stopping ? "Keep holding Esc to stop." : [[activityNote, seatStep, wristStep, holdStep, arrowStep, typingStep, lessonStep, thumbStep].first { !$0.isEmpty }, holdProblemDuringTest].compactMap { $0 }
                 .filter { !$0.isEmpty }.joined(separator: " ").ifEmpty(keyboardConnected ? "" : "Plug in the keyboard."),
             layer: layer == 0 ? "" : layers.indices.contains(held) ? layers[held] : "Layer \(layer)",
             targets: targets.sorted(), dimTargets: dimTargets.sorted(), otherTargets: otherTargets.sorted(),
             pressed: pressedKeys.sorted(), labels: labels, running: lessonResult == nil && (thumbRun != nil || busy || activityTask != nil), keysHeld: keysHeld,
             targetColors: targetColors.isEmpty ? nil : targetColors, typing: typingLine,
-            wrongKey: lessonRun?.slipped, prompt: introPrompt ?? wristPrompt ?? lessonPrompt ?? holdPrompt ?? arrowPrompt, promptTyped: lessonTyped, bumps: ["F", "J"].compactMap(lessonPosition),
-            next: nextStep, wrists: wristPicture, progress: lessonRun?.share ?? arrowRun?.share, result: lessonResult, leaning: leanCue
+            wrongKey: lessonRun?.slipped, prompt: introPrompt ?? seatPrompt ?? wristPrompt ?? lessonPrompt ?? holdPrompt ?? arrowPrompt, promptTyped: lessonTyped, bumps: ["F", "J"].compactMap(lessonPosition),
+            next: nextStep, wrists: wristPicture, progress: lessonRun?.share ?? arrowRun?.share, result: lessonResult, leaning: leanCue, seat: seatShown
         )
     }
 

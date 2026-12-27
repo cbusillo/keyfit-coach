@@ -2,23 +2,35 @@ import Foundation
 import ImageIO
 import Vision
 
-/// One look at a person from the side: where their ear and shoulder are, across the picture, and how long their upper arm is in it. All in
-/// widths of the picture.
+/// One look at a person from the side: where their ear and shoulder are, across the picture and down it, and how long their upper arm is in it.
+/// All in widths of the picture.
 public struct SideView: Codable, Equatable, Sendable {
     public var ear: Double
     public var shoulder: Double
     public var upperArm: Double
+    public var earDown: Double
+    public var shoulderDown: Double
 
-    public init(ear: Double, shoulder: Double, upperArm: Double) {
+    public init(ear: Double, shoulder: Double, upperArm: Double, earDown: Double = 0, shoulderDown: Double = 0) {
         self.ear = ear
         self.shoulder = shoulder
         self.upperArm = upperArm
+        self.earDown = earDown
+        self.shoulderDown = shoulderDown
+    }
+
+    /// The middle of several looks; nil for none.
+    public static func middle(_ views: [SideView]) -> SideView? {
+        guard !views.isEmpty else { return nil }
+        func middle(_ part: (SideView) -> Double) -> Double { views.map(part).sorted()[views.count / 2] }
+        return SideView(ear: middle(\.ear), shoulder: middle(\.shoulder), upperArm: middle(\.upperArm), earDown: middle(\.earDown), shoulderDown: middle(\.shoulderDown))
     }
 
     /// nil when one of the three it needs is not clearly seen.
     public init?(_ body: BodyPoints) {
         guard let ear = body.points[.ear], let shoulder = body.points[.shoulder], let elbow = body.points[.elbow] else { return nil }
-        self.init(ear: ear[0], shoulder: shoulder[0], upperArm: hypot(shoulder[0] - elbow[0], (shoulder[1] - elbow[1]) * body.tall))
+        self.init(ear: ear[0], shoulder: shoulder[0], upperArm: hypot(shoulder[0] - elbow[0], (shoulder[1] - elbow[1]) * body.tall),
+                  earDown: ear[1] * body.tall, shoulderDown: shoulder[1] * body.tall)
     }
 }
 
@@ -72,66 +84,17 @@ public struct BodyPoints: Equatable, Sendable {
     /// The middle knuckle sits this much above the line of a straight wrist, seen from the side.
     static let knuckleDegrees = 8.0
 
+    /// The slope from the elbow to the hand, in degrees, up being positive.
+    public func forearmDegrees(camera: CameraRole) -> Double? {
+        guard let elbow = points[.elbow], let wrist = points[.wrist] else { return nil }
+        return atan2((elbow[1] - wrist[1]) * tall, (wrist[0] - elbow[0]) * (camera == .left ? -1 : 1)) * 180 / .pi
+    }
+
     /// The bend at the elbow, in degrees: 180 is a straight arm.
     public var elbowDegrees: Double? {
         guard let a = points[.shoulder], let b = points[.elbow], let c = points[.wrist] else { return nil }
         let u = [a[0] - b[0], (a[1] - b[1]) * tall], v = [c[0] - b[0], (c[1] - b[1]) * tall]
         let lengths = hypot(u[0], u[1]) * hypot(v[0], v[1])
         return lengths > 0 ? acos(max(-1, min(1, (u[0] * v[0] + u[1] * v[1]) / lengths))) * 180 / .pi : nil
-    }
-}
-
-/// Whether the person has moved in toward the desk, against how they sat as this lesson began. Leaning and a rolling chair look alike here, and
-/// are put right alike. On saved pictures of one lesson it agreed with 27 of 28 labelled by eye.
-public struct LeanCue: Sendable {
-    /// How far in counts, and how far back clears it, in upper arms.
-    public static let far = 0.084, back = 0.05
-    /// How long it has to last.
-    public static let lastsMs = 5000.0
-    /// The start of the lesson is where they sit well.
-    public static let startMs = 28_000.0
-    static let enoughToStart = 5
-    /// Unseen for this long, nothing is known of how they sit.
-    public static let gapMs = 8000.0
-
-    public private(set) var leaning = false
-    /// How often it came on.
-    public private(set) var times = 0
-    /// Toward the screen, in the picture.
-    private let forward: Double
-    private var start: [SideView] = []
-    private var firstMs: Double?
-    private var home: SideView?
-    private var sinceMs: Double?
-    private var lastMs: Double?
-
-    public init(camera: CameraRole) { forward = camera == .left ? -1 : 1 }
-
-    /// They went out of sight: a lean has to last anew.
-    public mutating func lost() {
-        leaning = false
-        sinceMs = nil
-    }
-
-    public mutating func add(_ view: SideView, ms: Double) {
-        if let lastMs, ms - lastMs > Self.gapMs { lost() }
-        lastMs = ms
-        guard let home else {
-            firstMs = firstMs ?? ms
-            start.append(view)
-            if start.count >= Self.enoughToStart, ms - firstMs! >= Self.startMs - 5000 {
-                func middle(_ values: [Double]) -> Double { values.sorted()[values.count / 2] }
-                home = SideView(ear: middle(start.map(\.ear)), shoulder: middle(start.map(\.shoulder)), upperArm: middle(start.map(\.upperArm)))
-            }
-            return
-        }
-        let shoulder = (view.shoulder - home.shoulder) * forward / home.upperArm, ear = (view.ear - home.ear) * forward / home.upperArm
-        if min(shoulder, ear) >= Self.far { sinceMs = sinceMs ?? ms } else { sinceMs = nil }
-        if !leaning, let sinceMs, ms - sinceMs >= Self.lastsMs - 100 {
-            leaning = true
-            times += 1
-        } else if leaning, shoulder < Self.back {
-            leaning = false
-        }
     }
 }
