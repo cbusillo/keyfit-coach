@@ -41,11 +41,21 @@ The guidance is OSHA's [Good Working Positions](https://www.osha.gov/etools/comp
 
 - Judged by the body's own angles, the same wherever the person, the chair or the camera is: head over the shoulder, upper arm hanging, elbow, forearm level.
 - Leaning back is fine: a head behind the shoulder is never a fault.
-- No standard gives an angle for a rounded back or raised shoulders: ISO 11226 calls a rounded lower back in sitting "not recommended", and RULA adds a point "if shoulder is raised". Those are told by the person's own body, learned anew in each activity from the tallest they have sat for half a minute. Provisional until tried on examples it was not made from.
+- No standard gives an angle for a rounded back or raised shoulders: ISO 11226 calls a rounded lower back in sitting "not recommended", and RULA adds a point "if shoulder is raised". Those are told by the person's own body, learned anew in each activity from the tallest they have sat for half a minute. Tried on one set of examples it was not made from (December 27, 1:32 PM): all three faults were caught and sitting tall was left alone, the slouch only just.
 - Nothing is judged against a saved position. Setting one is help with the desk and chair.
 - The back's angle and the hips are not judged until some way of finding them passes its own check. The hip, Apple's 3D points and the outline of the back have not.
 - The live side picture shows each angle as a number in degrees beside its line, in the line's color: 0 is straight up, hanging, level or straight. A line stands for its own angle only. What is not known is grey, never green.
-- The live picture calls the head ahead past 12 degrees, the figure in a lesson only past 18: the picture is for finding a better position, the figure for clear misses.
+- The live picture is for finding a better position, so its limits are close; the figure in a lesson is for clear misses, so its own are wider.
+
+| On the live picture | Orange outside | Where the number comes from |
+| --- | --- | --- |
+| Elbow | 90 to 120 degrees | Published: OSHA |
+| Upper arm, forward | 20 degrees | Published: the best range in [RULA](http://ergo.human.cornell.edu/Pub/AHquest/RULAworksheet.pdf) |
+| Upper arm, back | 10 degrees | KeyFit's own. RULA allows 20; from about 12 someone is visibly off the chair's back |
+| Forearm | 8 degrees from level | KeyFit's own. OSHA says "roughly parallel to the floor" |
+| Head ahead of the shoulder | 8 degrees | KeyFit's own, for now: in the third round of examples sitting tall was at most 6, slouching and leaning from 11. In an earlier round sitting tall was 10 to 12 |
+
+- The published angle for the head is another one, the craniovertebral angle, from the bone at the base of the neck to the ear. It has no agreed limit: papers use from 44 to 54 degrees, and 98 healthy young adults averaged 47.8 sitting ([Titcomb and others](https://pmc.ncbi.nlm.nih.gov/articles/PMC11042887/)).
 - The wrist is not judged from the side: against a worn headset the camera was 5 degrees low in one session and 10 high in another.
 - With the shoulders ahead of the elbows and the hands on the keys, it is the body that has to move back, so the figure lights the torso.
 - In the figure one part is orange, with an arrow the way it has to move. No words while typing.

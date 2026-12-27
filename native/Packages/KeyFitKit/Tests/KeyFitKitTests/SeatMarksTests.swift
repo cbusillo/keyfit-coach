@@ -25,10 +25,11 @@ struct SeatMarksTests {
             for _ in 0 ..< looks { marks.add(body(.right, head: head, ear: ear), camera: .right) }
             return marks.sides[.head]
         }
-        #expect(after(5, 3) == nil && after(5, 30) == .right && after(40, 3) == .right)
-        // Just past its range it stays what it was, from either side.
-        #expect(after(11, 40) == .right && after(14, 40) == .over && after(11, 40) == .over && after(9, 40) == .right && after(-20, 40) == .right)
+        let edge = SeatMarks.Part.head.limits.upperBound
+        #expect(after(edge - 5, 3) == nil && after(edge - 5, 30) == .right && after(40, 3) == .right)
+        // Just inside its limit it stays what it was, from either side.
+        #expect(after(edge - 1, 40) == .right && after(edge + 1, 40) == .over && after(edge - 1, 40) == .over && after(edge - 3, 40) == .right && after(-20, 40) == .right)
         // A hidden ear is grey, never green.
-        #expect(after(5, 40, ear: 0.5) == nil && marks.degrees[.head] == nil && marks.sides[.elbow] == .right)
+        #expect(after(edge - 5, 40, ear: 0.5) == nil && marks.degrees[.head] == nil && marks.sides[.elbow] == .right)
     }
 }

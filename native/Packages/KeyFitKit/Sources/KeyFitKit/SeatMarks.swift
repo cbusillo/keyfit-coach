@@ -14,8 +14,20 @@ public struct SeatMarks: Equatable, Sendable {
             }
         }
 
-        /// Past its range by this much before it is called wrong; back inside the range it is right again.
-        var slack: Double { self == .head ? 2 : 3 }
+        /// Orange outside these, with nothing on top: the picture is for finding a better position. The figure in a lesson has its own, wider ones (SeatJudge).
+        /// Which are published and which KeyFit's own is in docs/design.md.
+        var limits: ClosedRange<Double> {
+            switch self {
+            // A head behind the shoulder is how it sits on a back that leans back.
+            case .head: -.infinity ... 8
+            case .upperArm: -10 ... 20
+            case .elbow: 90 ... 120
+            case .forearm: -8 ... 8
+            }
+        }
+
+        /// Green again only this far inside, so the color does not flicker at the edge.
+        static let inside = 2.0
     }
 
     public enum Side: Equatable, Sendable { case right, over, under }
@@ -41,13 +53,10 @@ public struct SeatMarks: Equatable, Sendable {
                 (degrees[part], sides[part]) = (nil, nil)
                 continue
             }
-            let middle = values.sorted()[values.count / 2], range = part.target.range!
+            let middle = values.sorted()[values.count / 2], limits = part.limits
             degrees[part] = middle
-            // A head behind the shoulder is how it sits on a back that leans back.
-            if range.contains(middle) || part == .head && middle < range.lowerBound { sides[part] = .right }
-            else if middle > range.upperBound + part.slack { sides[part] = .over }
-            else if middle < range.lowerBound - part.slack { sides[part] = .under }
-            else { sides[part] = sides[part] ?? .right }
+            if middle > limits.upperBound { sides[part] = .over } else if middle < limits.lowerBound { sides[part] = .under }
+            else if middle <= limits.upperBound - Part.inside, middle >= limits.lowerBound + Part.inside { sides[part] = .right } else { sides[part] = sides[part] ?? .right }
         }
     }
 }

@@ -125,7 +125,8 @@ public struct SeatLook: Equatable, Sendable {
 }
 
 /// How tall someone sits, learned while they type and never asked for: no standard gives an angle for a rounded back or raised shoulders, so those are told
-/// by the person's own body. Provisional: its limits come from the same two rounds of examples it was tried on (December 27, 2026).
+/// by the person's own body. Its limits come from two rounds of
+/// examples; a third, which they were not made from, was told right, the slouch only just (December 27, 2026).
 public struct SeatOwn: Equatable, Sendable {
     /// About thirty seconds. The tallest they have held for that long, not the average, or a long slouch would come to count as normal.
     static let window = 15
