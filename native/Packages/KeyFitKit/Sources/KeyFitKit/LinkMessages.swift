@@ -50,8 +50,11 @@ public struct CameraPicture: Codable, Equatable, Sendable {
     public var wallMs: Double
     /// The hands found in this very frame, in the picture's own coordinates, so the drawing matches the picture.
     public var hands: [TrackedHand]?
+    /// How the camera is tipped up or down, in degrees; nil from a device that cannot tell.
+    public var tilt: Double?
 
-    public init(jpeg: Data, captureS: Double, wallMs: Double, hands: [TrackedHand]? = nil) {
+    public init(jpeg: Data, captureS: Double, wallMs: Double, hands: [TrackedHand]? = nil, tilt: Double? = nil) {
+        self.tilt = tilt
         self.jpeg = jpeg
         self.captureS = captureS
         self.wallMs = wallMs

@@ -22,6 +22,7 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
     private let audioOutput = AVCaptureAudioDataOutput()
     private var audioInput: AVCaptureDeviceInput?
     private var onsets = OnsetDetector()
+    private let tilt = Tilt()
     private var onsetTimes = FrameStats()
     private var lastAudioS: Double?
     /// Live pictures for the Mac window: small JPEGs a few times a second, made off the capture queue.
@@ -210,7 +211,7 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
             )
             if let jpeg {
                 queue.async { [self] in picturesSent.add(frameAt: result.captureS) }
-                outbox.send(.picture(CameraPicture(jpeg: jpeg, captureS: result.captureS, wallMs: result.wallMs, hands: hands)))
+                outbox.send(.picture(CameraPicture(jpeg: jpeg, captureS: result.captureS, wallMs: result.wallMs, hands: hands, tilt: tilt.degrees)))
             }
             queue.async { [self] in pictureInFlight = false }
         }

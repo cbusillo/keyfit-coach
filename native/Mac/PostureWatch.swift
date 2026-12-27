@@ -52,9 +52,11 @@ extension Station {
     /// A lesson counted: this one's posture, and the one before it to compare with.
     func endSeatLesson(counts: Bool) -> (now: Double, before: Double?)? {
         guard showsPostureCue, let lesson = seatTally?.lesson else { return nil }
-        let before = seatLessons.last?.headOver
-        if counts, let data = try? JSONEncoder().encode(lesson), var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+        let standing = standsNow, before = seatLessons.last { ($0.standing == true) == (standing == true) }?.headOver
+        // Which position it was has to be known once that is told apart at all.
+        if counts, !trustsRoom || standing != nil, let data = try? JSONEncoder().encode(lesson), var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             fields["lesson"] = lessonID
+            if let standing { fields["standing"] = standing }
             fields["at"] = ISO8601DateFormatter().string(from: Date())
             append(fields, to: Self.seatLessonsFile)
         }
@@ -77,7 +79,9 @@ extension Station {
             setupFix = nil
         }
         var setup = SetupCheck(camera: role), placeChecked = false, seenMs = 0.0, hairMs: Double?
+        startRoom()
         while !Task.isCancelled {
+            lookAtRoom(row)
             // While a lesson waits for its first tap: one thing to put right, gone as soon as it is.
             if introPrompt != nil {
                 if let taken = row.pictureMacMs, taken > lastPictureMs, Self.nowMs - taken < 2000 {
@@ -120,7 +124,9 @@ extension Station {
                 acceptView(row)
                 // A headset hides the ear: such a lesson teaches nothing here and is not counted.
                 if currentActivity == .lesson, !wearsHeadset {
-                    steps = SeatSteps(seatLessons)
+                    // Told from the looks before the first word; else as in the last lesson.
+                    let standing = standsNow ?? (trustsRoom ? lessonSpeeds.last?.standing : nil)
+                    steps = SeatSteps(seatLessons.filter { ($0.standing == true) == (standing == true) })
                     seatTally = SeatSteps.Tally()
                 }
                 seatJudge = SeatJudge(camera: role, headLimit: steps == nil ? SeatJudge.clearlyAhead : SeatSteps.headLimit)

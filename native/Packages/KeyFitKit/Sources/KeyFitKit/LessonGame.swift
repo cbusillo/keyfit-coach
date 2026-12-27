@@ -12,6 +12,10 @@ extension Lessons {
         public var accuracy: Double
         /// The share right within sentences; nil in a lesson without enough of them.
         public var sentences: Double?
+        public var standing: Bool?
+
+        /// Only like stands beside like: sentences beside sentences, and standing beside standing.
+        func compares(with other: Speed) -> Bool { (sentences == nil) == (other.sentences == nil) && (standing == true) == (other.standing == true) }
 
         public init(session: String?, endedMs: Double, wpm: Double?, accuracy: Double) {
             self.session = session
@@ -134,10 +138,20 @@ extension Lessons {
         public var headOverBefore: Double?
         /// The ear was behind hair, so nothing is said of the head.
         public var hidEar: Bool?
+        /// Suggested once, after several lessons in one position.
+        public var position: String?
         /// How often the head went down to the keys; nil when it could not be told.
         public var lookedDown: Int?
         /// The wrong finger used most, in a few words; nil when there was none to speak of, or it could not be told.
         public var wrongFinger: String?
+    }
+
+    /// After every third lesson in a row in the same position on one day. Not between, so it is said and then left alone.
+    public static func otherPosition(_ speeds: [Speed], calendar: Calendar = .current) -> String? {
+        guard let last = speeds.last, let standing = last.standing else { return nil }
+        func day(_ speed: Speed) -> Date { calendar.startOfDay(for: Date(timeIntervalSince1970: speed.endedMs / 1000)) }
+        let row = speeds.reversed().prefix { $0.standing == standing && day($0) == day(last) }.count
+        return row > 0 && row % 3 == 0 ? "Try the next one \(standing ? "sitting" : "standing")" : nil
     }
 
     public static func result(_ trials: [Trial], speeds: [Speed], goal: Double?, newBests: [(id: String, ms: Double)],
@@ -151,6 +165,7 @@ extension Lessons {
         let bests = Set(newBests.map(\.id)).count
         if bests > 0 { details.append("New bests: \(bests)") }
         if speeds.last?.wpm != nil { details.append(speeds.last?.sentences == nil ? "WPM here is from single words, each from its first letter to its space. The Logi's is from whole sentences." : "WPM is from the sentences.") }
+        let speeds = speeds.last.map { last in speeds.filter { $0.compares(with: last) } } ?? []
         return Result(speeds: speeds, goal: goal, missedMost: missedMost(trials), details: details)
     }
 }

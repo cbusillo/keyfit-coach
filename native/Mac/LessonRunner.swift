@@ -201,6 +201,8 @@ extension Station {
         if let accuracy = Lessons.accuracy(run.trials) {
             var speed = Lessons.Speed(session: recorder?.folder.lastPathComponent, endedMs: Self.nowMs, wpm: Lessons.wordsPerMinute(run.trials), accuracy: accuracy)
             speed.sentences = Lessons.sentenceAccuracy(run.trials)
+            let says = endRoom()
+            if trustsRoom { speed.standing = says }
             speeds.append(speed)
             if Lessons.measured(run) {
                 record.count(day: ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate]))
@@ -208,6 +210,7 @@ extension Station {
                 saveLessonRecord(record)
                 if let data = try? JSONEncoder().encode(speed), var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                     fields["lesson"] = lessonID
+                    if let says { fields["roomSays"] = says ? "standing" : "sitting" }
                     append(fields, to: lessonSpeedsURL.lastPathComponent)
                 }
             }
@@ -216,6 +219,7 @@ extension Station {
                                     levelUp: nowOpen > wasOpen ? stages[nowOpen - 1].name : nil, prompt: prompt)
         if let seat = endSeatLesson(counts: Lessons.measured(run)) { (result.headOver, result.headOverBefore) = (seat.now, seat.before) }
         if showsPostureCue, seatTally?.hidesEar == true { result.hidEar = true }
+        if trustsRoom { result.position = Lessons.otherPosition(speeds) }
         result.lookedDown = looksDown.times
         // Said afterward: the keys that have a thumb key of their own, pressed with the other.
         let other = Dictionary(grouping: run.trials.filter { trial in trial.pressed != run.item(trial.item)?.keys && trial.pressed != nil }, by: \.item)

@@ -34,6 +34,7 @@ final class DeviceRow: @MainActor Identifiable {
     @ObservationIgnored var askingLock = false
     /// When it was taken, in Mac time.
     var pictureMacMs: Double?
+    @ObservationIgnored var pictureTilt: Double?
     /// The hands it has just seen, kept off the main thread. Read when something is drawn or judged, never watched.
     @ObservationIgnored let recent = RecentHands()
     var hands: [TrackedHand] { recent.hands }
@@ -296,6 +297,9 @@ final class Station {
     /// When each camera app was last opened again by itself.
     @ObservationIgnored var reopenedMs: [String: Double] = [:]
     @ObservationIgnored var seatTally: SeatSteps.Tally?
+    @ObservationIgnored var roomTally: RoomView.Tally?
+    @ObservationIgnored var roomBusy = false
+    @ObservationIgnored var roomLookMs = 0.0
     @ObservationIgnored var looksDown = LooksDown()
     /// One for each device.
     @ObservationIgnored var stillsTasks: [String: Task<Void, Never>] = [:]
@@ -634,6 +638,7 @@ final class Station {
                     row?.picture = picture.jpeg
                     row?.pictureMacMs = delay.map { received - $0 }
                     row?.pictureHands = picture.hands ?? []
+                    row?.pictureTilt = picture.tilt
                     row?.pictureDelayMs = delay
                     if let row { self?.lookForDoubt(row) }
                 }
@@ -961,6 +966,8 @@ final class Station {
             makeSheets(query["session"], show: false)
         case "posture/show":
             showSeat()
+        case "posture/room":
+            trustsRoom = query["trust"] == "1"
         case "posture/confirm":
             seatGuide?.confirm()
         case "posture/skip":
