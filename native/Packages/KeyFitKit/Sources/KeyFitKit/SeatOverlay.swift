@@ -51,6 +51,8 @@ public struct SeatOverlay: View {
             line(at[.ear], at[.shoulder], color(.head))
             line(at[.shoulder], at[.elbow], color(.upperArm))
             line(at[.elbow], at[.wrist], color(.forearm))
+            line(at[.heel], at[.knuckle], color(.wrist))
+            if let heel = at[.heel], let knuckle = at[.knuckle] { number(.wrist, CGPoint(x: middle(heel, knuckle).x, y: min(heel.y, knuckle.y) - size * 1.3)) }
             dot(at[.ear], color(.head))
             dot(at[.shoulder], marks.held.contains(.shoulder) ? .gray : height != nil ? .orange : off[.sitTaller] == nil || off[.shouldersDown] == nil ? .gray : .green)
             dot(at[.elbow], color(.elbow))
@@ -68,7 +70,7 @@ public struct SeatOverlay: View {
     }
 
     /// The first thing to move and which way: the body, then the arms.
-    private func first(_ forward: Double) -> (BodyPoints.Joint, CGPoint)? {
+    private func first(_ forward: Double) -> (SeatMarks.Spot, CGPoint)? {
         let back = CGPoint(x: -forward, y: 0), up = CGPoint(x: 0, y: -1), down = CGPoint(x: 0, y: 1), upper = marks.degrees[.upperArm] ?? 0
         // Shoulders ahead of the elbows, with the hands on the keys: it is the body that moves, and the head comes with it.
         if marks.sides[.upperArm] == .under || marks.sides[.elbow] == .under && upper < 0 { return (.shoulder, back) }
@@ -78,6 +80,9 @@ public struct SeatOverlay: View {
         if marks.sides[.upperArm] == .over || marks.sides[.elbow] == .over && upper > 0 { return (.elbow, back) }
         if marks.sides[.forearm] == .over || marks.sides[.elbow] == .under { return (.wrist, down) }
         if marks.sides[.forearm] == .under || marks.sides[.elbow] == .over { return (.wrist, up) }
+        // Bent back, the wrist hangs below the hand: lifted, with the fingers on the keys, it is straight. The desk need not move.
+        if marks.sides[.wrist] == .over { return (.heel, up) }
+        if marks.sides[.wrist] == .under { return (.heel, down) }
         return nil
     }
 }

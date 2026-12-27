@@ -62,6 +62,25 @@ struct SeatMarksTests {
         #expect(changes == 0 && marks.joints.count == 4 && marks.sides.values.allSatisfy { $0 == .right })
     }
 
+    /// Breaks when the wrist reads the wrong way round from one side, the far hand is taken for the near one, or it is told without a hand.
+    @Test(arguments: [CameraRole.left, .right]) func theWristIsBesideTheOthers(camera: CameraRole) throws {
+        let way = camera == .left ? -1.0 : 1.0, body = body(camera, forearm: 3), wrist = body.points[.wrist]!
+        func hand(_ up: Double, dx: Double = 0) -> [[Double]] {
+            var points = [[Double]](repeating: [wrist[0] + dx, wrist[1]], count: 21)
+            let at = (up + 3 + BodyPoints.knuckleDegrees) * .pi / 180
+            points[9] = [points[0][0] + way * 0.05 * cos(at), points[0][1] - 0.05 * sin(at) / body.tall]
+            return points
+        }
+        for (up, side) in [(6.0, SeatMarks.Side.right), (30, .over), (-22, .under)] {
+            var marks = SeatMarks()
+            for i in 0 ..< 10 { marks.add(body, hands: [hand(80, dx: 0.06), hand(up)], camera: camera, ms: Double(i) * Self.every) }
+            #expect(abs(try #require(marks.degrees[.wrist]) - up) < 0.01 && marks.sides[.wrist] == side)
+        }
+        var none = SeatMarks()
+        for i in 0 ..< 10 { none.add(body, camera: camera, ms: Double(i) * Self.every) }
+        #expect(none.degrees[.wrist] == nil && none.degrees[.forearm] != nil)
+    }
+
     /// Breaks when the part of the picture looked at leaves out the ear, the back or the hand.
     @Test(arguments: [CameraRole.left, .right]) func thePictureIsCutAroundThePerson(camera: CameraRole) throws {
         let body = body(camera), part = try #require(BodyPoints.around(body, camera: camera))

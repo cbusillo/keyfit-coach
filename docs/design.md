@@ -52,9 +52,10 @@ The guidance is OSHA's [Good Working Positions](https://www.osha.gov/etools/comp
 | Elbow | 90 to 120 degrees | Published: OSHA |
 | Upper arm | 15 degrees forward, 8 back | KeyFit's own, inside the best range in [RULA](http://ergo.human.cornell.edu/Pub/AHquest/RULAworksheet.pdf), 20 either way |
 | Forearm | 8 degrees from level | KeyFit's own. OSHA says "roughly parallel to the floor" |
+| Wrist | 15 degrees up or down | Published: past it RULA gives its worst wrist score |
 | Head ahead of the shoulder | 5 degrees; the aim is 0 | KeyFit's own, not published. At 8 the Director could feel it was too far forward |
 
-- The wrist is not judged from the side: against a worn headset the camera was 5 degrees low in one session and 10 high in another.
+- The wrist is on the live picture only. Its arrow goes up at the wrist when it is bent back: lifted, with the fingers on the keys, it is straight. Against marks made blind on 16 pictures (December 27) the camera was within 2 degrees in each of four positions, with the wrist in clear sight. With a post across it, it had been 10 out. Where straight is may be a few degrees out.
 - With the shoulders ahead of the elbows and the hands on the keys, it is the body that has to move back, so the figure lights the torso.
 - In a lesson the figure teaches one part at a time, the one that was off most lately, and fades as it holds: after three lessons running with it off at most a tenth of the time it waits 10 seconds, then 30, then moves to the next part. More than a quarter of the time in one lesson, or over two minutes within one, is a step back. The head's limit there is 8 degrees and never widens. These numbers are KeyFit's own. The live picture does not fade.
 - In the figure one part is orange, with an arrow the way it has to move. No words while typing.

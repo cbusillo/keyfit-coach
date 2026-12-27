@@ -619,7 +619,7 @@ final class Station {
                         let body = await Task.detached(priority: .userInitiated) { BodyPoints(jpeg: picture.jpeg, camera: role, near: last) }.value
                         guard row?.connected == true else { return }
                         row?.body = body
-                        row?.marks.add(body, camera: role, ms: Self.nowMs)
+                        row?.marks.add(body, hands: (picture.hands ?? []).map(\.landmarks), camera: role, ms: Self.nowMs)
                         // A headset hides the ear.
                         if let self, lessonRun != nil, introPrompt == nil, !wearsHeadset, let down = body?.headDown { looksDown.add(down) }
                     }

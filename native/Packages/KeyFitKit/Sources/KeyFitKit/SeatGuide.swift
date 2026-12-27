@@ -5,7 +5,7 @@ import SwiftUI
 /// show it. Where the guidance gives no number the range is KeyFit's own, and says so. All are ranges: any place in one is right.
 public struct SeatGuide: Codable, Equatable, Sendable {
     public enum Target: String, Codable, CaseIterable, Sendable {
-        /// Not the wrist: against a worn headset the camera was 5 degrees low in one session and 10 high in another (December 27).
+        /// Not the wrist, which is on the live picture only (SeatMarks).
         case back, head, shoulders, upperArm, elbow, forearm
 
         public var words: String {

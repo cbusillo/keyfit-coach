@@ -112,15 +112,24 @@ public struct BodyPoints: Codable, Equatable, Sendable {
     /// How far the near wrist is bent back, in degrees, negative when bent down: the forearm from this picture's elbow against `hands`, the
     /// hands found in the same picture as shares of it. Against a worn headset, over 46 degrees of bending, it was usually within 4.
     public func wristUpDegrees(hands: [[[Double]]], camera: CameraRole) -> Double? {
-        guard let elbow = points[.elbow], let wrist = points[.wrist] else { return nil }
+        guard let elbow = points[.elbow], let hand = nearHand(hands) else { return nil }
+        return Self.wristUpDegrees(elbow: elbow, heel: hand[0], knuckle: hand[9], tall: tall, camera: camera)
+    }
+
+    /// The hand at the end of the arm that is seen: the far one can be in the picture too.
+    public func nearHand(_ hands: [[[Double]]]) -> [[Double]]? {
+        guard let wrist = points[.wrist] else { return nil }
         func apart(_ a: [Double], _ b: [Double]) -> Double { hypot(a[0] - b[0], (a[1] - b[1]) * tall) }
-        // The far hand can be in the picture too.
-        guard let hand = hands.filter({ $0.count == 21 }).min(by: { apart($0[0], wrist) < apart($1[0], wrist) }), apart(hand[0], wrist) < Self.sameWrist else { return nil }
+        return hands.filter { $0.count == 21 }.min { apart($0[0], wrist) < apart($1[0], wrist) }.flatMap { apart($0[0], wrist) < Self.sameWrist ? $0 : nil }
+    }
+
+    /// `heel` is the hand's own wrist point, `knuckle` its middle one.
+    static func wristUpDegrees(elbow: [Double], heel: [Double], knuckle: [Double], tall: Double, camera: CameraRole) -> Double? {
         let forward = camera == .left ? -1.0 : 1.0
         func slope(_ a: [Double], _ b: [Double]) -> Double { atan2((a[1] - b[1]) * tall, (b[0] - a[0]) * forward) * 180 / .pi }
-        let arm = slope(elbow, hand[0])
+        let arm = slope(elbow, heel)
         guard abs(arm) < 30 else { return nil }
-        let bend = slope(hand[0], hand[9]) - arm
+        let bend = slope(heel, knuckle) - arm
         return (bend > 180 ? bend - 360 : bend < -180 ? bend + 360 : bend) - Self.knuckleDegrees
     }
 
