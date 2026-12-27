@@ -526,7 +526,7 @@ final class Station {
                     arrowKey(key, pressed: pressed, at: at)
                     typingKey(row: parts[0], col: parts[1], pressed: pressed, at: at)
                     if pressed {
-                        lessonKey(key, at: at)
+                        lessonKey(key, shift: !pressedKeys.isDisjoint(with: lessonShiftKeys), at: at)
                         seatKey(key)
                         drillTap = (key, Self.nowMs)
                     }

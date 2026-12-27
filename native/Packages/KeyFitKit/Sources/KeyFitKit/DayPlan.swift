@@ -111,7 +111,9 @@ public enum DayPlan {
         }
         if let last = day.lessonEndsMs.max(), day.nowMs - last < restMinutes * 60000 {
             let best = Date(timeIntervalSince1970: last / 1000 + restMinutes * 60)
-            return NextStep(activity: .lesson, title: title, reason: "Best after \(best.formatted(date: .omitted, time: .shortened)).")
+            // Once a day, and only with every letter shown. Nothing of it is followed or kept.
+            let real = day.lettersTaught && lessons == 1 ? " Until then, type something real on the split keyboard for 5 minutes." : ""
+            return NextStep(activity: .lesson, title: title, reason: "Best after \(best.formatted(date: .omitted, time: .shortened))." + real)
         }
         return NextStep(activity: .lesson, title: title,
                         reason: "Lesson \(lessons + 1) of up to \(lessonsADay). " + (lessons == 0 ? "Wear the headset for this one." : "No headset needed."))

@@ -86,12 +86,17 @@ extension Lessons {
         // Per move: how often it was met and missed, and in which words.
         var seen: [String: Int] = [:], missed: [String: [(word: String, at: Int)]] = [:]
         for trial in tries {
-            guard let (word, keys) = typed(trial.item, items: byID, trials: trial) else { continue }
-            let letters = Array(word)
-            for at in letters.indices.dropFirst() { seen[String(letters[at - 1 ... at]), default: 0] += 1 }
-            for (i, key) in (trial.missed ?? []).enumerated() {
-                guard let at = trial.missedAt.flatMap({ i < $0.count ? $0[i] : nil }) ?? keys.firstIndex(of: key), at > 0, at < letters.count else { continue }
-                missed[String(letters[at - 1 ... at]), default: []].append((word, at))
+            guard let (text, keys) = typed(trial.item, items: byID, trials: trial) else { continue }
+            // A sentence is its words, each where it stands.
+            var start = 0
+            for word in text.lowercased().split(separator: " ", omittingEmptySubsequences: false) {
+                defer { start += word.count + 1 }
+                let letters = Array(word)
+                for at in letters.indices.dropFirst() { seen[String(letters[at - 1 ... at]), default: 0] += 1 }
+                for (i, key) in (trial.missed ?? []).enumerated() {
+                    guard let place = trial.missedAt.flatMap({ i < $0.count ? $0[i] : nil }) ?? keys.firstIndex(of: key), place - start > 0, place - start < letters.count else { continue }
+                    missed[String(letters[place - start - 1 ... place - start]), default: []].append((String(word), place - start))
+                }
             }
         }
         let moves = missed.compactMap { pair, places -> Move? in
@@ -121,7 +126,7 @@ extension Lessons {
     /// The letters of a word or piece and their keys, without the Space that ends a word.
     private static func typed(_ id: String, items: [String: Item], trials trial: Trial) -> (word: String, keys: [String])? {
         if let item = items[id] { return item.word.map { ($0, item.keys) } }
-        guard let word = [piecePrefix, "word "].first(where: id.hasPrefix).map({ String(id.dropFirst($0.count)) }), let keys = trial.pressed, keys.count >= word.count else { return nil }
+        guard let word = [piecePrefix, "word ", "sentence "].first(where: id.hasPrefix).map({ String(id.dropFirst($0.count)) }), let keys = trial.pressed, keys.count >= word.count else { return nil }
         return (word, keys)
     }
 
@@ -167,11 +172,11 @@ extension Lessons {
         init?(_ move: Move, items: [Item]) {
             let keys = Dictionary(items.filter { $0.word == nil && $0.prompt.count == 1 }.map { (Character($0.prompt.lowercased()), $0.keys[0]) }, uniquingKeysWith: { first, _ in first })
             let letters = Array(move.word)
-            guard move.at > 0, move.at < letters.count, let space = items.first(where: { $0.word == move.word })?.keys.dropFirst(letters.count) else { return nil }
+            guard move.at > 0, move.at < letters.count, let space = items.first(where: { $0.word == nil && $0.prompt == "Space" })?.keys else { return nil }
             func item(_ text: String, whole: Bool) -> Item? {
                 let places = text.compactMap { keys[$0] }
                 guard places.count == text.count else { return nil }
-                return Item(id: (whole ? "word " : piecePrefix) + text, prompt: text, keys: places + (whole ? Array(space) : []), word: text)
+                return Item(id: (whole ? "word " : piecePrefix) + text, prompt: text, keys: places + (whole ? space : []), word: text)
             }
             // The third letter is the one after, for the move to lead somewhere; at the end of a word the one before.
             let three = move.at + 1 < letters.count ? move.at - 1 ... move.at + 1 : max(0, move.at - 2) ... move.at

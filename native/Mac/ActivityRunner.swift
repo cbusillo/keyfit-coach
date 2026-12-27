@@ -153,8 +153,7 @@ extension Station {
             lessonEndsMs: (loadLessonRecord().finishedMs ?? []).filter { daysAgo(Date(timeIntervalSince1970: $0 / 1000)) == 0 },
             logiDays: Set(logi).count, sinceLogi: logi.min(),
             level: Lessons.level(stages, progress: progress)?.name,
-            // The last stage is words only, open once every letter has been learned.
-            lettersTaught: Lessons.openStages(stages, progress: progress) == stages.count, sinceSplit: split.min()
+            lettersTaught: [.allShown, .sentences].contains(Lessons.course(stages, progress: progress, speeds: lessonSpeeds)), sinceSplit: split.min()
         )
         // The stage after the home and top rows' words is open once those are learned.
         day.shortReady = Lessons.openStages(stages, progress: progress) > 4

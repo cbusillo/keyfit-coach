@@ -10,6 +10,8 @@ extension Lessons {
         public var endedMs: Double
         public var wpm: Double?
         public var accuracy: Double
+        /// The share right within sentences; nil in a lesson without enough of them.
+        public var sentences: Double?
 
         public init(session: String?, endedMs: Double, wpm: Double?, accuracy: Double) {
             self.session = session
@@ -23,14 +25,22 @@ extension Lessons {
     static let enoughWords = 10
 
     /// Words a minute over the words of a lesson, time spent fixing included: five characters to a word, pieces of words left out, and those with no hurry, each from its first key to its last.
-    public static func wordsPerMinute(_ trials: [Trial]) -> Double? {
+    public static func wordsPerMinute(_ all: [Trial]) -> Double? {
+        // Once there are sentences they say it alone, as in the typing test.
+        let sentences = all.filter { $0.item.hasPrefix("sentence ") }, trials = sentenceAccuracy(all) == nil ? all : sentences
         let words = trials.filter { $0.taught != true && !$0.item.hasPrefix(piecePrefix) && $0.unhurried != true }.compactMap { trial -> (characters: Int, ms: Double)? in
             guard let first = trial.firstMacMs, let keys = trial.pressed?.count, keys > 1 else { return nil }
             return (keys - 1, trial.doneMacMs - first)
         }
         let ms = words.map(\.ms).reduce(0, +)
-        guard words.count >= enoughWords, ms > 0 else { return nil }
+        guard words.count >= enoughWords || trials.count == sentences.count && !sentences.isEmpty, ms > 0 else { return nil }
         return Double(words.map(\.characters).reduce(0, +)) / 5 / (ms / 60000)
+    }
+
+    /// Of what was typed in sentences, the share that was right; nil for fewer than some ten words of them.
+    public static func sentenceAccuracy(_ trials: [Trial]) -> Double? {
+        let sentences = trials.filter { $0.item.hasPrefix("sentence ") }
+        return sentences.compactMap(\.pressed?.count).reduce(0, +) >= 50 ? accuracy(sentences) : nil
     }
 
     /// Of everything typed, the share that was right. nil before anything was.
@@ -108,7 +118,7 @@ extension Lessons {
 
     /// Whether the set got through its measured block, so the day counts toward the streak.
     public static func measured(_ run: Run) -> Bool {
-        run.block == "practice" || (run.done && run.trials.contains { $0.block == "measure" })
+        !["warm-up", "measure"].contains(run.block) || (run.done && run.trials.contains { $0.block == "measure" })
     }
 
     /// What a finished lesson shows: speed, accuracy, the lessons before it, and the keys missed most, with the rest behind Details.
@@ -140,7 +150,7 @@ extension Lessons {
         if let hardest { details.append("Most slips: \(prompt(hardest.item)), \(hardest.slips) of \(hardest.of)") }
         let bests = Set(newBests.map(\.id)).count
         if bests > 0 { details.append("New bests: \(bests)") }
-        if speeds.last?.wpm != nil { details.append("WPM here is from single words, each from its first letter to its space. The Logi's is from whole sentences.") }
+        if speeds.last?.wpm != nil { details.append(speeds.last?.sentences == nil ? "WPM here is from single words, each from its first letter to its space. The Logi's is from whole sentences." : "WPM is from the sentences.") }
         return Result(speeds: speeds, goal: goal, missedMost: missedMost(trials), details: details)
     }
 }

@@ -34,6 +34,9 @@ extension Station {
         return same
     }
 
+    /// Every Shift on the keyboard, thumb and pinky.
+    var lessonShiftKeys: Set<String> { Set((drawing?.keys ?? []).filter { label(row: $0.row, col: $0.col, layer: 0) == "Shift" }.map(\.id)) }
+
     private var lessonProgressURL: URL { sessionsRoot.appendingPathComponent("lesson-progress.json") }
     private var lessonRecordURL: URL { sessionsRoot.appendingPathComponent("lesson-game.json") }
 
@@ -80,14 +83,13 @@ extension Station {
         looksDown = LooksDown()
         clearFingerLog()
         refreshLessonLevel(progress)
-        let open = Lessons.openStages(stages, progress: progress)
-        let items = stages.prefix(open).flatMap(\.items)
+        let open = Lessons.openStages(stages, progress: progress), plan = Lessons.plan(stages, progress: progress, speeds: lessonSpeeds), items = plan.items
         let day = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate])
         lessonRun = Lessons.Run(items: items, progress: progress, at: Self.nowMs, today: day, sameAs: lessonSameKeys(),
                                 eraseKey: lessonPosition("Bksp"), habits: Set(oldKeyboardHabits.map { "key \($0)" }), light: lessonLight,
-                                focus: Lessons.focus(latestLessonTrials(), items: items))
+                                focus: Lessons.focus(latestLessonTrials(), items: items), plan: plan, shiftKeys: lessonShiftKeys)
         lessonStageNames = stages.prefix(open).map(\.name)
-        recorder?.note("lessonStart", ["stages": lessonStageNames, "items": items.count, "light": lessonLight.rawValue])
+        recorder?.note("lessonStart", ["stages": lessonStageNames, "items": items.count, "course": plan.course.rawValue, "newKeys": plan.newKeys.map(\.prompt), "light": lessonLight.rawValue])
         nextLessonItem()
         Task { await lessonClock() }
     }
@@ -126,11 +128,11 @@ extension Station {
     }
 
     /// A key went down while a lesson runs.
-    func lessonKey(_ key: String, at: Double) {
+    func lessonKey(_ key: String, shift: Bool = false, at: Double) {
         guard lessonRun != nil else { return }
         logFinger(key, at: at, wanted: lessonRun!.missing(key))
         let before = lessonRun!.trials.count
-        let finished = lessonRun!.press(key, at: at)
+        let finished = lessonRun!.press(key, shift: shift, at: at)
         if finished, var trial = lessonRun!.trials.last, lessonRun!.trials.count > before {
             if let first = trial.pressed?.first ?? lessonRun!.item(trial.item)?.keys.first {
                 let parts = first.split(separator: ",").compactMap { Int($0) }
@@ -181,6 +183,11 @@ extension Station {
         lessonRun?.item(id)?.prompt ?? lessonStages.flatMap(\.items).first { $0.id == id }?.prompt ?? id.split(separator: " ").last.map(String.init) ?? id
     }
 
+    /// The lessons that counted, oldest first.
+    var lessonSpeeds: [Lessons.Speed] {
+        ((try? String(contentsOf: lessonSpeedsURL, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { try? JSONDecoder().decode(Lessons.Speed.self, from: Data($0.utf8)) }
+    }
+
     private var lessonSpeedsURL: URL { sessionsRoot.appendingPathComponent("lesson-speeds.jsonl") }
 
     /// Ends a set: once it is through its measured block it counts, for the streak, the day's plan and the graph. A stopped one loses nothing.
@@ -190,10 +197,10 @@ extension Station {
         let wasOpen = Lessons.openStages(stages, progress: lessonStartProgress)
         let nowOpen = Lessons.openStages(stages, progress: run.progress)
         let learned = run.items.filter { !Lessons.learned(lessonStartProgress[$0.id]) && Lessons.learned(run.progress[$0.id]) }
-        var speeds = ((try? String(contentsOf: lessonSpeedsURL, encoding: .utf8)) ?? "").split(separator: "\n")
-            .compactMap { try? JSONDecoder().decode(Lessons.Speed.self, from: Data($0.utf8)) }
+        var speeds = lessonSpeeds
         if let accuracy = Lessons.accuracy(run.trials) {
-            let speed = Lessons.Speed(session: recorder?.folder.lastPathComponent, endedMs: Self.nowMs, wpm: Lessons.wordsPerMinute(run.trials), accuracy: accuracy)
+            var speed = Lessons.Speed(session: recorder?.folder.lastPathComponent, endedMs: Self.nowMs, wpm: Lessons.wordsPerMinute(run.trials), accuracy: accuracy)
+            speed.sentences = Lessons.sentenceAccuracy(run.trials)
             speeds.append(speed)
             if Lessons.measured(run) {
                 record.count(day: ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate]))
@@ -231,7 +238,8 @@ extension Station {
         let parts = key.split(separator: ",").compactMap { Int($0) }
         let finger = parts.count == 2 ? wiring?.finger(row: parts[0], col: parts[1]) : nil
         targetColors = finger.map { [key: $0.rgb] } ?? [:]
-        setTargets([key])
+        // A capital is two keys: the thumb's Shift with it.
+        setTargets([key] + (run.wantsShift ? [lessonPosition("Shift")].compactMap { $0 } : []))
     }
 
     private func saveLessonProgress(_ progress: [String: Lessons.Progress]) {

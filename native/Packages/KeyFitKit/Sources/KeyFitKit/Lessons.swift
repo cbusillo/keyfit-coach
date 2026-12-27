@@ -13,9 +13,12 @@ public enum Lessons {
         public var keys: [String]
         /// The word to type; nil for a single key.
         public var word: String?
+        /// Which of its keys take Shift; nil where Shift is not looked at.
+        public var capitals: Set<Int>?
 
-        public init(id: String, prompt: String, keys: [String], word: String? = nil) {
+        public init(id: String, prompt: String, keys: [String], word: String? = nil, capitals: Set<Int>? = nil) {
             self.word = word
+            self.capitals = capitals
             self.id = id
             self.prompt = prompt
             self.keys = keys
@@ -152,6 +155,8 @@ public enum Lessons {
     /// stays open: a slip on an old key brings the key back in practice, not the whole level.
     public static func openStages(_ stages: [Stage], progress: [String: Progress]) -> Int {
         let learnedInRow = stages.prefix { $0.items.allSatisfy { goingWell(progress[$0.id]) } }.count
+        // The bottom row comes in once the rows above go well enough, however their words do.
+        if course(stages, progress: progress) != .firstRows, let bottom = stages.firstIndex(where: { $0.items.contains { $0.id == "key z" } }) { return max(bottom + 1, learnedInRow + 1).clamped(to: 1 ... stages.count) }
         let begun = (stages.lastIndex { $0.items.contains { progress[$0.id] != nil } } ?? 0) + 1
         return min(max(learnedInRow + 1, begun), stages.count)
     }
@@ -167,7 +172,7 @@ public enum Lessons {
         public var beforeGlow: Bool
         public var wrong: [String]
         public var cold: Bool
-        /// "warm-up", "measure" or "practice".
+        /// "warm-up", "measure", "new keys", "sentences" or "practice".
         public var block: String
         /// The finger meant for the first key ("index"), and the one the headset saw press it, with its confidence
         /// from 0 to 1. Filled in by the apps; nil until known.
@@ -214,6 +219,12 @@ public enum Lessons {
         private let eraseKey: String?
         private let habits: Set<String>
         private let light: LightRule
+        private let plan: Plan?
+        private let shiftKeys: Set<String>
+        /// When the new keys and the sentences are over, once the measured block is.
+        private var untilMs: (newKeys: Double, sentences: Double)?
+        private var asked: Set<String> = []
+        private var sinceNew = 0
         /// The longest wait for a key in the try so far, and when the last one came.
         private var longestMs = 0.0
         private var lastKeyAt = 0.0
@@ -244,7 +255,10 @@ public enum Lessons {
         /// `eraseKey` is Backspace. In a word a slip stays until it is erased, as in any text; a single key's slip is not
         /// kept, and reaching for Backspace after it is not another slip. `habits` are items another finger is used to (FingerReview).
         public init(items: [Item], progress: [String: Progress], at: Double, today: String, sameAs: [String: Set<String>] = [:],
-                    eraseKey: String? = nil, habits: Set<String> = [], light: LightRule = .growing, focus: Focus = Focus()) {
+                    eraseKey: String? = nil, habits: Set<String> = [], light: LightRule = .growing, focus: Focus = Focus(), plan: Plan? = nil,
+                    shiftKeys: Set<String> = []) {
+            self.plan = plan
+            self.shiftKeys = shiftKeys
             ladders = focus.moves.compactMap { Ladder($0, items: items) }
             deckItems = focus.mixup.map { Lessons.deck($0, items: items) } ?? []
             deck = deckItems
@@ -270,13 +284,23 @@ public enum Lessons {
             let others = items.filter { $0.id != trials.last?.item }
             let fresh = others.isEmpty ? items : others
             let item: Item
-            if elapsed < warmUpSeconds {
+            let shares = (plan?.course ?? .firstRows).shares
+            if elapsed < shares.warmUp {
                 block = "warm-up"
-                item = fresh.randomElement(using: &random)!
+                // A short one is for the day's first tries: what has not been asked yet today, single keys first.
+                let due = shares.warmUp < warmUpSeconds ? fresh.filter { progress[$0.id]?.lastDay != today } : []
+                let first = due.filter { $0.word == nil }
+                item = (first.isEmpty ? due : first).randomElement(using: &random) ?? fresh.randomElement(using: &random)!
             } else if case var queue = measureQueue ?? Array(items.shuffled(using: &random).prefix(measuredItems)), !queue.isEmpty {
                 block = "measure"
                 item = queue.remove(at: queue.firstIndex { $0.id != trials.last?.item } ?? 0)
                 measureQueue = queue
+            } else if let new = newKey(at: at, seconds: shares.newKeys, using: &random) {
+                block = "new keys"
+                item = new
+            } else if let sentence = sentence(at: at, seconds: shares.sentences, using: &random) {
+                block = "sentences"
+                item = sentence
             } else {
                 block = "practice"
                 item = practice(fresh, using: &random)
@@ -311,11 +335,44 @@ public enum Lessons {
             glowAt = at + wait
         }
 
+        /// The new keys come in one after the other, each shown twice and then asked among those before it and words that use them.
+        private mutating func newKey(at: Double, seconds: Double, using random: inout some RandomNumberGenerator) -> Item? {
+            if untilMs == nil {
+                let end = at + (plan?.newKeys.isEmpty == false ? seconds * 1000 : 0)
+                untilMs = (end, end + (plan?.sentences.isEmpty == false ? (plan?.course ?? .firstRows).shares.sentences * 1000 : 0))
+            }
+            guard let plan, let untilMs, at < untilMs.newKeys else { return nil }
+            defer { sinceNew += 1 }
+            let last = trials.last?.item
+            if let next = plan.newKeys.first(where: { !asked.contains($0.id) }), asked.isEmpty || sinceNew >= 5 {
+                asked.insert(next.id)
+                sinceNew = 0
+                return next
+            }
+            let shown = plan.newKeys.filter { asked.contains($0.id) }, still = Set(plan.newKeys.filter { !asked.contains($0.id) }.flatMap(\.keys))
+            // Its second showing right after one other thing.
+            if let again = shown.last, again.id != last, trials.count(where: { $0.item == again.id }) < Lessons.showings { return again }
+            let words = plan.newWords.filter { $0.id != last && still.isDisjoint(with: $0.keys) }, keys = shown.filter { $0.id != last }
+            if let word = words.randomElement(using: &random), keys.isEmpty || Double.random(in: 0 ..< 1, using: &random) < 0.5 { return word }
+            return keys.randomElement(using: &random) ?? items.filter { $0.id != last }.randomElement(using: &random)
+        }
+
+        /// One not met yet, or met least.
+        private mutating func sentence(at: Double, seconds: Double, using random: inout some RandomNumberGenerator) -> Item? {
+            guard let plan, let untilMs, at < untilMs.sentences else { return nil }
+            let left = plan.sentences.filter { !asked.contains($0.id) }, least = left.map { progress[$0.id]?.met ?? 0 }.min()
+            guard let one = left.filter({ (progress[$0.id]?.met ?? 0) == least }).randomElement(using: &random) else { return nil }
+            asked.insert(one.id)
+            return one
+        }
+
         /// How much of the set's time had gone when the item came up, 0 to 1: it moves once per item, never while typing one.
         public var share: Double { min(1, max(0, (shownAt - startedAt) / 1000 / setSeconds)) }
 
         public func glowing(at: Double) -> Bool { current != nil && at >= glowAt }
         /// The key wanted next: Backspace while a word has a slip to erase.
+        /// Whether the next key wants Shift with it.
+        public var wantsShift: Bool { extra.isEmpty && current?.capitals?.contains(typed) == true }
         public var wantedKey: String? {
             extra.isEmpty ? current.flatMap { typed < $0.keys.count ? $0.keys[typed] : nil } : eraseKey
         }
@@ -323,15 +380,19 @@ public enum Lessons {
         /// The key wanted when `key` is a slip that says something of the finger: not Backspace, not what is typed on after a slip, and not the
         /// word's next letter come too early.
         public func missing(_ key: String) -> String? {
-            guard let item = current, extra.isEmpty, let wanted = wantedKey, key != wanted, key != eraseKey, sameAs[wanted]?.contains(key) != true,
+            guard let item = current, extra.isEmpty, !(item.capitals != nil && shiftKeys.contains(key)), let wanted = wantedKey, key != wanted, key != eraseKey, sameAs[wanted]?.contains(key) != true,
                   typed + 1 >= item.keys.count || item.keys[typed + 1] != key else { return nil }
             return wanted
         }
 
         /// A key went down. Returns true when it finished the item.
-        public mutating func press(_ key: String, at: Double) -> Bool {
+        public mutating func press(_ key: String, shift: Bool = false, at: Double) -> Bool {
             guard let item = current, let wanted = wantedKey else { return false }
+            // Shift types nothing by itself.
+            if item.capitals != nil, shiftKeys.contains(key) { return false }
             firstAt = firstAt ?? at
+            // A letter with Shift where none belongs, or without, is a slip as any other. A space is a space.
+            let wrongCase = item.capitals.map { typed < item.prompt.count && item.prompt[item.prompt.index(item.prompt.startIndex, offsetBy: typed)] != " " && $0.contains(typed) != shift } ?? false
             if item.word != nil, let eraseKey {
                 if key == eraseKey {
                     // The light was seen, whatever is erased after it.
@@ -346,7 +407,7 @@ public enum Lessons {
                     glowAt = wrong.isEmpty ? at + wait : at
                     return false
                 }
-                if !extra.isEmpty || key != wanted && sameAs[wanted]?.contains(key) != true {
+                if !extra.isEmpty || wrongCase || key != wanted && sameAs[wanted]?.contains(key) != true {
                     extra.append(key)
                     // Typing on after a slip is not having noticed it: Backspace was not missed, nor the letter again.
                     if extra.count == 1 { (missed, missedAt) = (missed + [wanted], missedAt + [typed]) }
@@ -405,6 +466,8 @@ public enum Lessons {
         }
 
         static let singleTries = 5, deckShare = 0.3
+        /// Beside sentences what was missed has less time, and this comes first.
+        static let shortDeckShare = 0.5
 
         /// Of every five, one from the moves being worked on, one of the single keys, and the rest of all that is open. So a piece has to be
         /// recalled each time, and is spread over the lesson.
@@ -413,7 +476,7 @@ public enum Lessons {
             climbing = nil
             let last = trials.last?.item, turn = practised % 5
             // By chance and not in turn, so neither when nor which can be guessed.
-            if !deck.isEmpty, Double.random(in: 0 ..< 1, using: &random) < Self.deckShare, let at = deck.indices.filter({ deck[$0].id != last }).randomElement(using: &random) {
+            if !deck.isEmpty, Double.random(in: 0 ..< 1, using: &random) < ((plan?.course ?? .firstRows) == .firstRows ? Self.deckShare : Self.shortDeckShare), let at = deck.indices.filter({ deck[$0].id != last }).randomElement(using: &random) {
                 fromDeck = true
                 return deck.remove(at: at)
             }
@@ -432,7 +495,7 @@ public enum Lessons {
         }
 
         /// What an id in `trials` stands for: an open item, or a piece or word asked for a move's sake.
-        public func item(_ id: String) -> Item? { items.first { $0.id == id } ?? ladders.lazy.flatMap(\.pieces).first { $0.id == id } ?? deckItems.first { $0.id == id } }
+        public func item(_ id: String) -> Item? { items.first { $0.id == id } ?? plan.flatMap { plan in (plan.newKeys + plan.newWords + plan.sentences).first { $0.id == id } } ?? ladders.lazy.flatMap(\.pieces).first { $0.id == id } ?? deckItems.first { $0.id == id } }
 
         /// Practice picks slow or wrong items more often: weight is the item's median time per key over the set's, doubled
         /// while one of its latest two tries had a wrong key and again where another finger is used to the key, and at least 1. One that goes well comes up a quarter as often, so new ones get the time.
@@ -458,4 +521,8 @@ public enum Lessons {
             return items[items.count - 1]
         }
     }
+}
+
+private extension Int {
+    func clamped(to range: ClosedRange<Int>) -> Int { Swift.min(Swift.max(self, range.lowerBound), range.upperBound) }
 }
