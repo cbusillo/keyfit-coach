@@ -59,7 +59,7 @@ extension Station {
         let before = row.camera?.running == true ? row.wanted : nil
         row.wanted = CaptureSettings()
         row.wanted.shutter = 1.0 / 60
-        row.wanted.iso = 200
+        row.wanted.iso = 400
         start(row)
         try? await Task.sleep(for: .seconds(4))
         defer {
