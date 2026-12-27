@@ -8,7 +8,7 @@ public struct SeatGuide: Sendable {
 
         public var words: String {
             switch self {
-            case .back: "Sit right back, against the chair."
+            case .back: "Slide your hips all the way back, and sit tall."
             case .head: "Bring your ear over your shoulder."
             case .shoulders: "Lift your shoulders, then let them drop."
             case .upperArm: "Let your upper arm hang."
@@ -22,7 +22,8 @@ public struct SeatGuide: Sendable {
         /// 2026. It gives a number for the elbow alone; the rest of these are what its words come to here.
         public var range: ClosedRange<Double>? {
             switch self {
-            // "Back is fully supported": the hip is hidden behind an armrest, so the person says so.
+            // "Back is fully supported", sitting "vertical or leaning back slightly". The hip is hidden behind an armrest, so the person says so. Hips back
+            // and tall, not against the whole back: one that only leans well back would tip them away from the desk.
             case .back: nil
             // The head generally in line with the torso, no number. The ear ahead of the shoulder, in upper arms.
             case .head: -0.05 ... 0.15
@@ -65,7 +66,7 @@ public struct SeatGuide: Sendable {
     /// 0 to 1.
     public func held(ms: Double) -> Double { inRange ? min(1, max(0, (ms - (sinceMs ?? ms)) / Self.holdMs)) : 0 }
 
-    /// The person's own word: their back touches the chair.
+    /// The person's own word: their hips are back.
     public mutating func confirm() { if let target { finish(target) } }
     public mutating func skip() {
         guard let target else { return }
@@ -130,6 +131,7 @@ public struct SeatGuide: Sendable {
     /// Which way to go, in words, while it is off.
     public var hint: String {
         guard let target else { return "" }
+        if target == .back { return "Lower back on the pad. A gap behind your shoulders is fine." }
         if target == .shoulders { return wasUp ? "Now let them drop." : "Up toward your ears." }
         guard let value, let range = target.range, !inRange else { return "" }
         let high = value > range.upperBound

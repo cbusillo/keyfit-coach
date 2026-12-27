@@ -92,4 +92,20 @@ struct SeatCueTests {
         #expect(shown.good.holds(hand: [0.61, 0.4]) && !shown.good.holds(hand: [0.65, 0.4]))
         #expect(GoodSeat.shown(looks(.leaning, moved(1)), camera: .right) == nil)
     }
+
+    /// Breaks when sitting taller than the shown position, or an ear only guessed at under a headset's band, is called raised shoulders: both were on
+    /// December 27, to someone sitting straight.
+    @Test func sittingTallerOrAHiddenEarIsNoFault() {
+        func says(_ view: SideView, ear: Double, shownWith: Double? = nil) -> Seat? {
+            var cue = SeatCue(camera: .right, good: GoodSeat(view: moved(1), hand: [0, 0], limits: ["shouldersUp": 0.042], earSureness: shownWith))
+            for t in 0 ..< 6 { cue.add(view, ear: ear, ms: Double(t) * 2000) }
+            return cue.now
+        }
+        let shrug = moved(1, ear: -0.01, shoulder: -0.07), taller = moved(1, ear: -0.08, shoulder: -0.13)
+        #expect(says(shrug, ear: 0.85) == .shouldersUp && says(taller, ear: 0.85) == nil && says(shrug, ear: 0.7) == nil)
+        // Shown with the headset on, the ear is as good as it was then.
+        #expect(says(shrug, ear: 0.7, shownWith: 0.72) == .shouldersUp)
+        // Moving in is seen by the shoulder all the same.
+        #expect(says(moved(1, inward: 0.2), ear: 0.6) == .leaning)
+    }
 }

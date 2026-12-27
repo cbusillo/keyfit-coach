@@ -225,41 +225,55 @@ public struct InstructionView: View {
     }
 }
 
-/// Someone at a desk seen from the side: grey and upright, or orange and tipped toward the screen, sunk, or with the shoulders up. Always in the same place, to be caught
-/// without reading.
+/// Someone sitting well at a desk, seen from the side: grey and still, or orange with an arrow for the way to move. It shows what to do, never what
+/// is wrong: a figure tipped forward was taken for "sit forward". Always in the same place, to be caught without reading.
 struct SeatFigure: View {
     let seat: Seat?
     var color: Color?
 
     var body: some View {
         Canvas { context, size in
-            let u = size.height / 10, color = color ?? (seat == nil ? .secondary.opacity(0.45) : .orange), tip = seat == .leaning ? 27 * Double.pi / 180 : 0
-            func line(_ points: [CGPoint], _ width: Double, _ color: Color) {
-                var path = Path()
-                path.addLines(points)
-                context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: u * width, lineCap: .round, lineJoin: .round))
+            let u = size.height / 10, grey = Color.secondary.opacity(0.45), color = color ?? (seat == nil ? grey : .orange)
+            func p(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: u * x, y: u * y) }
+            func arrow(_ from: CGPoint, _ to: CGPoint, _ context: GraphicsContext) {
+                let along = CGPoint(x: to.x - from.x, y: to.y - from.y), length = hypot(along.x, along.y), way = CGPoint(x: along.x / length, y: along.y / length), wide = u * 1.15
+                let neck = CGPoint(x: to.x - way.x * u * 1.5, y: to.y - way.y * u * 1.5)
+                context.stroke(Path { $0.addLines([from, neck]) }, with: .color(color), style: StrokeStyle(lineWidth: u * 0.95, lineCap: .butt))
+                context.fill(Path { $0.addLines([to, CGPoint(x: neck.x - way.y * wide, y: neck.y + way.x * wide), CGPoint(x: neck.x + way.y * wide, y: neck.y - way.x * wide)]) }, with: .color(color))
             }
-            func up(_ from: CGPoint, _ length: Double) -> CGPoint { CGPoint(x: from.x + sin(tip) * u * length, y: from.y - cos(tip) * u * length) }
-            let slouched = seat == .slouching, shrugged = seat == .shouldersUp
-            // Sunk: the hips slide forward, the back rounds and the head hangs. Shoulders up: they close on a head that stays where it was.
-            let hip = CGPoint(x: u * (slouched ? 4.2 : 3.4), y: u * 7.6)
-            let shoulder = slouched ? CGPoint(x: u * 3.1, y: u * 4.9) : up(hip, shrugged ? 4.7 : 4)
-            let head = slouched ? CGPoint(x: u * 4.3, y: u * 3.3) : up(hip, 6.1)
-            line([CGPoint(x: u * 1.7, y: u * 3.6), CGPoint(x: u * 1.7, y: u * 9.1), CGPoint(x: u * 5.6, y: u * 9.1)], 0.45, .secondary.opacity(0.35))
-            // One layer, so the parts do not show through each other.
-            context.drawLayer { layer in
-                var body = Path()
-                body.addLines([shoulder, hip, CGPoint(x: u * 6.4, y: u * 7.6)])
-                var arm = Path()
-                arm.addLines([shoulder, CGPoint(x: u * 4.9, y: u * 6), CGPoint(x: u * 7.4, y: u * 5.9)])
-                var shape = body.strokedPath(StrokeStyle(lineWidth: u * 1.15, lineCap: .round, lineJoin: .round))
-                shape = shape.union(arm.strokedPath(StrokeStyle(lineWidth: u * 0.7, lineCap: .round, lineJoin: .round)))
-                shape = shape.union(Path(ellipseIn: CGRect(x: head.x - u * 1.05, y: head.y - u * 1.05, width: u * 2.1, height: u * 2.1)))
-                layer.fill(shape, with: .color(color))
+            if seat == .shouldersUp {
+                // From the front, or an arrow down reads as the chair's.
+                var bust = Path(ellipseIn: CGRect(x: u * 3.55, y: u * 1.2, width: u * 2.9, height: u * 2.9))
+                bust = bust.union(Path(roundedRect: CGRect(x: u * 4.4, y: u * 3.6, width: u * 1.2, height: u * 2), cornerRadius: 0))
+                bust = bust.union(Path { path in
+                    path.move(to: p(1.2, 9.6))
+                    path.addLine(to: p(1.2, 7.4))
+                    path.addQuadCurve(to: p(3.2, 5.4), control: p(1.2, 5.6))
+                    path.addLine(to: p(6.8, 5.4))
+                    path.addQuadCurve(to: p(8.8, 7.4), control: p(8.8, 5.6))
+                    path.addLine(to: p(8.8, 9.6))
+                    path.closeSubpath()
+                })
+                context.fill(bust, with: .color(self.color ?? grey))
+                for x in [1.75, 8.25] { arrow(p(x, 1.2), p(x, 5.1), context) }
+                return
+            }
+            // The chair, behind.
+            context.stroke(Path { $0.addLines([p(1.1, 4.2), p(1.1, 9.3), p(5.2, 9.3)]) }, with: .color(.secondary.opacity(0.35)), style: StrokeStyle(lineWidth: u * 0.45, lineCap: .round, lineJoin: .round))
+            let hip = p(2.7, 7.8), shoulder = p(2.7, 4.6), head = p(2.7, 2.5)
+            var shape = Path { $0.addLines([shoulder, hip, p(5.7, 7.8)]) }.strokedPath(StrokeStyle(lineWidth: u * 1.15, lineCap: .round, lineJoin: .round))
+            shape = shape.union(Path { $0.addLines([shoulder, p(4.0, 6.4), p(6.4, 6.3)]) }.strokedPath(StrokeStyle(lineWidth: u * 0.7, lineCap: .round, lineJoin: .round)))
+            shape = shape.union(Path(ellipseIn: CGRect(x: head.x - u * 1.05, y: head.y - u * 1.05, width: u * 2.1, height: u * 2.1)))
+            context.fill(shape, with: .color(seat == nil || self.color != nil ? color : grey))
+            guard let seat else { return }
+            switch seat {
+            case .leaning: arrow(p(8.8, 3.6), p(4.6, 3.6), context)
+            case .slouching: arrow(p(5.6, 5.0), p(5.6, 0.9), context)
+            case .shouldersUp: break
             }
         }
         .frame(width: 84, height: 84)
-        .accessibilityElement().accessibilityLabel(seat == .leaning ? "Leaning in" : seat == .slouching ? "Slouching" : seat == .shouldersUp ? "Shoulders up" : "Sitting well")
+        .accessibilityElement().accessibilityLabel(seat == .leaning ? "Move back" : seat == .slouching ? "Sit taller" : seat == .shouldersUp ? "Drop your shoulders" : "Sitting well")
     }
 }
 
