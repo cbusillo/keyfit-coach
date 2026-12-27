@@ -84,11 +84,25 @@ extension Station {
         let items = stages.prefix(open).flatMap(\.items)
         let day = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate])
         lessonRun = Lessons.Run(items: items, progress: progress, at: Self.nowMs, today: day, sameAs: lessonSameKeys(),
-                                eraseKey: lessonPosition("Bksp"), habits: Set(oldKeyboardHabits.map { "key \($0)" }), light: lessonLight)
+                                eraseKey: lessonPosition("Bksp"), habits: Set(oldKeyboardHabits.map { "key \($0)" }), light: lessonLight,
+                                focus: Lessons.focus(latestLessonTrials(), items: items))
         lessonStageNames = stages.prefix(open).map(\.name)
         recorder?.note("lessonStart", ["stages": lessonStageNames, "items": items.count, "light": lessonLight.rawValue])
         nextLessonItem()
         Task { await lessonClock() }
+    }
+
+    /// The tries of the latest two lessons that got somewhere, for what practice works on.
+    private func latestLessonTrials() -> [Lessons.Trial] {
+        struct Line: Decodable { var lesson: String? }
+        let lines = ((try? String(contentsOf: sessionsRoot.appendingPathComponent("lesson-runs.jsonl"), encoding: .utf8)) ?? "").split(separator: "\n").suffix(1500)
+        let all = lines.compactMap { line -> (lesson: String, trial: Lessons.Trial)? in
+            let data = Data(line.utf8)
+            guard let lesson = (try? JSONDecoder().decode(Line.self, from: data))?.lesson, let trial = try? JSONDecoder().decode(Lessons.Trial.self, from: data) else { return nil }
+            return (lesson, trial)
+        }
+        let counted = Dictionary(grouping: all, by: \.lesson).filter { $0.value.contains { $0.trial.block == "practice" } }.keys.sorted().suffix(2)
+        return all.filter { counted.contains($0.lesson) }.map(\.trial)
     }
 
     func stopLesson() {
@@ -114,11 +128,11 @@ extension Station {
     /// A key went down while a lesson runs.
     func lessonKey(_ key: String, at: Double) {
         guard lessonRun != nil else { return }
-        logFinger(key, at: at)
+        logFinger(key, at: at, wanted: lessonRun!.missing(key))
         let before = lessonRun!.trials.count
         let finished = lessonRun!.press(key, at: at)
         if finished, var trial = lessonRun!.trials.last, lessonRun!.trials.count > before {
-            if let first = trial.pressed?.first ?? lessonRun!.items.first(where: { $0.id == trial.item })?.keys.first {
+            if let first = trial.pressed?.first ?? lessonRun!.item(trial.item)?.keys.first {
                 let parts = first.split(separator: ",").compactMap { Int($0) }
                 trial.finger = parts.count == 2 ? wiring?.finger(row: parts[0], col: parts[1]).map { "\($0)" } : nil
             }
@@ -155,16 +169,16 @@ extension Station {
             let presses = takeFingerLog(), lesson = lessonID
             // Beside whatever comes next; it joins the result if that is still up.
             lessonReview = Task { [weak self] in
-                guard let self, let fingers = await reviewFingers(presses, spots: splitSpots, halves: true, of: "lesson", lesson: lesson), !fingers.wrongFingers.isEmpty,
-                      lessonID == lesson else { return }
-                lessonResult?.details.append("Other finger: " + fingers.wrongFingers.joined(separator: "; "))
+                guard let self, let fingers = await reviewFingers(presses, spots: splitSpots, halves: true, of: "lesson", lesson: lesson), lessonID == lesson else { return }
+                lessonResult?.wrongFinger = fingers.mostWrong?.line
+                if !fingers.wrongFingers.isEmpty { lessonResult?.details.append("Other finger: " + fingers.wrongFingers.joined(separator: "; ")) }
             }
             finishing = false
         }
     }
 
     private func prompt(_ id: String) -> String {
-        lessonRun?.items.first { $0.id == id }?.prompt ?? lessonStages.flatMap(\.items).first { $0.id == id }?.prompt ?? id
+        lessonRun?.item(id)?.prompt ?? lessonStages.flatMap(\.items).first { $0.id == id }?.prompt ?? id.split(separator: " ").last.map(String.init) ?? id
     }
 
     private var lessonSpeedsURL: URL { sessionsRoot.appendingPathComponent("lesson-speeds.jsonl") }
@@ -196,7 +210,7 @@ extension Station {
         if let seat = endSeatLesson(counts: Lessons.measured(run)) { (result.headOver, result.headOverBefore) = (seat.now, seat.before) }
         result.lookedDown = looksDown.times
         // Said afterward: the keys that have a thumb key of their own, pressed with the other.
-        let other = Dictionary(grouping: run.trials.filter { trial in trial.pressed != run.items.first { $0.id == trial.item }?.keys && trial.pressed != nil }, by: \.item)
+        let other = Dictionary(grouping: run.trials.filter { trial in trial.pressed != run.item(trial.item)?.keys && trial.pressed != nil }, by: \.item)
         if !other.isEmpty { result.details.append("Not the thumb key: " + other.sorted { $0.key < $1.key }.map { "\(prompt($0.key)) \($0.value.count)" }.joined(separator: ", ")) }
         recorder?.note("lessonSet", ["wpm": speeds.last?.wpm ?? NSNull(), "accuracy": speeds.last?.accuracy ?? NSNull(), "details": result.details, "lookedDown": result.lookedDown ?? NSNull(), "streak": record.streakDays])
         refreshLessonLevel(run.progress)

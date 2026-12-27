@@ -50,6 +50,22 @@ struct FingerReviewTests {
         #expect(result.others.isEmpty && result.pressed?["t"] == 2)
     }
 
+    /// Breaks when a slip passes for right because the finger fits the key it hit, or a slip of the right finger is blamed on another.
+    @Test func aSlipIsJudgedByTheKeyThatWasWanted() {
+        func slip(_ hit: String, for wanted: String) -> FingerReview.Press {
+            var one = press(hit, spots[hit]!.side, spots[hit]!.finger)
+            one.wanted = wanted
+            return one
+        }
+        let presses = ordinary + [slip("o", for: "i"), slip("o", for: "i"), slip("o", for: "i"), slip("y", for: "u"), slip("d", for: "l")]
+        let result = FingerReview.result(presses, spots: spots, halves: false)
+        #expect(result.others.isEmpty)
+        #expect(result.slips?.map(\.kind) == [.finger, .hand, .place] && result.slips?.map(\.hit) == ["o", "d", "y"])
+        #expect(result.mostWrong?.line == "I: ring finger 3 times, use the middle")
+        // Twice may be chance.
+        #expect(FingerReview.result(Array(presses.dropFirst(27).dropFirst()) + ordinary, spots: spots, halves: false).mostWrong == nil)
+    }
+
     @Test func aPressWithNoFingerOnTheKeyIsLeftOpen() {
         let calls = FingerReview.calls(ordinary + [press("t", .left, .index, off: 0.03)], spots: spots, halves: false)
         #expect(calls.last! == nil && calls.dropLast().allSatisfy { $0 != nil })

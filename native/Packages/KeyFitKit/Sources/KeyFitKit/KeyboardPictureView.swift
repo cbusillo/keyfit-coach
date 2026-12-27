@@ -116,10 +116,15 @@ public struct KeyboardPictureView: View {
             if !screen.layer.isEmpty { Text(screen.layer).font(.headline).padding(6) }
         }
         .overlay(alignment: .bottomLeading) {
-            if !screen.running, screen.result?.missedMost.isEmpty == false {
-                HStack(spacing: 7) {
-                    RoundedRectangle(cornerRadius: 3).fill(Self.missedColor).frame(width: 15, height: 15)
-                    Text("Missed most")
+            if !screen.running, let result = screen.result {
+                VStack(alignment: .leading, spacing: 4) {
+                    if !result.missedMost.isEmpty {
+                        HStack(spacing: 7) {
+                            RoundedRectangle(cornerRadius: 3).fill(Self.missedColor).frame(width: 15, height: 15)
+                            Text("Missed most")
+                        }
+                    }
+                    if let wrong = result.wrongFinger { Text(verbatim: wrong) }
                 }
                 .font(.system(size: 16)).padding(6)
             }

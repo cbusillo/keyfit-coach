@@ -40,7 +40,7 @@ extension Station {
         return FingerPresses(headset: fingerLog, above: fingerLogAbove, session: recorder?.folder.lastPathComponent)
     }
 
-    func logFinger(_ key: String, at: Double) {
+    func logFinger(_ key: String, at: Double, wanted: String? = nil) {
         let run = fingerLogRun
         Task { [weak self] in
             // The press shows in the headset's hands a little later.
@@ -50,8 +50,8 @@ extension Station {
             let hands = HandSides.Side.allCases.reduce(into: [HandSides.Side: [[Double]]]()) { found, side in
                 found[side] = ThumbHands.frame(in: headsetFrames(side).suffix(200), at: at)?.points
             }
-            fingerLog.append(FingerReview.Press(key: key, hands: hands))
-            fingerLogAbove.append(FingerReview.Press(key: key, hands: rows.first { $0.role == .above }?.recent.above(at: at) ?? [:]))
+            fingerLog.append(FingerReview.Press(key: key, hands: hands, wanted: wanted))
+            fingerLogAbove.append(FingerReview.Press(key: key, hands: rows.first { $0.role == .above }?.recent.above(at: at) ?? [:], wanted: wanted))
         }
     }
 
@@ -72,6 +72,11 @@ extension Station {
         }.value
         guard var result = reviewed else { return nil }
         result.pressed = result.pressed.map { Dictionary($0.map { (names[$0.key] ?? $0.key, $0.value) }, uniquingKeysWith: +) }
+        result.slips = result.slips.map { $0.map { slip in
+            var slip = slip
+            (slip.key, slip.hit) = (names[slip.key] ?? slip.key, slip.hit.map { names[$0] ?? $0 })
+            return slip
+        } }
         for i in result.others.indices { result.others[i].key = names[result.others[i].key] ?? result.others[i].key }
         if let data = try? JSONEncoder().encode(result), var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             fields["run"] = run

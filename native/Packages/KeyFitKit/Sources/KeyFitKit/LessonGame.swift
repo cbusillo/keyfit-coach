@@ -22,9 +22,9 @@ extension Lessons {
     /// Fewer words than this give no speed.
     static let enoughWords = 10
 
-    /// Words a minute over the words of a lesson, time spent fixing included: five characters to a word, each from its first key to its last.
+    /// Words a minute over the words of a lesson, time spent fixing included: five characters to a word, pieces of words left out, each from its first key to its last.
     public static func wordsPerMinute(_ trials: [Trial]) -> Double? {
-        let words = trials.filter { $0.taught != true }.compactMap { trial -> (characters: Int, ms: Double)? in
+        let words = trials.filter { $0.taught != true && !$0.item.hasPrefix(piecePrefix) }.compactMap { trial -> (characters: Int, ms: Double)? in
             guard let first = trial.firstMacMs, let keys = trial.pressed?.count, keys > 1 else { return nil }
             return (keys - 1, trial.doneMacMs - first)
         }
@@ -124,6 +124,8 @@ extension Lessons {
         public var headOverBefore: Double?
         /// How often the head went down to the keys; nil when it could not be told.
         public var lookedDown: Int?
+        /// The wrong finger used most, in a few words; nil when there was none to speak of, or it could not be told.
+        public var wrongFinger: String?
     }
 
     public static func result(_ trials: [Trial], speeds: [Speed], goal: Double?, newBests: [(id: String, ms: Double)],
