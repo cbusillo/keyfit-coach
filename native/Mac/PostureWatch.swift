@@ -38,14 +38,33 @@ extension Station {
         return seatMarks ?? (row.moved ? nil : seatJudge)?.off(look) ?? [:]
     }
 
+    private static let seatLessonsFile = "posture-lessons.jsonl"
+    /// How the lessons so far went, oldest first.
+    var seatLessons: [SeatLesson] {
+        ((try? String(contentsOf: sessionsRoot.appendingPathComponent(Self.seatLessonsFile), encoding: .utf8)) ?? "").split(separator: "\n")
+            .compactMap { try? JSONDecoder().decode(SeatLesson.self, from: Data($0.utf8)) }
+    }
+
+    /// A lesson counted: this one's posture, and the one before it to compare with.
+    func endSeatLesson(counts: Bool) -> (now: Double, before: Double?)? {
+        guard showsPostureCue, let lesson = seatTally?.lesson else { return nil }
+        let before = seatLessons.last?.headOver
+        if counts, let data = try? JSONEncoder().encode(lesson), var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            fields["lesson"] = lessonID
+            fields["at"] = ISO8601DateFormatter().string(from: Date())
+            append(fields, to: Self.seatLessonsFile)
+        }
+        return (lesson.headOver, before)
+    }
+
     /// A headset's band hides the ear, and once made someone sitting straight be corrected.
     var canJudgeSeat: Bool { !wearsHeadset }
 
     /// Runs beside an activity until it is cancelled.
     func watchPosture() async {
-        seatTimes = [:]
+        seatTally = nil
         guard let row = rows.first(where: { $0.role == .right || $0.role == .left }), let role = row.role else { return }
-        var cue = SeatCue(lastsMs: seatWaitMs), lastPictureMs = 0.0, cueReady = false
+        var cue = SeatCue(lastsMs: seatWaitMs), steps: SeatSteps?, lastPictureMs = 0.0, cueReady = false
         defer {
             seatNow = nil
             seatMarks = nil
@@ -94,10 +113,15 @@ extension Station {
             if !cueReady, introPrompt == nil, !preparing {
                 cueReady = true
                 // Learned anew each time: carried from one session to the next, it called the shoulders raised for half a lesson (December 27).
-                seatJudge = SeatJudge(camera: role)
                 acceptView(row)
-                recorder?.note("seat", ["headset": wearsHeadset, "waitMs": seatWaitMs])
-                cue = SeatCue(lastsMs: seatWaitMs)
+                // A headset hides the ear: such a lesson teaches nothing here and is not counted.
+                if currentActivity == .lesson, !wearsHeadset {
+                    steps = SeatSteps(seatLessons)
+                    seatTally = SeatSteps.Tally()
+                }
+                seatJudge = SeatJudge(camera: role, headLimit: steps == nil ? SeatJudge.clearlyAhead : SeatSteps.headLimit)
+                cue = SeatCue(lastsMs: steps?.waitMs ?? seatWaitMs, only: steps?.part)
+                recorder?.note("seat", ["headset": wearsHeadset, "waitMs": cue.lastsMs, "part": steps?.part.rawValue ?? NSNull(), "step": steps?.step ?? NSNull(), "headLimit": seatJudge?.headLimit ?? NSNull()])
             }
             setupFix = nil
             if introPrompt == nil, !preparing, let taken = row.pictureMacMs, taken > lastPictureMs, Self.nowMs - taken < 2000 {
@@ -108,8 +132,13 @@ extension Station {
                     // Under a headset nothing is learned: its band moves the ear.
                     cue.add(wearsHeadset ? SeatJudge(camera: role).off(look) : seatJudge?.add(look, ms: taken) ?? [:], ms: taken)
                     seatNow = cue.now
-                    seatTimes = cue.times
                     seatMarks = cue.off
+                    // A wait that hides a slip which lasts is no help: back a step, there and then.
+                    if let now = steps, seatTally?.add(head: seatJudge?.head(look), off: cue.off, steps: now) == true {
+                        steps?.back()
+                        cue.lastsMs = steps?.waitMs ?? seatWaitMs
+                        recorder?.note("seatStep", ["step": steps?.step ?? 0])
+                    }
                     let numbers = Dictionary(uniqueKeysWithValues: cue.off.map { ($0.key.rawValue, $0.value) })
                     var fields: [String: Any] = ["takenMs": taken, "ear": view.ear, "shoulder": view.shoulder, "upperArm": view.upperArm, "earDown": view.earDown,
                                                  "shoulderDown": view.shoulderDown, "now": cue.now?.rawValue ?? NSNull(), "off": numbers]

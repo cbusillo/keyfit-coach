@@ -119,9 +119,9 @@ extension Lessons {
         public var goal: Double?
         public var missedMost: [String]
         public var details: [String]
-        /// What the figure asked for most often, and how often; nil for nothing.
-        public var posture: SeatFix?
-        public var postureTimes: Int?
+        /// The share of the time the head was over the shoulder, and in the lesson before; nil when it could not be told.
+        public var headOver: Double?
+        public var headOverBefore: Double?
         /// How often the head went down to the keys; nil when it could not be told.
         public var lookedDown: Int?
     }

@@ -127,11 +127,8 @@ public struct KeyboardPictureView: View {
         .overlay(alignment: .bottomTrailing) {
             if !screen.running, let result = screen.result {
                 VStack(alignment: .trailing, spacing: 4) {
-                    if let fix = result.posture, let times = result.postureTimes {
-                        HStack(spacing: 8) {
-                            SeatFigure(fix: fix).scaleEffect(52 / 84).frame(width: 50, height: 52)
-                            Text("\(SeatFigure.words(fix)): \(times) time\(times == 1 ? "" : "s")")
-                        }
+                    if let over = result.headOver {
+                        Text("Head over shoulder \(Int((over * 100).rounded()))% of the time" + (result.headOverBefore.map { ", last time \(Int(($0 * 100).rounded()))%" } ?? ""))
                     }
                     if let times = result.lookedDown { Text("Looked down \(times) time\(times == 1 ? "" : "s")") }
                 }

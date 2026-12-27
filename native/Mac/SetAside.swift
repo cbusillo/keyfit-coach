@@ -11,7 +11,7 @@ extension Station {
         var record: Data?
     }
 
-    private static let countedFiles = ["lesson-runs.jsonl", "lesson-speeds.jsonl", "finger-reviews.jsonl"]
+    private static let countedFiles = ["lesson-runs.jsonl", "lesson-speeds.jsonl", "finger-reviews.jsonl", "posture-lessons.jsonl"]
 
     /// nil when there is no such file. One that is there but cannot be read is an error, never taken for none.
     private func contents(_ name: String) throws -> Data? {

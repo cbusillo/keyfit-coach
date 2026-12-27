@@ -62,7 +62,7 @@ struct SeatCueTests {
         let well = look(), ahead = look(head: 0.25)
         #expect(says([well, well, ahead, ahead]) == nil && says([well, well, ahead, ahead, ahead]) == .headBack)
         // Just inside its slack it stays; inside the range it goes.
-        #expect(says([ahead, ahead, ahead, look(head: 0.16)]) == .headBack && says([ahead, ahead, ahead, look(head: 0.14)]) == nil)
+        #expect(says([ahead, ahead, ahead, look(head: 0.18)]) == .headBack && says([ahead, ahead, ahead, look(head: 0.15)]) == nil)
         // Two short ones with the person out of sight between them are not one long one.
         var cue = SeatCue()
         let off = SeatJudge(camera: .right).off(ahead)

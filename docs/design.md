@@ -45,7 +45,7 @@ The guidance is OSHA's [Good Working Positions](https://www.osha.gov/etools/comp
 - Nothing is judged against a saved position. Setting one is help with the desk and chair.
 - The back's angle and the hips are not judged until some way of finding them passes its own check. The hip, Apple's 3D points and the outline of the back have not.
 - The live side picture shows each angle as a number in degrees beside its line, in the line's color: 0 is straight up, hanging, level or straight. A line stands for its own angle only. What is not known is grey, never green.
-- The live picture is for finding a better position, so its limits are close; the figure in a lesson is for clear misses, so its own are wider.
+- The live picture is for finding a better position, so its limits are close; the figure while typing is for clear misses, so its own are wider.
 
 | On the live picture | Orange outside | Where the number comes from |
 | --- | --- | --- |
@@ -56,4 +56,5 @@ The guidance is OSHA's [Good Working Positions](https://www.osha.gov/etools/comp
 
 - The wrist is not judged from the side: against a worn headset the camera was 5 degrees low in one session and 10 high in another.
 - With the shoulders ahead of the elbows and the hands on the keys, it is the body that has to move back, so the figure lights the torso.
+- In a lesson the figure teaches one part at a time, the one that was off most lately, and fades as it holds: after three lessons running with it off at most a tenth of the time it waits 10 seconds, then 30, then moves to the next part. More than a quarter of the time in one lesson, or over two minutes within one, is a step back. The head's limit there is 8 degrees and never widens. These numbers are KeyFit's own. The live picture does not fade.
 - In the figure one part is orange, with an arrow the way it has to move. No words while typing.

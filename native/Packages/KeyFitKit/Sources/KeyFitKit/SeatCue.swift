@@ -180,8 +180,10 @@ public struct SeatOwn: Equatable, Sendable {
 public struct SeatJudge: Sendable {
     /// Past a range by this much before anything is said: the points themselves wander about this far.
     static let slackDegrees = 3.0
-    /// The head, in degrees ahead of the shoulder: while someone types only a clear miss is worth saying, so it is later here than on the live picture.
-    static let clearlyAhead = 15.0
+    /// The head, in degrees ahead of the shoulder: while someone types only a clear miss is worth saying, so it is later here than on the live picture. In a
+    /// lesson it is SeatSteps.headLimit. Right again a little inside it.
+    public static let clearlyAhead = 18.0
+    static let headInside = 2.0
     /// Within this share of its limit, something judged against the person's own body is right again.
     static let back = 0.85
     /// A forearm steeper than this is not on the keys: at the face, it was told to come down.
@@ -192,7 +194,15 @@ public struct SeatJudge: Sendable {
     public private(set) var own = SeatOwn()
     private var ears: [Double] = []
 
-    public init(camera: CameraRole) { forward = camera == .left ? -1 : 1 }
+    public let headLimit: Double
+
+    public init(camera: CameraRole, headLimit: Double = Self.clearlyAhead) {
+        forward = camera == .left ? -1 : 1
+        self.headLimit = headLimit
+    }
+
+    /// The head, in degrees, where the ear is seen well enough.
+    public func head(_ look: SeatLook) -> Double? { look.ear >= BodyPoints.earGuessed ? look.view.headDegrees(forward: forward) : nil }
 
     /// Someone typing: it learns from the look as well.
     public mutating func add(_ look: SeatLook, ms: Double) -> [SeatFix: Double] {
@@ -207,7 +217,7 @@ public struct SeatJudge: Sendable {
         // In sight, or as well as when their height was learned: hair may lie over it the whole time.
         let ear = ear ?? look.ear, seesEar = ear >= max(BodyPoints.earGuessed, min(BodyPoints.earInSight, own.ear - 0.05))
         // Behind the shoulder is how a head sits on a back that leans back a little, which is as good as upright.
-        if seesEar { off[.headBack] = (look.view.headDegrees(forward: forward) - Self.clearlyAhead) / Self.slackDegrees }
+        if seesEar { off[.headBack] = (look.view.headDegrees(forward: forward) - headLimit) / Self.headInside + 1 }
         if let elbow = look.elbow, let forearm = look.forearm, let upper = look.upperArm, abs(forearm) < Self.onKeys {
             func past(_ value: Double, _ range: ClosedRange<Double>) -> (over: Double, under: Double) {
                 ((value - range.upperBound) / Self.slackDegrees, (range.lowerBound - value) / Self.slackDegrees)
@@ -240,11 +250,13 @@ public struct SeatCue: Sendable {
     /// How often each came on.
     public private(set) var times: [SeatFix: Int] = [:]
     public private(set) var off: [SeatFix: Double] = [:]
-    private let lastsMs: Double
+    public var lastsMs: Double
+    /// The one part that is spoken of; nil for any.
+    private let only: SeatFix?
     private var since: [SeatFix: Double] = [:]
     private var lastMs: Double?
 
-    public init(lastsMs: Double = Self.usualLastsMs) { self.lastsMs = lastsMs }
+    public init(lastsMs: Double = Self.usualLastsMs, only: SeatFix? = nil) { (self.lastsMs, self.only) = (lastsMs, only) }
 
     /// They went out of sight: whatever it was has to last anew.
     public mutating func lost() {
@@ -257,7 +269,7 @@ public struct SeatCue: Sendable {
         if let lastMs, ms - lastMs > Self.gapMs { lost() }
         lastMs = ms
         self.off = off
-        for fix in SeatFix.allCases { since[fix] = (off[fix] ?? 0) >= 1 ? since[fix] ?? ms : nil }
+        for fix in SeatFix.allCases where only == nil || fix == only { since[fix] = (off[fix] ?? 0) >= 1 ? since[fix] ?? ms : nil }
         // No longer to be told is not a reason to go on asking.
         if let now, (off[now] ?? 0) <= 0 { self.now = nil }
         guard now == nil else { return }

@@ -289,7 +289,7 @@ final class Station {
     var setupFix: SetupCheck.Fix?
     /// The device whose camera stands elsewhere than at the last lesson, and each one's last picture.
     @ObservationIgnored var cameraPlaces: [String: Data] = [:]
-    @ObservationIgnored var seatTimes: [SeatFix: Int] = [:]
+    @ObservationIgnored var seatTally: SeatSteps.Tally?
     @ObservationIgnored var looksDown = LooksDown()
     /// One for each device.
     @ObservationIgnored var stillsTasks: [String: Task<Void, Never>] = [:]

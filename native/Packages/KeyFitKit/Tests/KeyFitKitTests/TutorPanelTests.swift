@@ -36,7 +36,7 @@ import Testing
         var finished = screen("", layer: "")
         finished.running = false
         finished.result = Lessons.Result(speeds: [31, 39, 37].enumerated().map { Lessons.Speed(session: nil, endedMs: Double($0.offset) * 9e7, wpm: $0.element, accuracy: 0.96) },
-                                         goal: 76, missedMost: ["6,3"], details: ["Learned: y"], posture: .headBack, postureTimes: 2, lookedDown: 6)
+                                         goal: 76, missedMost: ["6,3"], details: ["Learned: y"], headOver: 0.12, headOverBefore: 0.09, lookedDown: 6)
         for (shown, note) in cases + [(typing, ""), (warned, ""), (lesson, ""), (word, ""), (finished, "")] {
             var latest: CGRect?
             let panel = TutorPanel(drawing: drawing, screen: shown, controls: HStack { Button("Stop") {}; Text(note) }) { latest = $0 }

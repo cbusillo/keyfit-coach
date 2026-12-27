@@ -193,7 +193,7 @@ extension Station {
         }
         var result = Lessons.result(run.trials, speeds: Array(speeds.suffix(40)), goal: logiSpeed, newBests: run.newBests, newlyLearned: learned.map(\.id),
                                     levelUp: nowOpen > wasOpen ? stages[nowOpen - 1].name : nil, prompt: prompt)
-        if showsPostureCue, let most = seatTimes.max(by: { $0.value < $1.value }) { (result.posture, result.postureTimes) = (most.key, most.value) }
+        if let seat = endSeatLesson(counts: Lessons.measured(run)) { (result.headOver, result.headOverBefore) = (seat.now, seat.before) }
         result.lookedDown = looksDown.times
         // Said afterward: the keys that have a thumb key of their own, pressed with the other.
         let other = Dictionary(grouping: run.trials.filter { trial in trial.pressed != run.items.first { $0.id == trial.item }?.keys && trial.pressed != nil }, by: \.item)
