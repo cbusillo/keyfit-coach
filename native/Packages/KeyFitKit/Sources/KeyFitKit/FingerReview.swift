@@ -189,7 +189,9 @@ public enum FingerReview {
             clear[press.key, default: 0] += 1
             if call != Call(side: spot.side, finger: spot.finger) { times[press.key, default: [:]]["\(call.side.rawValue) \(call.finger)", default: 0] += 1 }
         }
-        let others = times.flatMap { key, seen in
+        // A key left open more often than not is one the view tells poorly: nothing is said of its finger.
+        let made = Dictionary(grouping: known, by: \.key).mapValues(\.count)
+        let others = times.filter { clear[$0.key]! * 2 >= made[$0.key]! }.flatMap { key, seen in
             seen.map { Other(key: key, seen: $0.key, meant: "\(spots[key]!.side.rawValue) \(spots[key]!.finger)", times: $0.value, of: clear[key]!) }
         }
         return Result(presses: known.count, clear: clear.values.reduce(0, +), others: others.sorted { ($1.times, $0.key, $0.seen) < ($0.times, $1.key, $1.seen) },

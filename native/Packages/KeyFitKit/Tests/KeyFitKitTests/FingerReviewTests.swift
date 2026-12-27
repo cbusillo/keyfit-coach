@@ -43,6 +43,13 @@ struct FingerReviewTests {
         ])
     }
 
+    /// Breaks when a key the view mostly cannot tell still has a finger blamed for it.
+    @Test func aKeyMostlyLeftOpenBlamesNoFinger() {
+        let unseen = [FingerReview.Press](repeating: press("t", .left, .index, off: 0.03), count: 3)
+        let result = FingerReview.result(ordinary + [press("t", .right, .index)] + unseen, spots: spots, halves: false)
+        #expect(result.others.isEmpty && result.pressed?["t"] == 2)
+    }
+
     @Test func aPressWithNoFingerOnTheKeyIsLeftOpen() {
         let calls = FingerReview.calls(ordinary + [press("t", .left, .index, off: 0.03)], spots: spots, halves: false)
         #expect(calls.last! == nil && calls.dropLast().allSatisfy { $0 != nil })

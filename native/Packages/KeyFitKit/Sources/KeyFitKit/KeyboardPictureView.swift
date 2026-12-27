@@ -128,7 +128,7 @@ public struct KeyboardPictureView: View {
             if !screen.running, let result = screen.result {
                 VStack(alignment: .trailing, spacing: 4) {
                     if let over = result.headOver {
-                        Text("Head over shoulder \(Int((over * 100).rounded()))% of the time" + (result.headOverBefore.map { ", last time \(Int(($0 * 100).rounded()))%" } ?? ""))
+                        Text("Head over shoulder \(Int((over * 100).rounded()))%" + (result.headOverBefore.map { ", was \(Int(($0 * 100).rounded()))%" } ?? ""))
                     }
                     if let times = result.lookedDown { Text("Looked down \(times) time\(times == 1 ? "" : "s")") }
                 }
