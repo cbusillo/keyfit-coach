@@ -78,12 +78,13 @@ struct SlopeCheckTests {
     @Test func aHandOutOfSightIsAskedForAndTheHoldTakenAgain() {
         let lost: Person = { step, side, s in step == .flat && side == .left && (2.5 ..< 10).contains(s) ? nil : (step.slope(side), 0) }
         let (check, said) = run(lost)
-        #expect(said.contains("Look at your left hand.") && check.phase == .done && check.holds.count == 8)
-        #expect(run { _, _, _ in nil }.said == [SlopeCheck.Step.flat.words, "Look at your hands."])
+        #expect(said.contains("Can't see your left hand.") && check.phase == .done && check.holds.count == 8)
+        #expect(run { _, _, _ in nil }.said == [SlopeCheck.Step.flat.words, "Can't see your hands."])
     }
 
     @Test func handsThatNeverRestAreAskedToAndNothingIsTaken() {
         let (check, said) = run({ step, side, s in (step.slope(side) + 12 * sin(s * 5), 0) }, seconds: 40)
+        #expect(check.sights == [.left: .seen, .right: .seen])
         #expect(check.holds.isEmpty && said.contains("Hold both hands still.") && said.count == 2)
     }
 
@@ -101,13 +102,19 @@ struct SlopeCheckTests {
         #expect(check.phase == .done && check.holds.filter(\.saidSo).allSatisfy { $0.step.usesBlock } && SlopeCheck.results(check.holds).map(\.passed) == [false, true])
     }
 
-    @Test func nothingBeginsWhileItSpeaks() {
-        var check = SlopeCheck()
-        for tick in 0 ..< 500 {
-            let ms = Double(tick) * 20
-            for side in HandSides.Side.allCases { check.add(side, SlopeCheck.Look(ms: ms, points: hand(side, slope: 0))!) }
-            _ = check.tick(ms: ms, speaking: true)
+    /// Breaks when hands that lie right have to wait for the voice, or a hint talks over it.
+    @Test func aHoldDoesNotWaitForTheVoiceAndHintsDo() {
+        func first(_ slope: Double) -> SlopeCheck {
+            var check = SlopeCheck()
+            for tick in 0 ..< 150 {
+                let ms = Double(tick) * 20
+                for side in HandSides.Side.allCases { check.add(side, SlopeCheck.Look(ms: ms, points: hand(side, slope: slope))!) }
+                _ = check.tick(ms: ms, speaking: true)
+            }
+            return check
         }
-        #expect(check.phase == .waiting && check.holds.isEmpty)
+        let right = first(0), wrong = first(40)
+        #expect(right.phase != .waiting && right.sights == [.left: .right, .right: .right])
+        #expect(wrong.phase == .waiting && wrong.hint.isEmpty && wrong.sights == [.left: .seen, .right: .seen])
     }
 }

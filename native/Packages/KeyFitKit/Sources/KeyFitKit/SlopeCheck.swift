@@ -91,6 +91,9 @@ public struct SlopeCheck: Sendable {
     public private(set) var step = Step.flat
     public private(set) var phase = Phase.waiting
     public private(set) var hint = ""
+    /// What the picture's hands show at once, so nobody wonders whether they are noticed.
+    public enum Sight: Equatable, Sendable { case unseen, seen, right }
+    public private(set) var sights: [HandSides.Side: Sight] = [:]
     /// Offered once the hands have lain still a while without looking right.
     public private(set) var offersNext = false
     public private(set) var holds: [Hold] = []
@@ -104,7 +107,7 @@ public struct SlopeCheck: Sendable {
     private var stillFrom: Double?
     private var saidSo = false
 
-    static let holdMs = 3000.0, stillMs = 1000.0, lostMs = 400.0
+    static let holdMs = 3000.0, stillMs = 1000.0, leastMs = 1500.0, lostMs = 400.0
     /// The line across a flat hand's knuckles slopes some 8 degrees on the hands seen so far. Only for telling whether the first hold is near flat; never for the result.
     static let usualFlat = 8.0
     /// How far from its slope a palm may read and still be taken to lie there: enough to tell 30 from 60, and far more than the result allows.
@@ -133,18 +136,23 @@ public struct SlopeCheck: Sendable {
         return [.say(step.words)]
     }
 
-    /// Called many times a second. Nothing begins while something is being said.
+    /// Called many times a second. Hints wait while something is being said; a hold does not, and whoever speaks breaks off for it.
     public mutating func tick(ms: Double, speaking: Bool = false) -> [Event] {
         guard phase != .done else { return [] }
         guard let since = stepFrom else {
             stepFrom = ms
             return [.say(step.words)]
         }
+        for side in HandSides.Side.allCases {
+            // Only once it lies still: a hand on its way there passes through the right slope too.
+            let now = still(side, ms: ms) && looks[side]?.last.map { abs(slope(side, $0) - step.slope(side)) < Self.near } ?? false
+            sights[side] = !sees(side, ms: ms) ? .unseen : now || holdFrom != nil ? .right : .seen
+        }
         if let from = holdFrom { return hold(from: from, ms: ms) }
         let unseen = HandSides.Side.allCases.filter { !sees($0, ms: ms) }
         guard unseen.isEmpty else {
             stillFrom = nil
-            return wait(unseen.count == 2 ? "Look at your hands." : "Look at your \(unseen[0].rawValue) hand.", after: 5000, ms: ms, speaking: speaking)
+            return wait(unseen.count == 2 ? "Can't see your hands." : "Can't see your \(unseen[0].rawValue) hand.", after: 5000, ms: ms, speaking: speaking)
         }
         guard HandSides.Side.allCases.allSatisfy({ still($0, ms: ms) }) else {
             stillFrom = nil
@@ -153,9 +161,9 @@ public struct SlopeCheck: Sendable {
         stillFrom = stillFrom ?? ms
         if !saidSo, let wrong = wrong(ms: ms) {
             offersNext = offersNext || ms - (stillFrom ?? ms) > Self.nextAfterMs
-            return wait(wrong, after: 2000, ms: ms, speaking: speaking)
+            return wait(wrong, after: 1000, ms: ms, speaking: speaking)
         }
-        guard !speaking else { return [] }
+        guard ms - since >= Self.leastMs else { return [] }
         (holdFrom, phase, hint, hintFrom, offersNext) = (ms, .holding(share: 0), "", nil, false)
         return [.say("Hold still.")]
     }
@@ -164,7 +172,7 @@ public struct SlopeCheck: Sendable {
         let kept = HandSides.Side.allCases.map { side in (side, (looks[side] ?? []).filter { $0.ms >= from - 200 }) }
         for (side, looks) in kept where !sees(side, ms: ms) || !steady(side, looks, slope: 6, wrist: 0.025) {
             (holdFrom, phase, stillFrom) = (nil, .waiting, nil)
-            hint = sees(side, ms: ms) ? "Once more. Hold still." : "Look at your \(side.rawValue) hand."
+            hint = sees(side, ms: ms) ? "Once more. Hold still." : "Can't see your \(side.rawValue) hand."
             (saidHint, hintFrom) = (hint, (hint, ms))
             return [.say(hint)]
         }

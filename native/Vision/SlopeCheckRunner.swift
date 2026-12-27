@@ -19,7 +19,8 @@ final class SlopeCheckRunner {
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var recording: [String: [Moment]] = [:]
     @ObservationIgnored private let inbox: HandInbox
-    @ObservationIgnored let finished: () -> Void
+    /// With whether it went to the end.
+    @ObservationIgnored let finished: (Bool) -> Void
 
     struct Moment: Codable {
         var ms: Double
@@ -35,7 +36,7 @@ final class SlopeCheckRunner {
         var hands: [String: [Moment]]
     }
 
-    init(inbox: HandInbox, finished: @escaping () -> Void) {
+    init(inbox: HandInbox, finished: @escaping (Bool) -> Void) {
         (self.inbox, self.finished) = (inbox, finished)
         try? AVAudioSession.sharedInstance().setCategory(.playback, options: .duckOthers)
     }
@@ -107,7 +108,7 @@ final class SlopeCheckRunner {
         speaksUntil = max(PretendRoom.ms, words == "Hold still." ? 0 : speaksUntil) + 500 + Double(words.split(separator: " ").count) * 370
         PretendRoom.heard(words)
         #else
-        if words == "Hold still." || words.hasPrefix("Once more") || words.hasPrefix("Look at") { voice.stopSpeaking(at: .immediate) }
+        if words == "Hold still." || words.hasPrefix("Once more") || words.hasPrefix("Can't see") { voice.stopSpeaking(at: .immediate) }
         let line = AVSpeechUtterance(string: words)
         line.voice = AVSpeechSynthesisVoice(language: "en-US")
         voice.speak(line)
@@ -118,7 +119,7 @@ final class SlopeCheckRunner {
     func close() {
         if let check, check.phase != .done { end(finished: false) }
         voice.stopSpeaking(at: .immediate)
-        finished()
+        finished(check?.phase == .done)
     }
 
     private func end(finished: Bool) {

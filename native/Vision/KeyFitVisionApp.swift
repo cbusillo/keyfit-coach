@@ -39,7 +39,7 @@ struct KeyFitVisionApp: App {
                 }
             }
             .task(id: model.slopeCheck == nil) { await model.standPanel() }
-            .modifier(WindowAway(away: model.slopeCheck != nil) { model.phaseChanged("closed") })
+            .modifier(WindowAway(away: model.slopeCheck != nil, quietly: model.leavesQuietly) { model.phaseChanged("closed") })
             .onAppear { model.spaceOpened() }
             .onDisappear { model.spaceClosed() }
         }
@@ -50,13 +50,15 @@ struct KeyFitVisionApp: App {
 /// Closes KeyFit's window while something is done at the desk, and brings it back after.
 private struct WindowAway: ViewModifier {
     let away: Bool
+    let quietly: Bool
     let closed: () -> Void
     @Environment(\.dismissWindow) private var dismissWindow
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissImmersiveSpace) private var dismissSpace
 
     func body(content: Content) -> some View {
         content.onChange(of: away, initial: true) { was, now in
-            if now { dismissWindow(id: HandModel.windowID); closed() } else if was { openWindow(id: HandModel.windowID) }
+            if now { dismissWindow(id: HandModel.windowID); closed() } else if was, quietly { Task { await dismissSpace() } } else if was { openWindow(id: HandModel.windowID) }
         }
     }
 }

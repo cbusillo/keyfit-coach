@@ -3,8 +3,10 @@ import SwiftUI
 /// The desk as the person sees it from their chair, with the block and both hands where a step wants them.
 public struct SlopePicture: View {
     let step: SlopeCheck.Step
+    let sights: [HandSides.Side: SlopeCheck.Sight]
 
-    public init(step: SlopeCheck.Step) { self.step = step }
+    /// A hand is faint until the headset sees it, and green once it lies right.
+    public init(step: SlopeCheck.Step, sights: [HandSides.Side: SlopeCheck.Sight] = [:]) { (self.step, self.sights) = (step, sights) }
 
     // Millimetres: right, up, and away from the person. The block is the printed one.
     private static let wide = 190.0, high = 82.3, near = 300.0, long = 150.0
@@ -63,7 +65,13 @@ public struct SlopePicture: View {
             }
             return end(a, angle + .pi / 2) + end(b, angle - .pi / 2)
         }
-        let skin = Color(red: 0.89, green: 0.69, blue: 0.53), line = Color(red: 0.45, green: 0.28, blue: 0.18)
+        let sight = sights[side] ?? .unseen
+        let skin = switch sight {
+        case .unseen: Color(red: 0.62, green: 0.60, blue: 0.58)
+        case .seen: Color(red: 0.93, green: 0.72, blue: 0.55)
+        case .right: Color(red: 0.36, green: 0.80, blue: 0.42)
+        }
+        let line = Color.black.opacity(0.6)
         fill(bar((0, -66), (0, -40), 54), skin, line)
         fill(bar((30, -22), (56, 18), 19), skin, line)
         for (u, tip) in [(-31.0, 86.0), (-10.5, 108), (10.5, 114), (31, 104)] { fill(bar((u, 30), (u, tip), 18), skin, line) }
@@ -87,7 +95,7 @@ public struct SlopePanel: View {
         VStack(spacing: 14) {
             if let check, check.phase != .done {
                 Text(check.step.words).font(.system(size: 30, weight: .semibold)).multilineTextAlignment(.center).frame(height: 78)
-                SlopePicture(step: check.step).frame(height: 236)
+                SlopePicture(step: check.step, sights: check.sights).frame(height: 236)
                 status(check).frame(height: 40)
                 HStack {
                     Text("\(check.step.rawValue + 1) of \(SlopeCheck.Step.allCases.count)").font(.title2.monospacedDigit()).foregroundStyle(.secondary)

@@ -45,6 +45,8 @@ final class HandModel {
     private var power = DevicePower()
     /// The check against the printed block, while it runs.
     var slopeCheck: SlopeCheckRunner?
+    /// The check is over and nothing should take its place: KeyFit goes away, as when its window is closed.
+    private(set) var leavesQuietly = false
     @ObservationIgnored let inbox = HandInbox()
     #if targetEnvironment(simulator)
     @ObservationIgnored let pretend = PretendRoom()
@@ -55,7 +57,10 @@ final class HandModel {
     init(arguments: [String] = ProcessInfo.processInfo.arguments) {
         // Tracking starts at launch unless told otherwise, so nothing on the headset needs a tap.
         wantsTracking = !arguments.contains("-noautostart")
-        if arguments.contains("-slopecheck") { slopeCheck = SlopeCheckRunner(inbox: inbox) { [weak self] in self?.slopeCheck = nil } }
+        if arguments.contains("-slopecheck") { slopeCheck = SlopeCheckRunner(inbox: inbox) { [weak self] atTheEnd in
+            self?.leavesQuietly = atTheEnd
+            self?.slopeCheck = nil
+        } }
         Task { await readAuthorization() }
         report("launch")
         reportTracking()

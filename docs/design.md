@@ -77,9 +77,10 @@ None of them is about two neighboring fingers mixed up on a keyboard. This is th
 
 A run that needs a person is asked for once, and only after it has been gone through without them:
 
-- every screen and every way on, in the simulator, with pictures of each
+- every screen and every way on, in the simulator, with pictures of each (`native/scripts/pretend.py` plays the person's hands for the headset)
 - saved readings played through it, so each step starts, ends and moves on by itself; and played wrong: a hand out of view, a hand that will not keep still, a step skipped, the link dropping, another app coming to the front
 - the scoring, on made-up readings with known answers, a pass and a fail
+- somebody fresh who plays the person: given only what is seen and heard, step by step, and able only to do what a person there can do. They write down where they guessed, waited without knowing why, or went wrong. That is put right, and another tries it
 - on the real device, whatever can be seen without wearing or holding it
 
 Then it is said what was gone through and what cannot be known without them. "Ready" means that list is done. This came of a run on December 27 that waited two minutes for a key press nobody wearing a headset could give.
