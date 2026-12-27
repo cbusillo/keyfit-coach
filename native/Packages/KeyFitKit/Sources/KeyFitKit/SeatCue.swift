@@ -12,6 +12,10 @@ public enum Seat: String, Codable, CaseIterable, Sendable {
 /// How far each is off against a good position, in upper arms.
 public struct SeatOff: Equatable, Sendable {
     public var leaning, slouching, shouldersUp: Double
+    /// How far the shoulder came down.
+    public var shoulderDrop: Double
+    /// Slouching brings someone forward too. Shown both ways, the shoulder dropped 0.41 to 0.75 of the way forward in a slouch and 0.16 to 0.22 in a lean.
+    static let slouchDrop = 0.3
 
     public init(_ view: SideView, from good: SideView, camera: CameraRole) {
         let forward = camera == .left ? -1.0 : 1.0
@@ -21,6 +25,7 @@ public struct SeatOff: Equatable, Sendable {
         // The shoulder comes up and the ear does not come with it.
         let shoulderUp = (good.shoulderDown - view.shoulderDown) / good.upperArm, earUp = (good.earDown - view.earDown) / good.upperArm
         shouldersUp = min(shoulderUp, shoulderUp - earUp)
+        shoulderDrop = -shoulderUp
     }
 
     public subscript(_ seat: Seat) -> Double {
@@ -126,12 +131,15 @@ public struct SeatCue: Sendable {
         for seat in Seat.allCases {
             if off[seat] >= good.limit(seat) { since[seat] = since[seat] ?? ms } else { since[seat] = nil }
         }
-        if let seat = now, off[seat] < Self.back * good.limit(seat) { now = nil }
+        // Forward and down go together, so both have to be back.
+        let same: [Seat] = now == .shouldersUp ? [.shouldersUp] : [.leaning, .slouching]
+        if now != nil, same.allSatisfy({ off[$0] < Self.back * good.limit($0) }) { now = nil }
         guard now == nil else { return }
         let lasting = since.filter { ms - $0.value >= lastsMs - 100 }.keys
         if let worst = lasting.max(by: { off[$0] / good.limit($0) < off[$1] / good.limit($1) }) {
-            now = worst
-            times[worst, default: 0] += 1
+            let seat = worst == .shouldersUp || off.leaning < good.limit(.leaning) ? worst : off.shoulderDrop >= SeatOff.slouchDrop * off.leaning ? .slouching : .leaning
+            now = seat
+            times[seat, default: 0] += 1
         }
     }
 }

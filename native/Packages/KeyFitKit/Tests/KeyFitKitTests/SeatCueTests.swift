@@ -75,7 +75,7 @@ struct SeatCueTests {
     @Test(arguments: [CameraRole.left, .right]) func eachWayOfSittingIsItself(camera: CameraRole) throws {
         let way = camera == .left ? -1.0 : 1.0
         let ways: [(Seat?, SideView)] = [(nil, moved(way)), (.leaning, moved(way, inward: 0.15, ear: -0.02, shoulder: -0.02)), (.slouching, moved(way, ear: 0.15, shoulder: 0.12)),
-                                         (.slouching, moved(way, ear: 0.12)), (.shouldersUp, moved(way, shoulder: -0.12)), (nil, moved(way, ear: 0.03, shoulder: 0.03))]
+                                         (.slouching, moved(way, ear: 0.12)), (.slouching, moved(way, inward: 0.155, ear: 0.052, shoulder: 0.1)), (.leaning, moved(way, inward: 0.337, ear: 0.051, shoulder: 0.059)), (.shouldersUp, moved(way, shoulder: -0.12)), (nil, moved(way, ear: 0.03, shoulder: 0.03))]
         for (seat, view) in ways {
             var cue = SeatCue(camera: camera, good: GoodSeat(view: moved(way), hand: [0, 0], limits: [:]))
             for t in 0 ..< 5 { cue.add(view, ms: Double(t) * 2000) }
