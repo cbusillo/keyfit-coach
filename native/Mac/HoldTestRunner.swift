@@ -91,8 +91,9 @@ extension Station {
             trial.wristMm = holdWrists[i]
             return trial
         }
-        guard let verdict = HoldTest.verdict(trials) else { return }
-        holdResult = verdict.line(run.question) + sameFingerLine(run.question, trials)
+        let clashes = run.question.choices.map { sameFinger(run.question, $0) }
+        guard let verdict = HoldTest.verdict(trials, clashes: clashes) else { return }
+        holdResult = verdict.line(run.question) + sameFingerLine(run.question, trials, clashes: clashes)
         struct Row: Encodable {
             var question: HoldTest.Question
             var trials: [HoldTest.Trial]
@@ -148,17 +149,18 @@ extension Station {
         return run.primed ? letter : keyName(choice.key)
     }
 
-    /// The letters that need the finger already holding a finger key, on their own: with Command on the pinky those are Undo, Select all and Quit.
-    private func sameFingerLine(_ question: HoldTest.Question, _ trials: [HoldTest.Trial]) -> String {
-        for (i, choice) in question.choices.enumerated() where choice.held {
-            guard let key = drawing?.keys.first(where: { $0.id == choice.key }), key.angle == nil, let finger = finger(of: choice.key) else { continue }
-            let same = Set(question.letters.filter { letter in drawing?.keys.first { $0.id == letter.value }?.side == key.side && self.finger(of: letter.value) == finger }.keys)
-            let part = HoldTest.part(trials, letters: same)
-            guard !same.isEmpty, let own = part[i], let other = part[1 - i] else { continue }
-            return String(format: " %@, the same finger as %@: %.1f seconds, against %.1f with %@.", same.sorted().joined(separator: ", "), keyName(choice.key), own.ms / 1000, other.ms / 1000,
-                          keyName(question.choices[1 - i].key))
-        }
-        return ""
+    /// The letters that need the finger already holding the key: with Command on the pinky those are Undo, Select all and Quit.
+    private func sameFinger(_ question: HoldTest.Question, _ choice: HoldTest.Choice) -> [String] {
+        guard choice.held, let key = drawing?.keys.first(where: { $0.id == choice.key }), key.angle == nil, let finger = finger(of: choice.key) else { return [] }
+        return question.letters.filter { letter in drawing?.keys.first { $0.id == letter.value }?.side == key.side && self.finger(of: letter.value) == finger }.keys.sorted()
+    }
+
+    /// Those letters' times on their own.
+    private func sameFingerLine(_ question: HoldTest.Question, _ trials: [HoldTest.Trial], clashes: [[String]]) -> String {
+        guard let i = clashes.firstIndex(where: { !$0.isEmpty }) else { return "" }
+        let part = HoldTest.part(trials, letters: Set(clashes[i]))
+        guard let own = part[i], let other = part[1 - i] else { return "" }
+        return String(format: " On those: %.1f seconds, against %.1f with %@.", own.ms / 1000, other.ms / 1000, keyName(question.choices[1 - i].key))
     }
 
     /// What the key says on the picture, without what holding it does.

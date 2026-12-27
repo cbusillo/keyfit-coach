@@ -139,6 +139,8 @@ public enum HoldTest {
         public var steadyLetters: Int
         /// 0 or 1, or nil when neither is clearly better.
         public var winner: Int?
+        /// By key: the letters that need the very finger holding it. A fault of its own, whatever the times say.
+        public var clashes: [[String]]?
     }
 
     /// The middle time and the slips for some of the letters, by key: those typed by the finger that holds the first key, say, which an average over
@@ -153,7 +155,9 @@ public enum HoldTest {
     /// The second key wins when it is better on enough letters in time or wrist movement and not clearly worse in the
     /// other, with no more slips; the first wins the same way. Letters are compared with themselves, so a hard letter
     /// counts against neither.
-    public static func verdict(_ trials: [Trial]) -> Verdict? {
+    ///
+    /// A key that makes one finger do both halves of a shortcut cannot win over one that does not: speed over the easy letters does not outvote it.
+    public static func verdict(_ trials: [Trial], clashes: [[String]] = [[], []]) -> Verdict? {
         let sides = [0, 1].map { side in trials.filter { $0.choice == side } }
         guard sides.allSatisfy({ !$0.isEmpty }) else { return nil }
         func mean(_ values: [Double]) -> Double? { values.isEmpty ? nil : values.reduce(0, +) / Double(values.count) }
@@ -175,9 +179,11 @@ public enum HoldTest {
         }
         let second = wins(time: (quicker, slower), wrist: (steadier, wilder), fewerSlips: clean[1] * sides[0].count >= clean[0] * sides[1].count)
         let first = wins(time: (slower, quicker), wrist: (wilder, steadier), fewerSlips: clean[0] * sides[1].count >= clean[1] * sides[0].count)
+        var winner = second == first ? nil : second ? 1 : 0
+        if let won = winner, !clashes[won].isEmpty, clashes[1 - won].isEmpty { winner = nil }
         return Verdict(ms: sides.map { median($0.map(\.ms)) ?? 0 }, wristMm: sides.map { median($0.compactMap(\.wristMm)) },
                        clean: clean, tries: sides.map(\.count), quicker: quicker, steadier: steadier, letters: letters,
-                       steadyLetters: steadyLetters, winner: second == first ? nil : second ? 1 : 0)
+                       steadyLetters: steadyLetters, winner: winner, clashes: clashes)
     }
 }
 
@@ -193,6 +199,9 @@ extension HoldTest.Verdict {
         case 0: "\(question.choices[0].name) is clearly better, so it stays."
         default: "No clear winner, so nothing moves."
         }
-        return sides.joined(separator: ". ") + ". " + end
+        let faults = (clashes ?? []).enumerated().filter { !$0.element.isEmpty }.map { i, letters in
+            " \(question.choices[i].name) needs one finger for both keys of \(letters.joined(separator: ", ")). That counts against it, whatever its speed."
+        }
+        return sides.joined(separator: ". ") + ". " + end + faults.joined()
     }
 }

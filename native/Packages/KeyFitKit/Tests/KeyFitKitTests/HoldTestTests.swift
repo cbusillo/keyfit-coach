@@ -137,4 +137,14 @@ struct HoldTestTests {
         let part = HoldTest.part(trials { c, i in c == 0 && i < 2 ? 3000 : 1000 }, letters: Set(question.letters.keys.sorted().prefix(2)))
         #expect(try #require(part[0]).ms == 3000 && #require(part[1]).ms == 1000 && part[0]!.tries == 4)
     }
+
+    /// Breaks when a key that needs one finger twice wins on speed, or its fault goes unsaid.
+    @Test func oneFingerForBothKeysIsNotOutvoted() throws {
+        let quick = trials { c, _ in 900 + Double(c) * 200 }
+        #expect(try #require(HoldTest.verdict(quick)).winner == 0)
+        let fault = try #require(HoldTest.verdict(quick, clashes: [["a", "q"], []]))
+        #expect(fault.winner == nil && fault.line(question).contains("one finger for both keys of a, q"))
+        // The other still has to earn it.
+        #expect(try #require(HoldTest.verdict(trials { c, _ in 900 - Double(c) * 200 }, clashes: [["a", "q"], []])).winner == 1)
+    }
 }
