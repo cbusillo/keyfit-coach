@@ -82,10 +82,11 @@ The guidance is OSHA's [Good Working Positions](https://www.osha.gov/etools/comp
 | On the live picture | Orange outside | Where the number comes from |
 | --- | --- | --- |
 | Elbow | 90 to 120 degrees | Published: OSHA |
-| Upper arm | 15 degrees forward, 8 back | KeyFit's own, inside the best range in [RULA](http://ergo.human.cornell.edu/Pub/AHquest/RULAworksheet.pdf), 20 either way |
+| Upper arm | 15 degrees forward, 8 back; the aim is 0 or a little forward | KeyFit's own, inside the best range in [RULA](http://ergo.human.cornell.edu/Pub/AHquest/RULAworksheet.pdf), 20 either way. ISO 11226, as others report it, accepts no arm behind the body, so the 8 is room for the camera's error and not a good place |
 | Forearm | 8 degrees from level | KeyFit's own. OSHA says "roughly parallel to the floor" |
 | Wrist | 15 degrees up or down | Published: past it RULA gives its worst wrist score |
-| Head ahead of the shoulder | 5 degrees; the aim is 0 | KeyFit's own. No published number was found for the ear over the shoulder; published head angles are measured from a bone in the neck, which no camera here sees |
+| Wrist to the side, not shown yet | 14.5 degrees toward the little finger, 21.8 toward the thumb | Published: [Keir and others 2007](https://stacks.cdc.gov/view/cdc/185869), the angles at which three in four of 37 healthy people stayed under a set pressure in the carpal tunnel. Measured with the fingers relaxed and nobody typing, so an outer edge and not an aim |
+| Head ahead of the shoulder | 5 degrees; the aim is 0 | KeyFit's own. No published number was found for the ear over the shoulder; published head angles are measured from a bone in the neck, which no camera here sees, or are about how far the head tips |
 
 - The wrist is on the live picture only. Its arrow goes up at the wrist when it is bent back: lifted, with the fingers on the keys, it is straight. Checked against marks made blind on pictures, the camera was close with the wrist in clear sight, and well out with a post across it. Where straight is may be a few degrees out.
 - With the shoulders ahead of the elbows and the hands on the keys, it is the body that has to move back, so the figure lights the torso.
