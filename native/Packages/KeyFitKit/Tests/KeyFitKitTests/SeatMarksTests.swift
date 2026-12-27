@@ -44,13 +44,17 @@ struct SeatMarksTests {
 
     /// Breaks when a joint missed in some pictures makes the drawing come and go: at 1:56 PM on December 27 it changed several times a second.
     @Test func jointsMissedAtRandomChangeNothing() {
-        var random = SystemRandomNumberGenerator(), marks = SeatMarks(), changes = 0, before: SeatMarks?
+        var random = SystemRandomNumberGenerator(), marks = SeatMarks(), changes = 0, before: SeatMarks?, missed: [BodyPoints.Joint: Int] = [:]
         for i in 0 ..< 15 * 60 {
-            var body: BodyPoints? = body(.right, head: 2 + Double.random(in: -2 ... 2, using: &random), upperArm: 7, forearm: -1)
-            // Each missed in four pictures of ten, and in one of ten nobody is found at all.
-            for joint in [BodyPoints.Joint.ear, .shoulder, .elbow, .wrist] where Int.random(in: 0 ..< 10, using: &random) < 4 { body?.points[joint] = nil }
-            if Int.random(in: 0 ..< 10, using: &random) == 0 { body = nil }
-            marks.add(body, camera: .right, ms: Double(i) * Self.every)
+            var body = body(.right, head: 2 + Double.random(in: -2 ... 2, using: &random), upperArm: 7, forearm: -1)
+            // Each missed in half of the pictures, and in one of ten nobody is found at all, but never for as long as a second: that would be grey, and rightly.
+            let nobody = Int.random(in: 0 ..< 10, using: &random) == 0
+            for joint in [BodyPoints.Joint.ear, .shoulder, .elbow, .wrist] {
+                let misses = (nobody || Bool.random(using: &random)) && missed[joint, default: 0] < 12
+                missed[joint] = misses ? missed[joint, default: 0] + 1 : 0
+                if misses { body.points[joint] = nil }
+            }
+            marks.add(body.points.isEmpty ? nil : body, camera: .right, ms: Double(i) * Self.every)
             guard i > 30 else { continue }
             if let before, Set(before.joints.keys) != Set(marks.joints.keys) || before.sides != marks.sides || before.held != marks.held { changes += 1 }
             before = marks
