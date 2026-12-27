@@ -49,20 +49,20 @@ extension Lessons {
             .sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map(\.key).prefix(3))
     }
 
-    /// Where the learner is: the last open stage is the level being worked, with how many of its items are learned.
+    /// Where the learner is: the last open stage is the level being worked, with how many of its items go well, which is what opens the next.
     public struct Level: Equatable, Sendable {
         public var number: Int
         public var count: Int
         public var name: String
         public var learned: Int
         public var items: Int
-        /// The stage that opens when this one is learned; nil at the last level.
+        /// The stage that opens once all of this one goes well; nil at the last level.
         public var next: String?
 
         public var line: String {
             let head = "Level \(number) of \(count): \(name)"
-            guard let next else { return "\(head), \(learned) of \(items) learned" }
-            return "\(head). Next: \(next), \(learned) of \(items) learned"
+            guard let next else { return "\(head), \(learned) of \(items) going well" }
+            return "\(head). Next: \(next), \(learned) of \(items) going well"
         }
     }
 
@@ -71,7 +71,7 @@ extension Lessons {
         let open = openStages(stages, progress: progress)
         let stage = stages[open - 1]
         return Level(number: open, count: stages.count, name: stage.name,
-                     learned: stage.items.filter { learned(progress[$0.id]) }.count, items: stage.items.count,
+                     learned: stage.items.filter { goingWell(progress[$0.id]) }.count, items: stage.items.count,
                      next: open < stages.count ? stages[open].name : nil)
     }
 

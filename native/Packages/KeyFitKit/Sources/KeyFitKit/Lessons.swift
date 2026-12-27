@@ -82,6 +82,8 @@ public enum Lessons {
         public var met: Int?
         public var slippedLast: Bool?
         public var ownMs: [Double]?
+        /// Whether its latest first try of a later day was right, from memory. nil until there has been one.
+        public var kept: Bool?
 
         public init() {}
 
@@ -95,6 +97,7 @@ public enum Lessons {
             met = try saved.decodeIfPresent(Int.self, forKey: .met)
             slippedLast = try saved.decodeIfPresent(Bool.self, forKey: .slippedLast)
             ownMs = try saved.decodeIfPresent([Double].self, forKey: .ownMs)
+            kept = try saved.decodeIfPresent(Bool.self, forKey: .kept)
         }
     }
 
@@ -122,7 +125,7 @@ public enum Lessons {
     /// A try counts toward knowing an item only when its glow waited at least this long, or it went wrong: nobody
     /// beats a glow that comes at once.
     public static let chanceMs = 600.0
-    /// An item is learned when at least this many of its latest chances were clean and before the glow.
+    /// An item goes well when at least this many of its latest chances were clean and before the glow.
     public static let learnedOf = (enough: 3, latest: 4)
     /// The measured block takes this many items at most, so practice always gets its share of the set.
     public static let measuredItems = 12
@@ -133,17 +136,22 @@ public enum Lessons {
         wrong ? 0 : min(delayMs + delayStepMs, delayMaxMs)
     }
 
-    public static func learned(_ p: Progress?) -> Bool { (p?.recent.filter { $0 }.count ?? 0) >= learnedOf.enough }
+    /// Going well within practice: enough to go on to what comes next, and to come up less.
+    public static func goingWell(_ p: Progress?) -> Bool { (p?.recent.filter { $0 }.count ?? 0) >= learnedOf.enough }
+
+    /// Going well, and right on its first try of a later day: how well practice goes says little of what is kept (Soderstrom and Bjork 2015).
+    /// That one later day is enough is judgement.
+    public static func learned(_ p: Progress?) -> Bool { goingWell(p) && p?.kept == true }
 
     /// Where the letters that have been learned sit: single letters only, so new keys, numbers and marks always show.
     public static func knownLetters(_ items: [Item], progress: [String: Progress]) -> Set<String> {
-        Set(items.filter { $0.word == nil && $0.prompt.count == 1 && $0.prompt.first!.isLetter && learned(progress[$0.id]) }.flatMap(\.keys))
+        Set(items.filter { $0.word == nil && $0.prompt.count == 1 && $0.prompt.first!.isLetter && goingWell(progress[$0.id]) }.flatMap(\.keys))
     }
 
-    /// The stages open now: the first, and each one after a stage whose items are all learned. A stage once worked on
+    /// The stages open now: the first, and each one after a stage whose items all go well, so that nobody waits for the next day. A stage once worked on
     /// stays open: a slip on an old key brings the key back in practice, not the whole level.
     public static func openStages(_ stages: [Stage], progress: [String: Progress]) -> Int {
-        let learnedInRow = stages.prefix { $0.items.allSatisfy { learned(progress[$0.id]) } }.count
+        let learnedInRow = stages.prefix { $0.items.allSatisfy { goingWell(progress[$0.id]) } }.count
         let begun = (stages.lastIndex { $0.items.contains { progress[$0.id] != nil } } ?? 0) + 1
         return min(max(learnedInRow + 1, begun), stages.count)
     }
@@ -288,7 +296,7 @@ public enum Lessons {
             cold = p.lastDay != today
             if fromDeck {
                 // From memory every time, also after a slip: a key lit at once would say which of the two it is.
-                (cold, wait) = (false, coldGlowMs)
+                (cold, wait) = (cold && (p.met ?? (p.lastDay == nil ? 0 : showings)) > 0, coldGlowMs)
             } else if light == .own {
                 // Anything tried before this was kept has been shown long since.
                 let met = p.met ?? (p.lastDay == nil ? 0 : showings)
@@ -381,6 +389,8 @@ public enum Lessons {
             // His own pace: from memory, or with the light there from the start. A try that waited for the light says how long the light took.
             if !fromDeck, wrong.isEmpty, beforeGlow || wait == 0 { p.ownMs = ((p.ownMs ?? []) + [longestMs]).suffix(ownKept) }
             p.met = (p.met ?? (p.lastDay == nil ? 0 : showings)) + 1
+            // Of a later day: the first ever is not remembering.
+            if cold, p.lastDay != nil { p.kept = meant && beforeGlow }
             p.slippedLast = !wrong.isEmpty
             p.lastDay = today
             p.delayMs = nextDelay(p.delayMs, wrong: !wrong.isEmpty)
@@ -425,7 +435,7 @@ public enum Lessons {
         public func item(_ id: String) -> Item? { items.first { $0.id == id } ?? ladders.lazy.flatMap(\.pieces).first { $0.id == id } ?? deckItems.first { $0.id == id } }
 
         /// Practice picks slow or wrong items more often: weight is the item's median time per key over the set's, doubled
-        /// while one of its latest two tries had a wrong key and again where another finger is used to the key, and at least 1. A learned item comes up a quarter as often, so new ones get the time.
+        /// while one of its latest two tries had a wrong key and again where another finger is used to the key, and at least 1. One that goes well comes up a quarter as often, so new ones get the time.
         static func weighted(_ items: [Item], trials: [Trial], progress: [String: Progress] = [:], habits: Set<String> = [],
                              using random: inout some RandomNumberGenerator) -> Item {
             func median(_ values: [Double]) -> Double? { values.isEmpty ? nil : values.sorted()[values.count / 2] }
@@ -436,7 +446,8 @@ public enum Lessons {
                 var weight = max(1, (median(mine.map { $0.ms / (length[$0.item] ?? 1) }) ?? overall) / overall)
                 if mine.suffix(2).contains(where: { !$0.wrong.isEmpty }) { weight *= 2 }
                 if habits.contains(item.id) { weight *= 2 }
-                if learned(progress[item.id]) { weight /= 4 }
+                // Not when it was forgotten overnight.
+                if goingWell(progress[item.id]), progress[item.id]?.kept != false { weight /= 4 }
                 return weight
             }
             var pick = Double.random(in: 0 ..< weights.reduce(0, +), using: &random)

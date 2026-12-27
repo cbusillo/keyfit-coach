@@ -73,7 +73,7 @@ struct LessonsTests {
             run.next(at: Double(step) * 1000, using: &random)
             _ = run.press("1,0", at: Double(step) * 1000 + 500)
         }
-        #expect(Lessons.learned(run.progress["key a"]))
+        #expect(Lessons.goingWell(run.progress["key a"]))
     }
 
     /// Breaks when an item comes up twice in a row, which looks like nothing happened.
@@ -209,7 +209,7 @@ struct LessonsTests {
         let after = waits([(900, false), (900, false)], progress: ["it": known])
         #expect(after.waits == [Lessons.ownUnknownMs, Lessons.ownUnknownMs])
         #expect(waits([(900, false), (900, false)]).progress.recent.isEmpty)
-        #expect(Lessons.learned(waits(Array(repeating: (900, false), count: 5)).progress))
+        #expect(Lessons.goingWell(waits(Array(repeating: (900, false), count: 5)).progress))
     }
 
     /// Breaks when a try that only showed the key counts for or against knowing it, so that "learned" is not three of four real answers.
@@ -217,11 +217,11 @@ struct LessonsTests {
         // Shown twice, one with a slip: nothing is known yet either way. The slip brings one more showing.
         #expect(waits([(900, false), (900, true), (900, false)]).progress.recent.isEmpty)
         // Two showings and two answers are not enough; a third is.
-        #expect(!Lessons.learned(waits(Array(repeating: (900, false), count: 4)).progress))
+        #expect(!Lessons.goingWell(waits(Array(repeating: (900, false), count: 4)).progress))
         // A slip counts, the showing after it does not, and the next answer does.
         let slipped = waits(Array(repeating: (900, false), count: 5) + [(900, true), (900, false), (900, false)])
         #expect(slipped.waits.map { $0 == 0 } == [true, true, false, false, false, false, true, false])
-        #expect(slipped.progress.recent == [true, true, false, true] && Lessons.learned(slipped.progress))
+        #expect(slipped.progress.recent == [true, true, false, true] && Lessons.goingWell(slipped.progress))
         // What was lit is left out of the accuracy as well.
         var shown = LessonGameTests.trial("practice", beforeGlow: false, wrong: ["x"])
         (shown.pressed, shown.taught) = (["a"], true)
@@ -239,6 +239,30 @@ struct LessonsTests {
         #expect(Lessons.nextDelay(0, wrong: false) == Lessons.delayStepMs)
         #expect(Lessons.nextDelay(Lessons.delayMaxMs, wrong: false) == Lessons.delayMaxMs)
         #expect(Lessons.nextDelay(900, wrong: true) == 0)
+    }
+
+    /// Breaks when a day's practice alone makes a key count as learned, one forgotten overnight still does, or the next stage waits for the next day.
+    @Test func learnedTakesARightFirstTryOfALaterDay() {
+        let item = Lessons.Item(id: "key a", prompt: "a", keys: ["a"]), other = Lessons.Item(id: "key b", prompt: "b", keys: ["b"])
+        func day(_ name: String, _ tries: [Double], from progress: [String: Lessons.Progress]) -> [String: Lessons.Progress] {
+            var random = Fixed(), run = Lessons.Run(items: [item, other], progress: progress, at: 0, today: name, light: .own), at = 0.0, mine = 0
+            run.next(at: at, using: &random)
+            while mine < tries.count, let now = run.current {
+                at += now.id == "key a" ? tries[mine] : 500
+                if now.id == "key a" { mine += 1 }
+                _ = run.press(now.keys[0], at: at)
+                run.next(at: at, using: &random)
+            }
+            return run.progress
+        }
+        let first = day("1", Array(repeating: 900, count: 7), from: [:])
+        #expect(Lessons.goingWell(first["key a"]) && !Lessons.learned(first["key a"]) && first["key a"]?.kept == nil)
+        #expect(Lessons.openStages([Lessons.Stage(name: "1", items: [item]), Lessons.Stage(name: "2", items: [other])], progress: ["key a": first["key a"]!]) == 2)
+        let kept = day("2", [900], from: first), forgotten = day("2", [4000], from: first)
+        #expect(Lessons.learned(kept["key a"]))
+        #expect(!Lessons.learned(forgotten["key a"]) && forgotten["key a"]?.kept == false)
+        // Right again the day after.
+        #expect(Lessons.learned(day("3", [900, 900], from: day("2", [4000, 900, 900], from: first))["key a"]))
     }
 
     /// Breaks when the first try of a day gets a glow before the cold-recall wait, or a learned item does not keep its

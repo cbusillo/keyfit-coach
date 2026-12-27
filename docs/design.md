@@ -54,7 +54,16 @@ What that rests on, and how far it reaches:
 
 None of them is about two neighboring fingers mixed up on a keyboard. This is the best guess from nearby work.
 
+**Learned** takes two things: three of the last four tries right and before the light, and a right first try on a later day. How well practice goes says little of what is kept ([Soderstrom and Bjork 2015](https://pubmed.ncbi.nlm.nih.gov/25910388/)). That one later day is enough is KeyFit's own rule. The next stage opens on the first alone, so nobody waits a day.
+
 **A letter right alone and missed after the same letter in a word** is practised in pieces that grow, spread through the lesson. No clear answer from studies was found for that; it is kept for as long as it helps.
+
+## How a key's place is decided
+
+- A new place is practised on a few short days first. Tried cold against one in daily use, it loses for being new.
+- Two test days, each with the two places mixed. A place wins when it wins on both. When the days disagree, or one is within a letter of the line, there is a third, and two of three decide. The reach test always has three.
+- That is written beside the test before the first day. A tie changes nothing.
+- Days are what is counted, not presses: the presses of one day are not independent of each other. The numbers of days are KeyFit's own.
 
 ## How sitting is judged
 
@@ -76,9 +85,11 @@ The guidance is OSHA's [Good Working Positions](https://www.osha.gov/etools/comp
 | Upper arm | 15 degrees forward, 8 back | KeyFit's own, inside the best range in [RULA](http://ergo.human.cornell.edu/Pub/AHquest/RULAworksheet.pdf), 20 either way |
 | Forearm | 8 degrees from level | KeyFit's own. OSHA says "roughly parallel to the floor" |
 | Wrist | 15 degrees up or down | Published: past it RULA gives its worst wrist score |
-| Head ahead of the shoulder | 5 degrees; the aim is 0 | KeyFit's own, not published |
+| Head ahead of the shoulder | 5 degrees; the aim is 0 | KeyFit's own. No published number was found for the ear over the shoulder; published head angles are measured from a bone in the neck, which no camera here sees |
 
 - The wrist is on the live picture only. Its arrow goes up at the wrist when it is bent back: lifted, with the fingers on the keys, it is straight. Checked against marks made blind on pictures, the camera was close with the wrist in clear sight, and well out with a post across it. Where straight is may be a few degrees out.
 - With the shoulders ahead of the elbows and the hands on the keys, it is the body that has to move back, so the figure lights the torso.
 - In a lesson the figure teaches one part at a time, the one that was off most lately, and fades as it holds: after three lessons running with it off at most a tenth of the time it waits 10 seconds, then 30, then moves to the next part. More than a quarter of the time in one lesson, or over two minutes within one, is a step back. The head's limit there is 8 degrees and never widens. These numbers are KeyFit's own. The live picture does not fade.
+- A cue that has gone quiet is checked again: a week or more later, three lessons with that part off clearly more often than when it went quiet bring it back. No study was found that shows such a cue changing a posture for good.
+- What a whole lesson says of the head counts only looks with the ear in sight. With hair over it the result says so and gives no number.
 - In the figure one part is orange, with an arrow the way it has to move. No words while typing.
