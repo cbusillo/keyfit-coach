@@ -59,5 +59,5 @@ extension Station {
         return run.ready ? "Hold Space, press the arrow." : "Tap F. " + (now.counts ? "" : "Getting used to \(run.choices[now.choice].name).")
     }
 
-    var arrowPrompt: String? { arrowRun.flatMap { run in run.current.map { run.ready ? $0.arrow.rawValue : "f" } } }
+    var arrowPrompt: String? { arrowRun.flatMap { run in run.current.map { run.ready ? "Space + " + $0.arrow.rawValue : "f" } } }
 }

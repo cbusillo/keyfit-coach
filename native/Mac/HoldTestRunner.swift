@@ -124,11 +124,17 @@ extension Station {
         guard let (choice, letter) = run.current else { return "" }
         let count = "\(run.trials.count + 1) of \(run.plan.count)"
         guard run.ready else { return "Tap F. \(count)" }
-        return (choice.held ? "Hold orange, press \(letter). " : "Tap orange, then \(letter). ") + count
+        return (choice.held ? "Hold \(keyName(choice.key)), press \(letter). " : "Tap \(keyName(choice.key)), then \(letter). ") + count
     }
 
     var holdPrompt: String? {
-        guard let run = holdRun, let (_, letter) = run.current else { return nil }
-        return run.ready ? letter : "f"
+        guard let run = holdRun, let (choice, letter) = run.current else { return nil }
+        // Every key, in the order they go down: the letter alone left the first one to be looked for.
+        return run.ready ? keyName(choice.key) + (choice.held ? " + " : ", ") + letter : "f"
+    }
+
+    /// What the key says on the picture, without what holding it does.
+    func keyName(_ key: String) -> String {
+        drawing?.keys.first { $0.id == key }.map { label(row: $0.row, col: $0.col, layer: 0).components(separatedBy: " / ")[0] } ?? key
     }
 }

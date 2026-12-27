@@ -53,7 +53,7 @@ extension Station {
     }
 
     func lightName(_ key: String) -> String {
-        drawing?.keys.first { $0.id == key }.map { label(row: $0.row, col: $0.col, layer: 0).components(separatedBy: " / ")[0] } ?? key
+        keyName(key)
     }
 }
 
