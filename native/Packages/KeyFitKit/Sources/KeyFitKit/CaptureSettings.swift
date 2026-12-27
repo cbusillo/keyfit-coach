@@ -5,7 +5,7 @@ import Foundation
 /// -autostart`.
 public struct CaptureSettings: Codable, Equatable, Sendable {
     public var lens: Lens = .wide
-    public var framesPerSecond = 60
+    public var framesPerSecond = 30
     /// Locked exposure duration in seconds; nil leaves exposure automatic.
     public var shutter: Double?
     /// Locked ISO; used only with a locked shutter. Nil keeps the current ISO.

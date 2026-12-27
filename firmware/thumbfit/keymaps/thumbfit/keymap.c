@@ -66,7 +66,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
     {____    , KC_F6   , KC_F7   , KC_F8   , KC_F9   , KC_F10  , QK_BOOT },
     {____    , ____    , ____    , ____    , ____    , ____    , ____    }
   },
-  [_MOUSE] = { // on by itself while the ball moves: J K L click, ; scrolls, H precision, U slower, I faster; the thumb keys stay as they are
+  [_MOUSE] = { // on by itself while the ball moves: J K L click, ; scrolls, H precision, U slower, I faster; thumb keys as below
     {____    , ____    , ____    , ____    , ____    , ____    , ____    },
     {____    , ____    , ____    , ____    , ____    , ____    , ____    },
     {____    , ____    , ____    , ____    , ____    , ____    , ____    },

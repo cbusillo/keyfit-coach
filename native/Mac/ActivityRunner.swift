@@ -23,6 +23,7 @@ extension Station {
         activityNote = ""
         startedFromHeadset = askedFromHeadset
         currentActivity = activity
+        followPictures()
         openedForActivity = []
         activityTask = Task { [weak self] in
             let posture = Task { await self?.watchPosture() }
@@ -31,6 +32,7 @@ extension Station {
             guard let self else { return }
             introPrompt = nil
             currentActivity = nil
+            followPictures()
             // Joint positions only, and only while something uses them: what KeyFit turned on goes off again.
             for row in rows where camerasOn.contains(row.id) && !camerasShown { stop(row) }
             activityTask = nil

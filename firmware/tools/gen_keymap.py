@@ -170,7 +170,7 @@ def keymaps_block() -> str:
         + layer_block(
             "_MOUSE",
             mouse_layer(),
-            "on by itself while the ball moves: J K L click, ; scrolls, H precision, U slower, I faster; the thumb keys stay as they are",
+            "on by itself while the ball moves: J K L click, ; scrolls, H precision, U slower, I faster; thumb keys as below",
         )
         + "};\n\n"
     )

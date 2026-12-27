@@ -287,6 +287,8 @@ final class Station {
     /// The Cameras section is open: cameras KeyFit turned on for it run until it closes. Their live pictures are never stored, but for the wrist
     /// check's four, which it asks about first, and stills asked for by link.
     var camerasShown = false
+    /// Devices asked for pictures by a link, how many times over.
+    @ObservationIgnored var picturesAsked: [String: Int] = [:]
     /// Where sessions and status.json go, and the keyfit-coach checkout the keyboard is drawn from. Both are the app's
     /// own stored settings (keyfit://settings), so every launch, by macOS, Finder or a script, opens the same working
     /// app: on December 7 macOS reopened KeyFit without its launch arguments, and it came up with no keyboard drawing.
@@ -545,7 +547,7 @@ final class Station {
             recording.current?.note("link", ["device": name, "connected": connected, "note": note])
             Task { @MainActor [weak row, weak self] in
                 row?.linked(connected, note: note)
-                if connected, let row { row.link.send(.pictures(true)) }
+                if connected { self?.followPictures() }
                 if connected, let row { self?.greet(row) }
                 if !connected { row?.picture = nil }
             }
@@ -864,10 +866,17 @@ final class Station {
         case "debug/picture":
             // One picture and the hands found in it, written to the given folder for an alignment check; the caller
             // deletes them right after. Never part of a session.
-            if let folder = query["folder"], let row = targets.first, let jpeg = row.picture {
-                let base = URL(fileURLWithPath: folder).appendingPathComponent(row.key.name)
-                try? jpeg.write(to: base.appendingPathExtension("jpg"))
-                try? JSONEncoder().encode(row.pictureHands).write(to: base.appendingPathExtension("json"))
+            if let folder = query["folder"], let row = targets.first {
+                Task {
+                    askPictures(of: row, true)
+                    defer { askPictures(of: row, false) }
+                    let asked = Self.nowMs
+                    while (row.pictureMacMs ?? 0) < asked, Self.nowMs - asked < 3000 { try? await Task.sleep(for: .milliseconds(100)) }
+                    guard let jpeg = row.picture, (row.pictureMacMs ?? 0) >= asked else { return }
+                    let base = URL(fileURLWithPath: folder).appendingPathComponent(row.key.name)
+                    try? jpeg.write(to: base.appendingPathExtension("jpg"))
+                    try? JSONEncoder().encode(row.pictureHands).write(to: base.appendingPathExtension("json"))
+                }
             }
         case "approve":
             // keyfit://approve?kind=Vision%20Pro or ?udid=...: looks for devices, then approves the one that matches.

@@ -59,7 +59,7 @@ extension Activity {
         case (_, .keyboard): .must
         case (.wristCheck, _): .must
         case (_, .headset): .helps
-        case (.lesson, .phone): .helps
+        // Only the wrist check looks at the hands from above: in a lesson the camera did nothing but run a phone hot.
         case (_, .phone): .no
         }
     }

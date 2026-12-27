@@ -9,6 +9,8 @@ extension Station {
         stillsTask?.cancel()
         stillsTask = Task { [weak self] in
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            self?.askPictures(of: row, true)
+            defer { self?.askPictures(of: row, false) }
             let began = Self.nowMs
             var followed = false, count = 0
             while !Task.isCancelled, let self, Self.nowMs - began < min(seconds ?? 1200, 1200) * 1000 {

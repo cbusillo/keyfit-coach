@@ -97,7 +97,6 @@ extension Station {
         cameraAskedMs = Self.nowMs
         // One that watches the person keeps the lens it was set to, or its pictures would not compare.
         if row.role?.watchesHands ?? true { row.wanted = CaptureSettings() }
-        row.wanted.framesPerSecond = 30
         start(row)
     }
 
@@ -115,9 +114,23 @@ extension Station {
     /// The Cameras section was opened or closed by hand: opening it is asking to see them. One that was left open starts nothing by itself.
     func showCameras(_ shown: Bool, byHand: Bool) {
         camerasShown = shown
+        followPictures()
         guard byHand else { return }
         for row in rows where row.role != .headset && row.connected {
             if shown { if row.camera?.running != true { turnOn(row) } } else { cameraReported(row) }
         }
+    }
+
+    /// Pictures only while something looks at them: making and sending 14 a second all day helped run an iPhone flat on its charger.
+    func followPictures() {
+        for row in rows where row.connected && row.role != .headset {
+            let watched = currentActivity == .wristCheck || (currentActivity != nil && row.role?.watchesHands == false)
+            row.link.send(.pictures(camerasShown || watched || picturesAsked[row.id, default: 0] > 0))
+        }
+    }
+
+    func askPictures(of row: DeviceRow, _ on: Bool) {
+        picturesAsked[row.id, default: 0] += on ? 1 : -1
+        followPictures()
     }
 }
