@@ -78,7 +78,6 @@ extension Station {
         let progress = loadLessonProgress()
         lessonStartProgress = progress
         clearFingerLog()
-        lessonCallout = ""
         refreshLessonLevel(progress)
         let open = Lessons.openStages(stages, progress: progress)
         let items = stages.prefix(open).flatMap(\.items)
@@ -100,7 +99,6 @@ extension Station {
         // Stopped before the first try: there is nothing to show, and the last lesson's speed is not this one's.
         lessonResult = run.trials.isEmpty ? nil : endLessonSet(run)
         stoppedEarly = !run.trials.isEmpty && !Lessons.measured(run)
-        lessonCallout = ""
         targetColors = [:]
         setTargets([])
     }
@@ -128,13 +126,6 @@ extension Station {
             Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(KeyboardPlacement.handLagMs + 500))
                 self?.saveWithFinger(trial, lesson: lesson, in: recording)
-            }
-            if let best = lessonRun!.newBests.last, best.id == trial.item {
-                lessonCallout = "New best!"
-            } else if trial.pressed != lessonRun!.items.first(where: { $0.id == trial.item })?.keys {
-                lessonCallout = "Try the thumb key for \(prompt(trial.item))."
-            } else {
-                lessonCallout = ""
             }
             saveLessonProgress(lessonRun!.progress)
             nextLessonItem()
@@ -202,8 +193,10 @@ extension Station {
         var result = Lessons.result(run.trials, speeds: Array(speeds.suffix(40)), goal: logiSpeed, newBests: run.newBests, newlyLearned: learned.map(\.id),
                                     levelUp: nowOpen > wasOpen ? stages[nowOpen - 1].name : nil, prompt: prompt)
         if showsPostureCue { result.leaned = timesLeaned }
+        // Said afterward: the keys that have a thumb key of their own, pressed with the other.
+        let other = Dictionary(grouping: run.trials.filter { trial in trial.pressed != run.items.first { $0.id == trial.item }?.keys && trial.pressed != nil }, by: \.item)
+        if !other.isEmpty { result.details.append("Not the thumb key: " + other.sorted { $0.key < $1.key }.map { "\(prompt($0.key)) \($0.value.count)" }.joined(separator: ", ")) }
         recorder?.note("lessonSet", ["wpm": speeds.last?.wpm ?? NSNull(), "accuracy": speeds.last?.accuracy ?? NSNull(), "details": result.details, "streak": record.streakDays])
-        lessonCallout = ""
         refreshLessonLevel(run.progress)
         return result
     }
@@ -211,12 +204,8 @@ extension Station {
     /// The screen and LEDs: the item to type, and once its glow is due, its next key lit in the finger's colour.
     func showLessonStep() {
         guard let run = lessonRun, let item = run.current else { return }
-        let slip = run.slipped.map { key -> String in
-            let parts = key.split(separator: ",").compactMap { Int($0) }
-            let name = parts.count == 2 ? label(row: parts[0], col: parts[1], layer: 0).components(separatedBy: " / ")[0] : ""
-            return "That was \(name.isEmpty ? "another key" : name)."
-        }
-        lessonStep = slip ?? lessonCallout
+        // What to type is at the top and nothing else is said while typing; a slip shows in red right there.
+        lessonStep = ""
         guard let key = run.wantedKey, run.glowing(at: Self.nowMs) else {
             targetColors = [:]
             setTargets([])

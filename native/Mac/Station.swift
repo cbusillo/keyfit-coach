@@ -175,6 +175,12 @@ final class Station {
     var lessonResult: Lessons.Result?
     /// What to type now, shown large.
     var lessonPrompt: String? { lessonRun?.current?.shown }
+    /// The key hit in place of a single one, as the picture names it.
+    var lessonWrong: String? {
+        guard let run = lessonRun, run.current?.word == nil, let slip = run.slipped else { return nil }
+        let name = keyName(slip)
+        return name.count == 1 ? name.lowercased() : name
+    }
     /// The word as typed so far, slips red, shown under it as a text box would; nil for a single key.
     var lessonTyped: [TypingTest.Piece]? {
         guard let run = lessonRun, let word = run.current?.word else { return nil }
@@ -203,8 +209,6 @@ final class Station {
     var lessonStageNames: [String] = []
     /// The level line and streak for the lesson panel and the headset line.
     var lessonLevel = ""
-    /// A new best just set, shown with the next item.
-    var lessonCallout = ""
     var lessonStartProgress: [String: Lessons.Progress] = [:]
     /// The typing test while it runs (TypingTestRunner.swift), its last result, each keyboard's tests so far, and what
     /// the old keyboard's test should warn about.
@@ -287,7 +291,6 @@ final class Station {
     var nextStep = NextStep(activity: nil, title: "One moment", reason: "Waiting for the keyboard.")
     /// The wrist check while it runs (WristCheckRunner.swift): the pose, the line under it, and the hands drawn.
     var wristTask: Task<Void, Never>?
-    var wristPrompt: String?
     var wristStep = ""
     var wristPicture: WristPicture?
     @ObservationIgnored var wristRun: WristPoseRun?

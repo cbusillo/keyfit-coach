@@ -19,6 +19,23 @@ public enum Activity: String, Codable, CaseIterable, Sendable {
     }
 }
 
+extension Activity {
+    /// The one thing it tests, which decides its screen (docs/design.md).
+    public enum Tests: Sendable {
+        /// How the hand moves: only the lit keys are shown, and they may change.
+        case reach
+        /// What is known: only what to do is said, and a key lights after a fair chance. Its keys never change.
+        case memory
+    }
+
+    public var tests: Tests {
+        switch self {
+        case .lesson, .shortLogi, .shortSplit, .logiTest, .splitTest: .memory
+        case .wristCheck, .compareShift, .compareCommand, .compareArrows: .reach
+        }
+    }
+}
+
 /// The one thing to do next, and why.
 public struct NextStep: Codable, Equatable, Sendable {
     /// nil only until the keyboard is known: a rest or the day's end is advice beside the button, never in its place.

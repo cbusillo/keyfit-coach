@@ -205,7 +205,7 @@ public struct InstructionView: View {
     private var words: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let prompt = screen.prompt {
-                PromptView(prompt: prompt, typed: screen.promptTyped).frame(maxWidth: .infinity)
+                PromptView(prompt: prompt, typed: screen.promptTyped, wrong: screen.promptWrong).frame(maxWidth: .infinity)
             }
             Text(screen.typing?.warning ?? screen.instruction)
                 .font(font).foregroundStyle(color.map(AnyShapeStyle.init) ?? AnyShapeStyle(.primary))
@@ -215,7 +215,7 @@ public struct InstructionView: View {
             Text("Hold Esc to stop").foregroundStyle(.secondary).lineLimit(1).opacity(screen.keysHeld ? 1 : 0)
         }
         // In the gap under the words, so it takes no room from them and nothing moves when it comes or goes.
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .overlay(alignment: .topTrailing) {
             if let leaning = screen.leaning { SeatFigure(seat: leaning ? screen.seat ?? .leaning : nil, chair: screen.chair ?? 0) }
         }
@@ -450,8 +450,10 @@ public struct TypingLineView: View {
 public struct PromptView: View {
     let prompt: String
     let typed: [TypingTest.Piece]?
+    let wrong: String?
 
-    public init(prompt: String, typed: [TypingTest.Piece]?) {
+    public init(prompt: String, typed: [TypingTest.Piece]?, wrong: String? = nil) {
+        self.wrong = wrong
         self.prompt = prompt
         self.typed = typed
     }
@@ -465,6 +467,13 @@ public struct PromptView: View {
             .font(.system(size: 36, weight: .bold, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.4)
         } else {
             Text(verbatim: prompt).font(.system(size: 72, weight: .bold, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.4)
+                // Beside it, so the letter itself never moves.
+                .overlay(alignment: .trailing) {
+                    ZStack {
+                        if let wrong { Text(verbatim: wrong).font(.system(size: 72, weight: .bold, design: .monospaced)).foregroundStyle(.red).fixedSize() }
+                    }
+                    .alignmentGuide(.trailing) { $0[.leading] - 36 }
+                }
         }
     }
 

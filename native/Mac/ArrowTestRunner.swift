@@ -86,9 +86,5 @@ extension Station {
         setTargets(arrowRun?.lit ?? [])
     }
 
-    var arrowStep: String {
-        guard let run = arrowRun, run.current != nil else { return arrowResult }
-        // Said once, for the first keys; then only how far it has come.
-        return run.done == 0 ? "Press what lights up. Keep Space down." : "\(run.done + 1) of \(run.plan.count)"
-    }
+    var arrowStep: String { arrowRun == nil ? arrowResult : "" }
 }

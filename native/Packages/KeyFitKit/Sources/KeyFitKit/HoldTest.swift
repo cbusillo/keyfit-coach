@@ -68,12 +68,12 @@ public enum HoldTest {
         /// The wrong key just pressed, until the next one.
         public private(set) var slipped: String?
 
-        /// Turns go first, second, second, first, so getting quicker or tired helps neither key.
+        /// Mixed, each letter twice with each key: only lit keys are followed, so there is nothing to remember and no block to get used to.
         public init(question: Question, using random: inout some RandomNumberGenerator) {
             self.question = question
-            let letters = question.letters.keys.sorted()
-            var plan: [(choice: Int, letter: String)] = []
-            for choice in [0, 1, 1, 0] { plan += letters.shuffled(using: &random).map { (choice, $0) } }
+            let once = question.letters.keys.sorted().flatMap { letter in [(choice: 0, letter: letter), (choice: 1, letter: letter)] }
+            // The second half again holds every one, so getting quicker or tired helps neither key.
+            let plan = once.shuffled(using: &random) + once.shuffled(using: &random)
             self.plan = plan
         }
 
@@ -83,13 +83,15 @@ public enum HoldTest {
         /// The try has started from the home key, so its letter is on show and its time runs.
         public var ready: Bool { shownAt != nil }
 
-        /// Whether the letter waits for the first key: only where one of the keys is tapped, so that a tap is a tap, and then for both alike. Two
-        /// held keys show the whole shortcut at once, as anyone knows it before they press it.
-        public var hidesLetter: Bool { question.choices.contains { !$0.held } }
         /// The first key has taken: tapped and up again, or held down now.
         public var primed: Bool { ready && (current.map { $0.choice.held ? down.contains($0.choice.key) : tapped } ?? false) }
-        /// A key to tap is still down.
-        public var mustLetGo: Bool { ready && (current.map { !$0.choice.held && down.contains($0.choice.key) } ?? false) }
+        /// What to light, in the order the keys go down: both home keys, then the first key, then the letter once that has taken.
+        public var lit: [String] {
+            guard let current else { return [] }
+            guard ready else { return [question.home, question.thumb].compactMap { $0 } }
+            return primed ? [question.letters[current.letter]!] : [current.choice.key]
+        }
+        public var share: Double { Double(trials.count) / Double(max(1, plan.count)) }
 
         /// The keyboard went away: a key held then never says it came up.
         public mutating func releaseAll() { down = [] }

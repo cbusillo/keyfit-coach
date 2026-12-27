@@ -29,7 +29,6 @@ extension Station {
             wristTask = nil
             wristRun = nil
             wristsWanted.wanted = false
-            wristPrompt = nil
             wristPicture = nil
             wristStep = Task.isCancelled ? "" : "Done. Thank you."
             if Task.isCancelled { try? FileManager.default.removeItem(at: Self.wristStills) }
@@ -59,16 +58,14 @@ extension Station {
         while let run = wristRun, let pose = run.pose {
             guard !Task.isCancelled else { return }
             let seen = headsets.reduce(into: Set<HandSides.Side>()) { $0.formUnion($1.handsInView) }
-            wristPrompt = pose.title
             // A still must show this pose, not an earlier one: wait for the camera too.
             let fresh = camera.pictureMacMs.map { Self.nowMs - $0 < 500 } ?? false
-            wristStep = !fresh ? "Waiting for the camera above." : seen.count == 2 ? "Match the outline." : "Look at both hands."
+            wristStep = !fresh ? "Waiting for the camera above." : seen.count == 2 ? "" : "Look at both hands."
             let held = fresh && wristRun?.check(ms: Self.nowMs) == true
             wristPicture = WristPicture(left: seen.contains(.left) ? run.shown(.left) : nil, right: seen.contains(.right) ? run.shown(.right) : nil,
                                         goal: pose.goal, held: held)
             if held {
                 saveStill(of: pose, index: run.done + 1, from: camera)
-                wristStep = "Got it."
                 try? await Task.sleep(for: .seconds(1.2))
             }
             try? await Task.sleep(for: .milliseconds(50))

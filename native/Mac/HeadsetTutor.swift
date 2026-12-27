@@ -18,6 +18,7 @@ extension Station {
             if !label.isEmpty { labels[key.id] = label }
         }
         let layers = ["Nav", "Sym", "Mouse"], held = layer - 1
+        let tests: Activity.Tests? = thumbRun.map { $0.phase != .done } == true ? .reach : currentActivity?.tests
         return TutorScreen(
             instruction: stopping ? "Keep holding Esc to stop." : [[activityNote, seatStep, wristStep, holdStep, arrowStep, typingStep, lessonStep, thumbStep].first { !$0.isEmpty }, holdProblemDuringTest].compactMap { $0 }
                 .filter { !$0.isEmpty }.joined(separator: " ").ifEmpty(keyboardConnected ? "" : "Plug in the keyboard."),
@@ -25,9 +26,9 @@ extension Station {
             targets: targets.sorted(), dimTargets: dimTargets.sorted(), otherTargets: otherTargets.sorted(),
             pressed: pressedKeys.sorted(), labels: labels, running: lessonResult == nil && (thumbRun != nil || busy || activityTask != nil), keysHeld: keysHeld,
             targetColors: targetColors.isEmpty ? nil : targetColors, typing: typingLine,
-            wrongKey: lessonRun?.slipped ?? arrowRun?.slipped, prompt: introPrompt ?? seatPrompt ?? wristPrompt ?? lessonPrompt ?? holdPrompt, promptTyped: lessonTyped, bumps: ["F", "J"].compactMap(lessonPosition),
-            next: nextStep, wrists: wristPicture, progress: lessonRun?.share ?? arrowRun?.share, result: lessonResult, leaning: leanCue, seat: seatShown, chair: chairLean, canSetAside: canSetAside, asksToCount: canSetAside && stoppedEarly
-        )
+            wrongKey: lessonRun?.slipped ?? arrowRun?.slipped ?? holdRun?.slipped, prompt: introPrompt ?? seatPrompt ?? lessonPrompt, promptTyped: lessonTyped, bumps: ["F", "J"].compactMap(lessonPosition),
+            next: nextStep, wrists: wristPicture, progress: lessonRun?.share ?? arrowRun?.share ?? holdRun?.share ?? thumbRun.map { Double($0.index) / Double(max(1, $0.plan.count)) }, result: lessonResult, leaning: leanCue, seat: seatShown, chair: chairLean, canSetAside: canSetAside, asksToCount: canSetAside && stoppedEarly, promptWrong: lessonWrong
+        ).following(tests, urgent: stopping ? "Keep holding Esc to stop." : holdProblemDuringTest ?? [wristRun == nil ? "" : wristStep, thumbStep].first { !$0.isEmpty })
     }
 
     /// Said in the headset's line while a test runs without practice mode, since the person cannot see the Mac's

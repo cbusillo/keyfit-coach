@@ -76,11 +76,11 @@ extension Station {
         seatGuide = SeatGuide(camera: role)
         seatTapped = false
         while let target = seatGuide?.target, !Task.isCancelled {
-            seatPrompt = target.words
+            seatPrompt = seatGuide?.line ?? target.words
             // Lit on the keyboard too, where the hands already are.
             setTargets(target == .back || target.needsHands ? [lessonPosition("F")].compactMap { $0 } : [])
             try? await Task.sleep(for: .milliseconds(60))
-            if target == .back { seatStep = seatGuide?.hint ?? "" }
+            if target == .back { seatStep = "" }
             guard let taken = row.pictureMacMs, taken > lastMs, let body = row.body else {
                 seatStep = Self.nowMs - lastMs > 3000 ? "Keep your side in the picture." : seatStep
                 continue
@@ -89,7 +89,7 @@ extension Station {
             keepPicture(row, why: "clip", every: 190)
             let seatValue = SeatGuide.measure(target, body, wristUp: body.wristUpDegrees(hands: row.pictureHands.map(\.landmarks), camera: role), camera: role)
             let reached = seatGuide?.add(body, wristUp: body.wristUpDegrees(hands: row.pictureHands.map(\.landmarks), camera: role), ms: taken) == true
-            seatStep = seatGuide?.target == target ? seatGuide?.hint ?? "" : ""
+            seatStep = ""
             if reached { keepPicture(row, why: "matched", numbers: seatValue.map { ["value": $0] } ?? [:], says: target.rawValue) }
             if reached || seatTapped {
                 if reached { seatSound() }

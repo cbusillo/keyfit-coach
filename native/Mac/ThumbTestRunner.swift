@@ -109,24 +109,22 @@ extension Station {
             thumbStep = ThumbTest.summary(of: run.trials, all: thumbResults())
             return
         }
-        let start = "Rest your \(target.side.rawValue) thumb on the ball, and nudge it to start."
+        // The key says when: dim to wait, bright to press. Only the ball that starts a try is not on the picture, so it is said until that thumb has done one.
+        thumbStep = ""
         switch run.phase {
-        case let .arm(tooSoon):
+        case .arm:
             setTargets([])
             dimTargets = [target.key]
-            thumbStep = (tooSoon ? "Too soon: wait for the key to turn bright. " : "") + start
+            if !run.trials.contains(where: { $0.target.side == target.side }) { thumbStep = "Nudge the ball with your \(target.side.rawValue) thumb." }
         case .wait:
             setTargets([])
             dimTargets = [target.key]
-            thumbStep = "Get ready: press the orange key when it turns bright."
         case .go:
             dimTargets = []
             setTargets([target.key])
-            thumbStep = "Press it now."
         case .done:
             break
         }
-        thumbStep += "  (\(run.index + 1) of \(run.plan.count))"
     }
 
     private func saveThumbHands(_ trial: ThumbTest.Trial, run: String) {

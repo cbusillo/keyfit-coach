@@ -45,7 +45,7 @@ struct LessonGameTests {
         #expect(Lessons.missedMost(trials) == ["often", "fourth", "some"])
     }
 
-    /// Breaks when a beaten time is not called out, the first time counts as a best, or a wrong try sets a best.
+    /// Breaks when a beaten time is not called out, the first time counts as a best, or a wrong try or one with its key lit from the start sets a best.
     @Test func aBeatenTimeIsANewBest() {
         let a = Lessons.Item(id: "key a", prompt: "A", keys: ["1,0"])
         var progress = Lessons.Progress()
@@ -57,9 +57,13 @@ struct LessonGameTests {
         _ = run.press("1,0", at: 200)
         #expect(run.newBests.isEmpty)
         run.next(at: 1000, using: &random)
-        _ = run.press("1,0", at: 1400)
+        _ = run.press("1,0", at: 1300)
+        #expect(run.trials.last?.taught == true && run.newBests.isEmpty)
+        run.next(at: 2000, using: &random)
+        _ = run.press("1,0", at: 2250)
+        #expect(run.trials.last?.taught == false)
         #expect(run.newBests.map(\.id) == ["key a"])
-        #expect(run.progress["key a"]?.bestMs == 400)
+        #expect(run.progress["key a"]?.bestMs == 250)
     }
 
     /// Breaks when the streak does not grow on the next day, counts a day twice, or a missed day does not start it over.

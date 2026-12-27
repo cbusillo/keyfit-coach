@@ -142,6 +142,8 @@ public struct TutorScreen: Codable, Equatable, Sendable {
     public var wrongKey: String?
     /// The letter or word to type now, shown large above everything else.
     public var prompt: String?
+    /// The wrong key just pressed in place of a single one, shown in red right beside it, where the eyes already are.
+    public var promptWrong: String?
     /// What has been typed of it, shown under it; nil when it is a single key.
     public var promptTyped: [TypingTest.Piece]?
     /// The keys with a bump to find by feel, F and J, drawn with one too.
@@ -171,8 +173,9 @@ public struct TutorScreen: Codable, Equatable, Sendable {
         labels: [String: String], running: Bool, keysHeld: Bool = false, targetColors: [String: UInt32]? = nil,
         typing: TypingTest.Line? = nil,
         wrongKey: String? = nil, prompt: String? = nil, promptTyped: [TypingTest.Piece]? = nil, bumps: [String]? = nil,
-        next: NextStep? = nil, wrists: WristPicture? = nil, progress: Double? = nil, result: Lessons.Result? = nil, leaning: Bool? = nil, seat: Seat? = nil, chair: Double? = nil, canSetAside: Bool? = nil, asksToCount: Bool? = nil
+        next: NextStep? = nil, wrists: WristPicture? = nil, progress: Double? = nil, result: Lessons.Result? = nil, leaning: Bool? = nil, seat: Seat? = nil, chair: Double? = nil, canSetAside: Bool? = nil, asksToCount: Bool? = nil, promptWrong: String? = nil
     ) {
+        self.promptWrong = promptWrong
         self.canSetAside = canSetAside
         self.asksToCount = asksToCount
         self.chair = chair

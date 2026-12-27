@@ -24,7 +24,7 @@ extension Lessons {
 
     /// Words a minute over the words of a lesson, time spent fixing included: five characters to a word, each from its first key to its last.
     public static func wordsPerMinute(_ trials: [Trial]) -> Double? {
-        let words = trials.compactMap { trial -> (characters: Int, ms: Double)? in
+        let words = trials.filter { $0.taught != true }.compactMap { trial -> (characters: Int, ms: Double)? in
             guard let first = trial.firstMacMs, let keys = trial.pressed?.count, keys > 1 else { return nil }
             return (keys - 1, trial.doneMacMs - first)
         }
@@ -34,13 +34,15 @@ extension Lessons {
     }
 
     /// Of everything typed, the share that was right. nil before anything was.
-    public static func accuracy(_ trials: [Trial]) -> Double? {
+    public static func accuracy(_ all: [Trial]) -> Double? {
+        let trials = all.filter { $0.taught != true }
         let right = trials.compactMap(\.pressed?.count).reduce(0, +), wrong = trials.map(\.wrong.count).reduce(0, +)
         return right + wrong > 0 ? Double(right) / Double(right + wrong) : nil
     }
 
     /// The keys missed most, at most three: each more than once, and more than one time in twenty.
-    public static func missedMost(_ trials: [Trial]) -> [String] {
+    public static func missedMost(_ all: [Trial]) -> [String] {
+        let trials = all.filter { $0.taught != true }
         let missed = Dictionary(grouping: trials.flatMap { $0.missed ?? [] }) { $0 }.mapValues(\.count)
         let right = Dictionary(grouping: trials.flatMap { $0.pressed ?? [] }) { $0 }.mapValues(\.count)
         return Array(missed.filter { $0.value > 1 && Double($0.value) > 0.05 * Double($0.value + (right[$0.key] ?? 0)) }

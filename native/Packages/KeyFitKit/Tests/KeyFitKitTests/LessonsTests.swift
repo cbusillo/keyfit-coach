@@ -202,6 +202,22 @@ struct LessonsTests {
         #expect(Lessons.learned(waits(Array(repeating: (900, false), count: 5)).progress))
     }
 
+    /// Breaks when a try that only showed the key counts for or against knowing it, so that "learned" is not three of four real answers.
+    @Test func beingShownAKeyIsNotATry() {
+        // Shown twice, one with a slip: nothing is known yet either way. The slip brings one more showing.
+        #expect(waits([(900, false), (900, true), (900, false)]).progress.recent.isEmpty)
+        // Two showings and two answers are not enough; a third is.
+        #expect(!Lessons.learned(waits(Array(repeating: (900, false), count: 4)).progress))
+        // A slip counts, the showing after it does not, and the next answer does.
+        let slipped = waits(Array(repeating: (900, false), count: 5) + [(900, true), (900, false), (900, false)])
+        #expect(slipped.waits.map { $0 == 0 } == [true, true, false, false, false, false, true, false])
+        #expect(slipped.progress.recent == [true, true, false, true] && Lessons.learned(slipped.progress))
+        // What was lit is left out of the accuracy as well.
+        var shown = LessonGameTests.trial("practice", beforeGlow: false, wrong: ["x"])
+        (shown.pressed, shown.taught) = (["a"], true)
+        #expect(Lessons.accuracy([shown]) == nil)
+    }
+
     /// Breaks when a label the keymap does not have is not left out.
     @Test func missingKeysAreLeftOut() {
         let stages = Lessons.stages { $0 == "a" ? "1,0" : nil }

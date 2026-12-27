@@ -46,7 +46,6 @@ extension Station {
         guard holdRun != nil else { return }
         holdRun = nil
         targetColors = [:]
-        dimTargets = []
         setTargets([])
     }
 
@@ -103,51 +102,17 @@ extension Station {
               var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         fields["at"] = ISO8601DateFormatter().string(from: Date())
         fields["session"] = recorder?.folder.lastPathComponent ?? NSNull()
-        fields["rules"] = "from both home keys; " + (run.hidesLetter ? "letter shown once the first key has taken; a tap has to come up" : "whole shortcut shown from the start")
+        fields["rules"] = "lit keys only, one after the other; the two keys mixed; from both home keys"
         append(fields, to: "hold-tests.jsonl")
     }
 
+    /// The lit keys are the whole instruction.
     private func showHoldStep() {
-        guard let run = holdRun else { return }
         targetColors = [:]
-        dimTargets = []
-        guard let (choice, letter) = run.current, let key = run.question.letters[letter] else {
-            setTargets([])
-            return
-        }
-        guard run.ready else {
-            setTargets([run.question.home, run.question.thumb].compactMap { $0 })
-            return
-        }
-        // It answers at once: the first key dims and the letter is the one lit.
-        if run.primed {
-            dimTargets = [choice.key]
-            setTargets([key])
-        } else {
-            setTargets([choice.key], others: run.hidesLetter ? [] : [key])
-        }
+        setTargets(holdRun?.lit ?? [])
     }
 
-    /// The words on screen while it runs, and the result after.
-    var holdStep: String {
-        guard let run = holdRun else { return holdResult }
-        guard let (choice, letter) = run.current else { return "" }
-        let count = "\(run.trials.count + 1) of \(run.plan.count)"
-        guard run.ready else { return "Press both together, then let go. \(count)" }
-        if run.mustLetGo { return "Let go." }
-        if run.primed { return (run.slipped.map { "That was \(keyName($0)). " } ?? "") + "Now \(letter). " + count }
-        if let slip = run.slipped { return !run.hidesLetter && slip == run.question.letters[letter] ? "\(keyName(choice.key)) first, and hold it." : "That was \(keyName(slip))." }
-        if !run.hidesLetter { return "Hold \(keyName(choice.key)), press \(letter). " + count }
-        return (choice.held ? "Hold \(keyName(choice.key)). " : "Tap \(keyName(choice.key)) as Shift. ") + count
-    }
-
-    var holdPrompt: String? {
-        guard let run = holdRun, let (choice, letter) = run.current else { return nil }
-        guard run.ready else { return ([run.question.home, run.question.thumb].compactMap { $0 }).map(keyName).joined(separator: " + ") }
-        if !run.hidesLetter { return keyName(choice.key) + " + " + letter }
-        // The letter comes once the first key has taken.
-        return run.primed ? letter : keyName(choice.key)
-    }
+    var holdStep: String { holdRun == nil ? holdResult : "" }
 
     /// The letters that need the finger already holding the key: with Command on the pinky those are Undo, Select all and Quit.
     private func sameFinger(_ question: HoldTest.Question, _ choice: HoldTest.Choice) -> [String] {

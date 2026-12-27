@@ -33,44 +33,49 @@ struct HoldTestTests {
         return done
     }
 
+    /// Does whatever is lit until the next try is for `choice`.
+    private func skip(_ run: inout HoldTest.Run, to choice: String) {
+        while run.current?.choice.name != choice, let now = run.current {
+            start(&run, at: 0)
+            _ = run.key(now.choice.key, pressed: true, at: 1)
+            if !now.choice.held { _ = run.key(now.choice.key, pressed: false, at: 2) }
+            let letter = question.letters[now.letter]!
+            #expect(run.lit == [letter])
+            _ = run.key(letter, pressed: true, at: 3)
+            _ = run.key(letter, pressed: false, at: 4)
+            _ = run.key(now.choice.key, pressed: false, at: 5)
+        }
+    }
+
     @Test func aHeldKeyMustBeDownAndEveryTryStartsFromHome() {
         var random = SystemRandomNumberGenerator()
         var run = HoldTest.Run(question: question, using: &random)
         #expect(run.plan.count == 40 && !run.ready)
-        let letter = question.letters[run.current!.letter]!
-        // Before the start nothing counts, not even a slip.
-        let early = tap(&run, ["now", letter], from: 0)
+        skip(&run, to: "Now")
+        let letter = question.letters[run.current!.letter]!, before = run.trials.count
+        // Before the start nothing counts, not even a slip, and the finger alone does not start it: the thumb has to be home too.
+        #expect(run.lit == ["home", "rest"])
+        let early = tap(&run, ["now", letter, "home"], from: 0)
         #expect(!early && !run.ready)
-        // Nor does the finger alone start it: the thumb has to be home too.
-        _ = tap(&run, ["home"], from: 900)
-        #expect(!run.ready)
         start(&run, at: 1000)
-        #expect(run.ready && !run.primed)
+        #expect(run.ready && run.lit == ["now"])
+        // Pressed and let go again it is no slip, and does not pass for being held.
         let tapped = tap(&run, ["now", letter], from: 1100)
-        #expect(!tapped)
+        #expect(!tapped && run.slipped == letter)
         _ = run.key("now", pressed: true, at: 1300)
+        #expect(run.lit == [letter])
         let held = run.key(letter, pressed: true, at: 1500)
         #expect(held && !run.ready)
-        #expect(run.trials[0].ms == 500 && run.trials[0].slips == 1)
+        #expect(run.trials[before].ms == 500 && run.trials[before].slips == 1)
     }
 
-    @Test func aTappedKeyNeedNotBeDown() {
+    /// Breaks when one key gets its turns bunched together, or not each letter twice in each half of the test.
+    @Test func theTwoKeysAreMixed() {
         var random = SystemRandomNumberGenerator()
-        var run = HoldTest.Run(question: question, using: &random)
-        for i in 0 ..< 10 {
-            let letter = question.letters[run.current!.letter]!
-            start(&run, at: Double(i) * 1000)
-            _ = run.key("now", pressed: true, at: Double(i) * 1000 + 100)
-            _ = tap(&run, [letter], from: Double(i) * 1000 + 200)
-            _ = run.key("now", pressed: false, at: Double(i) * 1000 + 300)
+        for _ in 0 ..< 10 {
+            let plan = HoldTest.Run(question: question, using: &random).plan
+            for half in [plan.prefix(20), plan.suffix(20)] { #expect(Set(half.map { "\($0.choice)\($0.letter)" }).count == 20) }
         }
-        #expect(run.current!.choice.name == "Other")
-        let letter = question.letters[run.current!.letter]!
-        start(&run, at: 20000)
-        let untapped = tap(&run, [letter], from: 20100)
-        #expect(!untapped)
-        let done = tap(&run, ["other", letter], from: 20300)
-        #expect(done)
     }
 
     @Test func aKeyMovesOnlyOnClearEvidence() throws {
@@ -95,41 +100,22 @@ struct HoldTestTests {
         #expect(try #require(HoldTest.verdict(trials({ choice, _ in choice == 1 ? 400 : 600 }, wrist: { _, _ in 5 }))).winner == 1)
     }
 
-    /// Breaks when a key held down passes for a tap, as it did in all 20 tries on December 27, or nothing says to let go of it.
+    /// Breaks when a key held down passes for a tap, as it did in all 20 tries on December 27.
     @Test func aTapHasToComeUp() {
         var random = SystemRandomNumberGenerator()
         var run = HoldTest.Run(question: question, using: &random)
-        while run.current?.choice.key != "other", let now = run.current {
-            start(&run, at: 0)
-            _ = run.key("now", pressed: true, at: 200)
-            _ = run.key(question.letters[now.letter]!, pressed: true, at: 300)
-            run.releaseAll()
-        }
+        skip(&run, to: "Other")
         start(&run, at: 0)
         let letter = question.letters[run.current!.letter]!, before = run.trials.count
-        #expect(!run.key(letter, pressed: true, at: 150) && run.slipped == letter)
-        _ = run.key(letter, pressed: false, at: 180)
         _ = run.key("other", pressed: true, at: 200)
-        #expect(run.mustLetGo && !run.primed && run.slipped == nil)
-        #expect(!run.key(letter, pressed: true, at: 250) && run.trials.count == before)
+        #expect(run.lit == ["other"])
+        let held = run.key(letter, pressed: true, at: 250)
+        #expect(!held && run.trials.count == before)
         _ = run.key(letter, pressed: false, at: 260)
         _ = run.key("other", pressed: false, at: 270)
-        #expect(run.primed && !run.mustLetGo)
-        #expect(run.key(letter, pressed: true, at: 280) && run.trials.count == before + 1)
-    }
-
-    /// Breaks when a shortcut with both keys held hides its letter, or one with a tapped key shows it early.
-    @Test func onlyATapHidesTheLetter() {
-        var random = SystemRandomNumberGenerator()
-        #expect(HoldTest.Run(question: question, using: &random).hidesLetter)
-        let held = HoldTest.Question(name: "Command", choices: [HoldTest.Choice(name: "Now", key: "now"), HoldTest.Choice(name: "Other", key: "other")], letters: question.letters, home: "home", thumb: "rest")
-        var run = HoldTest.Run(question: held, using: &random)
-        #expect(!run.hidesLetter)
-        start(&run, at: 0)
-        // Pressed and let go again, the held key is no slip, and does not pass for a tap.
-        _ = tap(&run, [run.current!.choice.key], from: 100)
-        let letter = held.letters[run.current!.letter]!
-        #expect(!tap(&run, [letter], from: 200) && run.trials.isEmpty)
+        #expect(run.lit == [letter])
+        let done = run.key(letter, pressed: true, at: 280)
+        #expect(done && run.trials.count == before + 1)
     }
 
     /// Breaks when a few hard letters disappear in the average of them all.

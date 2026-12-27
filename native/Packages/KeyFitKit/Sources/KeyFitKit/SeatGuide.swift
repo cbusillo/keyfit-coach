@@ -188,6 +188,13 @@ public struct SeatGuide: Codable, Equatable, Sendable {
         }
     }
 
+    /// The one line to read: what is off if something is, else what to do.
+    public var line: String {
+        guard let target else { return "" }
+        if target == .back { return "Hips all the way back, sit tall, then tap F." }
+        return target == .head || hint.isEmpty ? target.words : hint
+    }
+
     /// Which way to go, in words, while it is off. A bent wrist is put right with the furniture, never by holding the hand differently.
     public var hint: String {
         guard let target else { return "" }
@@ -256,11 +263,8 @@ public struct SeatSetupView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(setup.words).font(.system(size: 38, weight: .bold)).lineLimit(1).minimumScaleFactor(0.5)
-                    // Its room is kept, so the picture never moves.
-                    Text(setup.hint.isEmpty ? " " : setup.hint).font(.title2).lineLimit(1).minimumScaleFactor(0.6)
-                }
+                // One line, by the picture: what gets in the way if something does.
+                Text(setup.hint.isEmpty ? setup.words : setup.hint).font(.system(size: 34, weight: .bold)).lineLimit(2).minimumScaleFactor(0.5).frame(maxHeight: .infinity, alignment: .center)
                 Spacer()
                 // What to aim for, in a chair like theirs. Its room is kept.
                 SeatFigure(seat: nil, chair: setup.chair).opacity(setup.guide?.target == .back ? 1 : 0)

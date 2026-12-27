@@ -27,5 +27,7 @@ Every activity tests one thing, named in its code, and its screen follows from t
 | Finger use: which finger presses | Either of the two screens. The finger is checked afterward. | A word about fingers while typing |
 
 - One place to look. Never the words and the lit key as two instructions at once.
+- What no lit key can show, such as nudging the ball, is said in one line until it has been done once.
+- A slip shows in red where the eyes already are: in the word as typed, or right beside a single letter.
 - Nothing changes silently. If something has to change, the activity ends first.
 - Showing a new key for the first time is teaching, not testing. It lights at once, and those tries are not counted.

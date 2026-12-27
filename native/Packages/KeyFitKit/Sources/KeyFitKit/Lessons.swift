@@ -176,6 +176,8 @@ public enum Lessons {
         public var firstMacMs: Double?
         /// The keys that were missed: what was wanted at each slip, but not at what was typed on after it.
         public var missed: [String]?
+        /// Its key was lit from the start: shown, not asked. Such a try counts for nothing but having been shown.
+        public var taught: Bool?
     }
 
     /// A set: warm-up, a measured block (open items once each, shuffled), then practice weighted toward items that
@@ -340,16 +342,16 @@ public enum Lessons {
             let beforeGlow = !aided && wrong.isEmpty
             trials.append(Trial(item: item.id, shownMacMs: shownAt, doneMacMs: at, ms: at - shownAt, beforeGlow: beforeGlow,
                                 wrong: wrong, cold: cold, block: block, pressed: pressed, waitMs: wait, light: light,
-                                firstMacMs: firstAt, missed: missed))
+                                firstMacMs: firstAt, missed: missed, taught: wait == 0))
             var p = progress[item.id] ?? Progress()
-            if meant, wait >= chanceMs || !wrong.isEmpty { p.recent = (p.recent + [beforeGlow]).suffix(learnedOf.latest) }
+            if meant, wait > 0, wait >= chanceMs || !wrong.isEmpty { p.recent = (p.recent + [beforeGlow]).suffix(learnedOf.latest) }
             // His own pace: from memory, or with the light there from the start. A try that waited for the light says how long the light took.
             if wrong.isEmpty, beforeGlow || wait == 0 { p.ownMs = ((p.ownMs ?? []) + [longestMs]).suffix(ownKept) }
             p.met = (p.met ?? (p.lastDay == nil ? 0 : showings)) + 1
             p.slippedLast = !wrong.isEmpty
             p.lastDay = today
             p.delayMs = nextDelay(p.delayMs, wrong: !wrong.isEmpty)
-            if wrong.isEmpty {
+            if wrong.isEmpty, wait > 0 {
                 let ms = at - shownAt
                 if let best = p.bestMs, ms < best { newBests.append((item.id, ms)) }
                 if ms < (p.bestMs ?? .infinity) { p.bestMs = ms }
