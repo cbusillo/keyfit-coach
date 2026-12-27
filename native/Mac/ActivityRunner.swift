@@ -50,7 +50,10 @@ extension Station {
             for row in rows where camerasOn.contains(row.id) && !camerasShown { stop(row) }
             activityTask = nil
             refreshNextStep()
+            writeStatus()
         }
+        // At once, so nothing outside takes KeyFit for idle: an update once cut off a lesson that had just begun.
+        writeStatus()
     }
 
     private func carryOut(_ activity: Activity) async {

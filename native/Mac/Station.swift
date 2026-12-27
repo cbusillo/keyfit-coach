@@ -22,6 +22,7 @@ final class DeviceRow: @MainActor Identifiable {
     /// The person in it, from a camera that watches how they sit.
     var body: BodyPoints?
     @ObservationIgnored var reading = false
+    @ObservationIgnored var askingLock = false
     /// When it was taken, in Mac time.
     var pictureMacMs: Double?
     /// The hands it has just seen, kept off the main thread. Read when something is drawn or judged, never watched.
@@ -620,6 +621,7 @@ final class Station {
             }
             next.note("keyboard", ["connected": keyboardConnected])
             notice = "Recording to \(next.folder.path)"
+            writeStatus()
         } catch {
             notice = "Could not start a session: \(error)"
         }
@@ -675,6 +677,7 @@ final class Station {
             keymapDifferences = differences
             liveKeymap = live
             keyNames = layout.names
+            refreshNextStep()
             keymapNote = differences.isEmpty
                 ? "The keyboard matches the firmware files on every layer."
                 : "The keyboard differs from the firmware files in \(differences.count) place\(differences.count == 1 ? "" : "s")."
@@ -949,7 +952,15 @@ final class Station {
                 if row.connected {
                     if let clock = row.clock { recorder?.note("clock", Self.clockFields(row.key.name, clock)) }
                 } else {
-                    row.lockState(await DeviceTools.isLocked(row.id))
+                    // On the side: the answer can take twenty seconds, and the status and the next step went stale behind it.
+                    if !row.askingLock {
+                        row.askingLock = true
+                        Task {
+                            let locked = await DeviceTools.isLocked(row.id)
+                            if !row.connected { row.lockState(locked) }
+                            row.askingLock = false
+                        }
+                    }
                 }
             }
             try? await Task.sleep(for: .seconds(5))
@@ -957,7 +968,7 @@ final class Station {
     }
 
     /// `status.json` in the sessions folder: each device's status line, so an agent can read what the window shows.
-    private func writeStatus() {
+    func writeStatus() {
         let devices: [[String: Any]] = rows.map { row in
             var fields: [String: Any] = ["name": row.key.name, "status": row.status, "connected": row.connected]
             if let clock = row.clock { fields["clockErrorMs"] = clock.errorMs }
@@ -984,7 +995,7 @@ final class Station {
         }
         let status: [String: Any] = [
             "macMs": Date().timeIntervalSince1970 * 1000, "devices": devices,
-            "session": recorder?.folder.path ?? NSNull(), "notice": notice,
+            "session": recorder?.folder.path ?? NSNull(), "busy": busy || activityTask != nil || recorder != nil || ledWatch != nil || lightTest != nil, "notice": notice,
             "says": [screen.prompt, screen.result.map { result in "\(result.speeds.last?.wpm.map { "\(Int($0.rounded())) WPM, " } ?? "")\(Int(((result.speeds.last?.accuracy ?? 0) * 100).rounded()))%" }, screen.instruction].compactMap { $0 }.joined(separator: " | "), "next": "\(nextStep.title): \(nextStep.reason)",
             "keyboard": ["status": keyboardStatus, "clockErrorMs": boardClock.estimate?.errorMs ?? NSNull()] as [String: Any],
             "keyboard view": [

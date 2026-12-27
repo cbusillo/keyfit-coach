@@ -5,7 +5,7 @@
 #   scripts/device.sh install <device>
 #   scripts/device.sh start <device> [app arguments]   (launches it in front and returns; it keeps running)
 #   scripts/device.sh status <device>   (locked or not, app installed, app running; changes nothing)
-#   scripts/device.sh mac-install   (builds the KeyFit Mac app and puts it at $KEYFIT_MAC_APP; restart it to use it)
+#   scripts/device.sh mac-install   (builds the KeyFit Mac app and puts it at $KEYFIT_MAC_APP; one that is running is restarted, but never while it is in use)
 #   scripts/device.sh mac   (mac-install, then opens the installed app; its sessions and firmware folders are set once
 #                            with keyfit://settings?sessions=<folder>&firmware=<keyfit-coach checkout> and stored)
 #   scripts/device.sh check   (builds all three apps unsigned, to check a change; installs nothing)
@@ -33,9 +33,27 @@ install_mac() {
     # Optimized: unoptimized, reading the devices' frames took a whole core and the pictures fell a second behind.
     build_mac -allowProvisioningUpdates DEVELOPMENT_TEAM="$(team)" SWIFT_OPTIMIZATION_LEVEL=-O SWIFT_COMPILATION_MODE=wholemodule
     mkdir -p "$(dirname "$installed")"
+    running=
+    if pgrep -x KeyFit >/dev/null; then
+        running=yes
+        require_idle
+        osascript -e 'tell application id "com.shinycomputers.keyfit" to quit'
+        for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do pgrep -x KeyFit >/dev/null || break; sleep 0.5; done
+    fi
     rsync -a --delete "$derived/Build/Products/Debug/KeyFit.app/" "$installed/"
     "$lsregister" -f "$installed"
+    [ -z "$running" ] || open -g -a "$installed"
     echo "installed $installed"
+}
+
+# Stops here while a lesson, test or recording is under way, or when KeyFit has not said lately what it is doing.
+require_idle() {
+    status="$(defaults read com.shinycomputers.keyfit sessionsFolder 2>/dev/null || echo "$HOME/Documents/KeyFit Sessions")/status.json"
+    python3 - "$status" <<'PY' || { echo "KeyFit is in use, or not answering: built, not installed." >&2; exit 4; }
+import json, sys, time
+status = json.load(open(sys.argv[1]))
+sys.exit(1 if status.get("busy", True) or status.get("session") or time.time() - status["macMs"] / 1000 > 12 else 0)
+PY
 }
 
 # Which app a device runs: KeyFit Vision on a Vision Pro, KeyFit Camera on an iPhone or iPad.
