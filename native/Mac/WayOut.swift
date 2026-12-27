@@ -10,6 +10,9 @@ extension Station {
     /// Whether a key on the split keyboard goes no further than KeyFit. One typed into another app is never recorded or passed on: it may be a password.
     var keysStayHere: Bool { practiceHolds || NSApp.isActive }
 
+    /// The keys held down, for the picture here and in the headset and for the status file. Never those of another app's typing.
+    var shownPressed: [String] { keysStayHere ? pressedKeys.sorted() : [] }
+
     /// Whether a press may count in a drill now.
     var takesPresses: Bool { !drilling || practiceHolds || (waitsFree && NSApp.isActive) }
 

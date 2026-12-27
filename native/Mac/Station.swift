@@ -384,7 +384,7 @@ final class Station {
     private let keyboard = KeyboardReader()
     private var boardClock = BoardClock()
     private(set) var keyboardConnected = false
-    /// The last key press, for the window: row and column.
+    /// The last key press while the keys stay here, for the window: row and column.
     private(set) var lastKey: (row: Int, col: Int)?
     var keyboardClock: BoardClock.Estimate? { boardClock.estimate }
 
@@ -529,7 +529,7 @@ final class Station {
                 if pressed, keysStayHere { relayPress("\(row),\(col)", macMs: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                 if pressed {
                     countScrolls { $0.pressed(ms: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
-                    lastKey = (row, col)
+                    if keysStayHere { lastKey = (row, col) }
                     pressedKeys.insert("\(row),\(col)")
                 } else {
                     pressedKeys.remove("\(row),\(col)")
@@ -1107,7 +1107,7 @@ final class Station {
             "keyboard view": [
                 "drawn": drawing?.keys.count ?? 0, "layer": currentLayer, "targets": Array(targets),
                 "leds": ledNote, "ledsMapped": ledMap.count,
-                "pressed": Array(pressedKeys), "labelled": liveKeymap != nil,
+                "pressed": shownPressed, "labelled": liveKeymap != nil,
             ] as [String: Any],
             "pictures": Dictionary(uniqueKeysWithValues: rows.map { ($0.key.name, $0.picture?.count ?? 0) }),
             "keymap": [
