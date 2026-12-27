@@ -28,6 +28,8 @@ final class HandModel {
     /// The tutor, as the Mac shows it: the keyboard to draw, and what is lit and said right now.
     var drawing: KeyboardDrawing?
     var screen = TutorScreen.blank
+    /// Shown in place of the keyboard while the person is led into their position.
+    var seat: SeatSetup?
     /// Each half's place in the world, once enough presses agree (Placement.swift).
     var poses: [HandSides.Side: KeyboardPlacement.Pose] = [:]
     var placementNote = "Type a little with both hands to place the keyboard."
@@ -111,6 +113,11 @@ final class HandModel {
             report("tutor keyboard: \(drawing.keys.count) keys")
         case let .screen(screen):
             self.screen = screen
+        case let .seat(setup):
+            seat = setup
+        // Sent by the link itself when the Mac is gone: nothing would end it then.
+        case .pictures(false):
+            seat = nil
         case let .press(press): place(press)
         default: break
         }

@@ -21,13 +21,17 @@ extension Station {
     private func goodSeatURL(headset: Bool) -> URL { sessionsRoot.appendingPathComponent(headset ? "good-seat-headset.json" : "good-seat.json") }
     /// Numbers only: where the joints were when the person was led into sitting well. Without one for the headset, the other serves.
     var goodSeat: GoodSeat? {
-        get {
-            (wearsHeadset ? [true, false] : [false]).lazy.compactMap { headset in
+        (wearsHeadset ? [true, false] : [false]).lazy.compactMap { headset in
                 (try? Data(contentsOf: self.goodSeatURL(headset: headset))).flatMap { try? JSONDecoder().decode(GoodSeat.self, from: $0) }
             }.first
-        }
-        set { if let newValue, let data = try? JSONEncoder().encode(newValue) { try? data.write(to: goodSeatURL(headset: wearsHeadset), options: [.atomic]) } }
     }
+
+    func save(_ seat: GoodSeat, headset: Bool) {
+        if let data = try? JSONEncoder().encode(seat) { try? data.write(to: goodSeatURL(headset: headset), options: [.atomic]) }
+    }
+
+    /// Nothing is said to someone in a headset until their position with it on is known: the other one corrected them wrongly.
+    var canJudgeSeat: Bool { !wearsHeadset || FileManager.default.fileExists(atPath: goodSeatURL(headset: true).path) }
 
     /// Runs beside an activity until it is cancelled.
     func watchPosture() async {
@@ -71,7 +75,7 @@ extension Station {
                 if setupFix != setup.fix {
                     setupFix = setup.fix
                     // The same figure as while typing, without its sound.
-                    if showsPostureCue {
+                    if showsPostureCue, canJudgeSeat {
                         seatShown = setupFix == .sitBack ? .leaning : nil
                         leanCue = seatShown != nil
                     }
@@ -137,7 +141,7 @@ extension Station {
 
     /// Between two tries, so nothing changes while a word is being typed.
     func showLean() {
-        guard showsPostureCue, currentActivity != nil, rows.contains(where: { ($0.role == .right || $0.role == .left) && $0.picture != nil }) else { return leanCue = nil }
+        guard showsPostureCue, canJudgeSeat, currentActivity != nil, rows.contains(where: { ($0.role == .right || $0.role == .left) && $0.picture != nil }) else { return leanCue = nil }
         if seatNow != nil, leanCue == false {
             let sound = NSSound(named: "Purr")
             sound?.volume = 0.35

@@ -60,4 +60,15 @@ struct SeatGuideTests {
         for _ in 0 ..< 5 { clear.add(covered) }
         #expect(clear.fix == nil)
     }
+
+    /// Breaks when the headset cannot read what it is to show, or shows another step than the Mac.
+    @Test func theHeadsetGetsTheSameStep() throws {
+        var guide = SeatGuide(camera: .right), ms = 0.0
+        guide.confirm()
+        _ = hold(&guide, body(.right, head: 0.4), from: &ms)
+        let setup = SeatSetup(words: guide.target!.words, hint: guide.hint, chair: 15, guide: guide, held: false, camera: .right, jpeg: Data([1, 2]), body: body(.right), hand: [[0.1, 0.2]])
+        for message in [MacMessage.seat(setup), .seat(nil)] {
+            #expect(try JSONDecoder().decode(MacMessage.self, from: JSONEncoder().encode(message)) == message)
+        }
+    }
 }

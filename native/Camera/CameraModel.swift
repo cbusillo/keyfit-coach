@@ -131,7 +131,7 @@ final class CameraModel {
             engine.trackWindow(window)
         case .clock:
             break
-        case .keyboard, .screen, .press:
+        case .keyboard, .screen, .press, .seat:
             // The tutor's screen and presses are for the headset; a camera shows no tutor.
             break
         }

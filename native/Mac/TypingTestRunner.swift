@@ -133,6 +133,8 @@ extension Station {
         while let run = typingRun, !run.ended {
             // Seen here so the warning shows before the first letter.
             let onLogi = typingSetup?.keyboard == .logi
+            // In a headset the window cannot be clicked: it comes back by itself.
+            if onLogi, startedFromHeadset, !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
             typingElsewhere = onLogi && !NSApp.isActive
             typingCapsLock = onLogi && NSEvent.modifierFlags.contains(.capsLock)
             try? await Task.sleep(for: .milliseconds(100))

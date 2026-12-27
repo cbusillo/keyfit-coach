@@ -1,6 +1,5 @@
 import AppKit
 import KeyFitKit
-import SwiftUI
 
 /// Sets the person's good position: first led into it one joint at a time (SeatGuide in KeyFitKit), then a few seconds each of slouching, leaning
 /// in and raised shoulders, to tell those from it (GoodSeat). Kept as joint positions, never pictures: `good-seat.json`, and every look in
@@ -21,6 +20,9 @@ extension Station {
         guard let row = sideCamera, let role = row.role else { return }
         lessonResult = nil
         lessonStep = ""
+        // Asked for from inside one, it is worn, whether or not it reads the hands yet.
+        seatWithHeadset = askedFromHeadset || wearsHeadset
+        if seatWithHeadset { startHeadsets() }
         seatPrompt = "Hands on the keys."
         seatStep = ""
         seatGuide = nil
@@ -31,10 +33,12 @@ extension Station {
         if ownsSession { startSession() }
         seatTask = Task { [weak self] in
             let pictures = Task { await self?.keepPictures() }
+            let shown = Task { await self?.showInHeadsets() }
             // It starts as it connects.
             if !row.connected { await self?.bringUp(row, byHand: false) }
             if await self?.guideSeat(row, role: role) == true { await self?.watchShowing(row, role: role) }
             pictures.cancel()
+            shown.cancel()
             guard let self else { return }
             if ownsSession { stopSession() }
             seatPrompt = nil
@@ -58,7 +62,7 @@ extension Station {
             lastMs = taken
             check.add(body)
             guard check.sawEnough else { continue }
-            guard check.hidesEar, !wearsHeadset else { break }
+            guard check.hidesEar, !seatWithHeadset else { break }
             seatPrompt = SetupCheck.Fix.hair.words
             hairMs = hairMs ?? Self.nowMs
             if Self.nowMs - hairMs! > 15_000 { break }
@@ -122,53 +126,34 @@ extension Station {
             seatStep = "The \(row.key.name) could not see you well enough. Nothing was saved."
             return
         }
-        goodSeat = good
-        append(["run": run, "saved": true, "headset": wearsHeadset, "skipped": seatSkipped.map(\.rawValue), "limits": good.limits, "unclear": unclear.map(\.rawValue)], to: "seat-examples.jsonl")
+        save(good, headset: seatWithHeadset)
+        append(["run": run, "saved": true, "headset": seatWithHeadset, "skipped": seatSkipped.map(\.rawValue), "limits": good.limits, "unclear": unclear.map(\.rawValue)], to: "seat-examples.jsonl")
         let names: [Seat: String] = [.leaning: "leaning in", .slouching: "slouching", .shouldersUp: "shoulders up"]
-        seatStep = unclear.isEmpty ? "Saved. This is your good position\(wearsHeadset ? " with the headset on" : "")." : "Saved. Hard to tell from sitting well: \(unclear.compactMap { names[$0] }.joined(separator: ", "))."
+        seatStep = unclear.isEmpty ? "Saved. This is your good position\(seatWithHeadset ? " with the headset on" : "")." : "Saved. Hard to tell from sitting well: \(unclear.compactMap { names[$0] }.joined(separator: ", "))."
     }
 }
 
-/// In place of the keyboard while the person is led into their position.
-struct SeatSetupView: View {
-    let station: Station
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(station.seatPrompt ?? "").font(.system(size: 38, weight: .bold)).lineLimit(1).minimumScaleFactor(0.5)
-                    // Its room is kept, so the picture never moves.
-                    Text(station.seatStep.isEmpty ? " " : station.seatStep).font(.title2).lineLimit(1).minimumScaleFactor(0.6)
-                }
-                Spacer()
-                // What to aim for, in a chair like theirs. Its room is kept.
-                SeatFigure(seat: nil, chair: station.chairLean).opacity(station.seatGuide?.target == .back ? 1 : 0)
-            }
-            Group {
-                if let row = station.sideCamera, let role = row.role, let jpeg = row.picture, let image = NSImage(data: jpeg) {
-                    SeatGuideView(image: Image(nsImage: image), size: image.size, body: row.body, hand: nearHand(row), camera: role, guide: station.seatGuide, held: station.seatHeld)
-                } else {
-                    Color.clear
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            HStack(spacing: 16) {
-                Button("Stop") { station.halt() }.controlSize(.large)
-                Spacer()
-                if let target = station.seatGuide?.target {
-                    if target == .back {
-                        Button("Done") { station.seatGuide?.confirm() }.buttonStyle(.borderedProminent).controlSize(.large)
-                    } else {
-                        Button("Not comfortable") { station.seatGuide?.skip() }.controlSize(.large)
-                    }
-                }
-            }
+/// What is on show, the same here and in the headset.
+extension Station {
+    var seatSetup: SeatSetup? {
+        guard let words = seatPrompt, let row = sideCamera, let role = row.role else { return nil }
+        let wrist = row.body?.points[.wrist]
+        let hand = wrist.flatMap { wrist in
+            row.pictureHands.map(\.landmarks).filter { $0.count == 21 }.min { hypot($0[0][0] - wrist[0], $0[0][1] - wrist[1]) < hypot($1[0][0] - wrist[0], $1[0][1] - wrist[1]) }
         }
+        return SeatSetup(words: words, hint: seatStep, chair: chairLean, guide: seatGuide, held: seatHeld, camera: role, jpeg: row.picture, body: row.body, hand: hand)
     }
 
-    private func nearHand(_ row: DeviceRow) -> [[Double]]? {
-        guard let wrist = row.body?.points[.wrist] else { return nil }
-        return row.pictureHands.map(\.landmarks).filter { $0.count == 21 }.min { hypot($0[0][0] - wrist[0], $0[0][1] - wrist[1]) < hypot($1[0][0] - wrist[0], $1[0][1] - wrist[1]) }
+    /// Ten times a second at most, and only while it changes.
+    fileprivate func showInHeadsets() async {
+        var last: SeatSetup?
+        while !Task.isCancelled {
+            if let now = seatSetup, now != last {
+                last = now
+                for row in headsets { row.link.send(.seat(now)) }
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        for row in headsets { row.link.send(.seat(nil)) }
     }
 }

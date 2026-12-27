@@ -1,8 +1,9 @@
+import ImageIO
 import SwiftUI
 
 /// Leads someone into a good position, one joint at a time, against ranges from workstation guidance; whoever does not know what good is cannot
 /// show it. Where the guidance gives no number the range is KeyFit's own, and says so. All are ranges: any place in one is right.
-public struct SeatGuide: Sendable {
+public struct SeatGuide: Codable, Equatable, Sendable {
     public enum Target: String, Codable, CaseIterable, Sendable {
         case back, head, shoulders, upperArm, elbow, forearm, wrist
 
@@ -142,6 +143,83 @@ public struct SeatGuide: Sendable {
         case .forearm: return high ? "Your hand is higher than your elbow. Raise your chair." : "Your hand is lower than your elbow. Lower your chair."
         case .wrist: return high ? "Your wrist bends up." : "Your wrist bends down."
         case .back, .shoulders: return ""
+        }
+    }
+}
+
+/// Everything on show while someone is led into their position, so the Mac and a headset show the same and either can be used alone.
+public struct SeatSetup: Codable, Equatable, Sendable {
+    public var words: String
+    public var hint: String
+    /// How far the back of their chair leans, in degrees.
+    public var chair: Double
+    public var guide: SeatGuide?
+    /// The target was just held.
+    public var held: Bool
+    public var camera: CameraRole
+    /// The side camera's picture with what was found in it; shown and dropped.
+    public var jpeg: Data?
+    public var body: BodyPoints?
+    public var hand: [[Double]]?
+
+    public init(words: String, hint: String, chair: Double, guide: SeatGuide?, held: Bool, camera: CameraRole, jpeg: Data?, body: BodyPoints?, hand: [[Double]]?) {
+        self.words = words
+        self.hint = hint
+        self.chair = chair
+        self.guide = guide
+        self.held = held
+        self.camera = camera
+        self.jpeg = jpeg
+        self.body = body
+        self.hand = hand
+    }
+}
+
+public struct SeatSetupView: View {
+    let setup: SeatSetup
+    let stop: () -> Void
+    let confirm: () -> Void
+    let skip: () -> Void
+
+    public init(setup: SeatSetup, stop: @escaping () -> Void, confirm: @escaping () -> Void, skip: @escaping () -> Void) {
+        self.setup = setup
+        self.stop = stop
+        self.confirm = confirm
+        self.skip = skip
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(setup.words).font(.system(size: 38, weight: .bold)).lineLimit(1).minimumScaleFactor(0.5)
+                    // Its room is kept, so the picture never moves.
+                    Text(setup.hint.isEmpty ? " " : setup.hint).font(.title2).lineLimit(1).minimumScaleFactor(0.6)
+                }
+                Spacer()
+                // What to aim for, in a chair like theirs. Its room is kept.
+                SeatFigure(seat: nil, chair: setup.chair).opacity(setup.guide?.target == .back ? 1 : 0)
+            }
+            Group {
+                if let jpeg = setup.jpeg, let source = CGImageSourceCreateWithData(jpeg as CFData, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil) {
+                    SeatGuideView(image: Image(decorative: image, scale: 1), size: CGSize(width: image.width, height: image.height), body: setup.body, hand: setup.hand, camera: setup.camera,
+                                  guide: setup.guide, held: setup.held)
+                } else {
+                    Color.clear
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack(spacing: 16) {
+                Button("Stop", action: stop).controlSize(.large)
+                Spacer()
+                if let target = setup.guide?.target {
+                    if target == .back {
+                        Button("Done", action: confirm).buttonStyle(.borderedProminent).controlSize(.large)
+                    } else {
+                        Button("Not comfortable", action: skip).controlSize(.large)
+                    }
+                }
+            }
         }
     }
 }

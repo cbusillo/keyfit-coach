@@ -381,9 +381,12 @@ public struct NextStepBar: View {
     let setAside: (() -> Void)?
     /// Keeps a lesson that was stopped early; nil when there is none to decide about. Asked in place of what comes next.
     let count: (() -> Void)?
+    /// Leads the person into their position; nil without a camera at their side.
+    let position: (() -> Void)?
     @State private var showsDetails = false
 
-    public init(screen: TutorScreen, begin: @escaping (Activity) -> Void, stop: @escaping () -> Void, setAside: (() -> Void)? = nil, count: (() -> Void)? = nil) {
+    public init(screen: TutorScreen, begin: @escaping (Activity) -> Void, stop: @escaping () -> Void, setAside: (() -> Void)? = nil, count: (() -> Void)? = nil, position: (() -> Void)? = nil) {
+        self.position = position
         self.count = count
         self.setAside = setAside
         self.screen = screen
@@ -413,6 +416,10 @@ public struct NextStepBar: View {
                 Spacer()
                 Menu("More") {
                     ForEach(Activity.allCases, id: \.self) { activity in Button(activity.title) { begin(activity) } }
+                    if let position {
+                        Divider()
+                        Button("Set your position", action: position)
+                    }
                     if let setAside, count == nil {
                         Divider()
                         Button("Don't count this lesson", action: setAside)

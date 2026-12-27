@@ -26,7 +26,7 @@ extension Station {
             pressed: pressedKeys.sorted(), labels: labels, running: lessonResult == nil && (thumbRun != nil || busy || activityTask != nil), keysHeld: keysHeld,
             targetColors: targetColors.isEmpty ? nil : targetColors, typing: typingLine,
             wrongKey: lessonRun?.slipped, prompt: introPrompt ?? seatPrompt ?? wristPrompt ?? lessonPrompt ?? holdPrompt ?? arrowPrompt, promptTyped: lessonTyped, bumps: ["F", "J"].compactMap(lessonPosition),
-            next: nextStep, wrists: wristPicture, progress: lessonRun?.share ?? arrowRun?.share, result: lessonResult, leaning: leanCue, seat: seatShown, chair: chairLean
+            next: nextStep, wrists: wristPicture, progress: lessonRun?.share ?? arrowRun?.share, result: lessonResult, leaning: leanCue, seat: seatShown, chair: chairLean, canSetAside: canSetAside, asksToCount: canSetAside && stoppedEarly
         )
     }
 
@@ -65,7 +65,7 @@ extension Station {
     }
 
     /// The links a headset's controls may run: starting and stopping a recorded run. Anything else is refused.
-    static let headsetCommands: Set<String> = ["begin", "halt"]
+    static let headsetCommands: Set<String> = ["begin", "halt", "posture/show", "posture/confirm", "posture/skip", "lesson/setaside", "lesson/count"]
 
     func runHeadsetCommand(_ text: String, from row: DeviceRow) {
         guard row.role == .headset, let url = URL(string: text), url.scheme == "keyfit",

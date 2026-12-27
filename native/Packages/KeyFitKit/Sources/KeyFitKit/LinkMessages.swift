@@ -158,6 +158,9 @@ public struct TutorScreen: Codable, Equatable, Sendable {
     public var seat: Seat?
     /// How far the back of the person's own chair leans, in degrees, so the figure sits in theirs.
     public var chair: Double?
+    /// The lesson just finished can still be taken back; and it was stopped early, so whether it counts is asked.
+    public var canSetAside: Bool?
+    public var asksToCount: Bool?
     /// What the lesson just finished showed.
     public var result: Lessons.Result?
     /// The typing test's sentence while it runs.
@@ -168,8 +171,10 @@ public struct TutorScreen: Codable, Equatable, Sendable {
         labels: [String: String], running: Bool, keysHeld: Bool = false, targetColors: [String: UInt32]? = nil,
         typing: TypingTest.Line? = nil,
         wrongKey: String? = nil, prompt: String? = nil, promptTyped: [TypingTest.Piece]? = nil, bumps: [String]? = nil,
-        next: NextStep? = nil, wrists: WristPicture? = nil, progress: Double? = nil, result: Lessons.Result? = nil, leaning: Bool? = nil, seat: Seat? = nil, chair: Double? = nil
+        next: NextStep? = nil, wrists: WristPicture? = nil, progress: Double? = nil, result: Lessons.Result? = nil, leaning: Bool? = nil, seat: Seat? = nil, chair: Double? = nil, canSetAside: Bool? = nil, asksToCount: Bool? = nil
     ) {
+        self.canSetAside = canSetAside
+        self.asksToCount = asksToCount
         self.chair = chair
         self.seat = seat
         self.leaning = leaning
@@ -274,6 +279,8 @@ public enum MacMessage: Codable, Equatable, Sendable {
     case keyboard(KeyboardDrawing)
     /// What the tutor shows, sent on every change.
     case screen(TutorScreen)
+    /// What to show while someone is led into their position, several times a second; nil when that is over.
+    case seat(SeatSetup?)
     /// A key press, for placing the keyboard under the headset's view of the hands.
     case press(KeyPress)
 }

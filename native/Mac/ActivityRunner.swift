@@ -35,7 +35,8 @@ extension Station {
         arrowResult = ""
         wristStep = ""
         activityNote = ""
-        startedFromHeadset = askedFromHeadset
+        // Someone in a headset cannot be asked to click the Mac's window, wherever they pressed Start.
+        startedFromHeadset = askedFromHeadset || wearsHeadset
         currentActivity = activity
         followPictures()
         openedForActivity = []
@@ -165,14 +166,15 @@ struct ActivityView: View {
     let station: Station
 
     var body: some View {
-        if station.seatPrompt != nil {
-            SeatSetupView(station: station)
+        if let setup = station.seatSetup {
+            SeatSetupView(setup: setup, stop: { station.halt() }, confirm: { station.seatGuide?.confirm() }, skip: { station.seatGuide?.skip() })
                 .frame(height: TutorPanel<EmptyView>.instructionHeight + 410 + TutorPanel<EmptyView>.controlsHeight + 32)
         } else if let drawing = station.drawing {
             TutorPanel(drawing: drawing, screen: station.screen) {
                 NextStepBar(screen: station.screen, begin: { station.begin($0) }, stop: { station.halt() },
                             setAside: station.canSetAside ? { Task { await station.setLessonAside() } } : nil,
-                            count: station.canSetAside && station.stoppedEarly ? { station.stoppedEarly = false } : nil)
+                            count: station.canSetAside && station.stoppedEarly ? { station.stoppedEarly = false } : nil,
+                            position: station.sideCamera == nil ? nil : { station.showSeat() })
             }
             .frame(height: TutorPanel<EmptyView>.instructionHeight + 410 + TutorPanel<EmptyView>.controlsHeight + 32)
         } else {

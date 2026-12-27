@@ -44,12 +44,17 @@ struct StatusView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if let drawing = model.drawing {
+            if let seat = model.seat {
+                SeatSetupView(setup: seat, stop: { model.ask("keyfit://halt") }, confirm: { model.ask("keyfit://posture/confirm") }, skip: { model.ask("keyfit://posture/skip") })
+            } else if let drawing = model.drawing {
                 // Everything that changes during a test sits in the panel's fixed bands, so the drawing keeps its size.
                 TutorPanel(drawing: drawing, screen: model.screen) {
                     VStack(alignment: .leading, spacing: 8) {
                         NextStepBar(
-                            screen: model.screen, begin: { model.ask("keyfit://begin?activity=\($0.rawValue)") }, stop: { model.ask("keyfit://halt") }
+                            screen: model.screen, begin: { model.ask("keyfit://begin?activity=\($0.rawValue)") }, stop: { model.ask("keyfit://halt") },
+                            setAside: model.screen.canSetAside == true ? { model.ask("keyfit://lesson/setaside") } : nil,
+                            count: model.screen.asksToCount == true ? { model.ask("keyfit://lesson/count") } : nil,
+                            position: { model.ask("keyfit://posture/show") }
                         )
                         HStack {
                             Text(model.wristNote).font(.title3.monospacedDigit())

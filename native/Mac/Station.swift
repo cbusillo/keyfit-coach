@@ -267,6 +267,7 @@ final class Station {
     /// The target was just held.
     var seatHeld = false
     @ObservationIgnored var seatTask: Task<Void, Never>?
+    @ObservationIgnored var seatWithHeadset = false
     var leanCue: Bool?
     /// What to put right before a lesson, while it waits.
     var setupFix: SetupCheck.Fix?
@@ -883,6 +884,14 @@ final class Station {
             makeSheets(query["session"], show: false)
         case "posture/show":
             showSeat()
+        case "posture/confirm":
+            seatGuide?.confirm()
+        case "posture/skip":
+            seatGuide?.skip()
+        case "lesson/setaside":
+            Task { await setLessonAside() }
+        case "lesson/count":
+            stoppedEarly = false
         case "posture/wait":
             if let seconds = query["seconds"].flatMap(Double.init), (1 ... 20).contains(seconds) { seatWaitMs = seconds * 1000 }
         case "lesson/start":

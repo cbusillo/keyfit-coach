@@ -35,8 +35,8 @@ public struct SideView: Codable, Equatable, Sendable {
 }
 
 /// Apple's 2D body points on the side of a person that a camera sees, as shares of the picture from its top left. Only those clearly seen.
-public struct BodyPoints: Equatable, Sendable {
-    public enum Joint: String, CaseIterable, Sendable { case ear, shoulder, elbow, wrist, hip }
+public struct BodyPoints: Codable, Equatable, Sendable {
+    public enum Joint: String, Codable, CaseIterable, Sendable { case ear, shoulder, elbow, wrist, hip }
 
     public static let bones: [(Joint, Joint)] = [(.ear, .shoulder), (.shoulder, .elbow), (.elbow, .wrist), (.shoulder, .hip)]
     static let sureEnough: Float = 0.3
