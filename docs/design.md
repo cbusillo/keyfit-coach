@@ -31,3 +31,16 @@ Every activity tests one thing, named in its code, and its screen follows from t
 - A slip shows in red where the eyes already are: in the word as typed, or right beside a single letter.
 - Nothing changes silently. If something has to change, the activity ends first.
 - Showing a new key for the first time is teaching, not testing. It lights at once, and those tries are not counted.
+
+## How sitting is judged
+
+Against published guidance, never against a place in the picture. On December 27 the Director moved their chair and was told for most of a lesson that they slouched, while sitting well; and the figure, all one color, read as "raise your forearms".
+
+The guidance is OSHA's [Good Working Positions](https://www.osha.gov/etools/computer-workstations/positions). It gives a number for the elbow, 90 to 120 degrees, and for a reclined back, 105 to 120 degrees from the thighs. The other ranges are KeyFit's own reading of its words, in one place: `SeatGuide.Target`.
+
+- Judged by the body's own angles, the same wherever the person, the chair or the camera is: head over the shoulder, upper arm hanging, elbow, forearm level.
+- Leaning back is fine: a head behind the shoulder is never a fault.
+- Sinking in the chair and raised shoulders have no such angle. They are judged by height against the person's own saved position, and not at all once the camera has moved or they sit at a clearly different distance from the keys, or height.
+- The saved position is used for nothing else. It never calls wrong what is inside a range.
+- The back's angle and the hips are not judged until finding the hip has passed its own check.
+- The figure and the live picture use the same judge. One part is orange, with an arrow the way it has to move. No words while typing.

@@ -157,7 +157,7 @@ public struct TutorScreen: Codable, Equatable, Sendable {
     /// Whether something about how the person sits is to be put right; nil shows nothing.
     public var leaning: Bool?
     /// What it is.
-    public var seat: Seat?
+    public var seat: SeatFix?
     /// How far the back of the person's own chair leans, in degrees, so the figure sits in theirs.
     public var chair: Double?
     /// The lesson just finished can still be taken back; and it was stopped early, so whether it counts is asked.
@@ -173,7 +173,7 @@ public struct TutorScreen: Codable, Equatable, Sendable {
         labels: [String: String], running: Bool, keysHeld: Bool = false, targetColors: [String: UInt32]? = nil,
         typing: TypingTest.Line? = nil,
         wrongKey: String? = nil, prompt: String? = nil, promptTyped: [TypingTest.Piece]? = nil, bumps: [String]? = nil,
-        next: NextStep? = nil, wrists: WristPicture? = nil, progress: Double? = nil, result: Lessons.Result? = nil, leaning: Bool? = nil, seat: Seat? = nil, chair: Double? = nil, canSetAside: Bool? = nil, asksToCount: Bool? = nil, promptWrong: String? = nil
+        next: NextStep? = nil, wrists: WristPicture? = nil, progress: Double? = nil, result: Lessons.Result? = nil, leaning: Bool? = nil, seat: SeatFix? = nil, chair: Double? = nil, canSetAside: Bool? = nil, asksToCount: Bool? = nil, promptWrong: String? = nil
     ) {
         self.promptWrong = promptWrong
         self.canSetAside = canSetAside

@@ -125,10 +125,10 @@ public struct KeyboardPictureView: View {
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            if !screen.running, let leaned = screen.result?.leaned, leaned > 0 {
+            if !screen.running, let fix = screen.result?.posture, let times = screen.result?.postureTimes {
                 HStack(spacing: 8) {
-                    SeatFigure(seat: .leaning, color: .primary).scaleEffect(52 / 84).frame(width: 50, height: 52)
-                    Text("Leaned in \(leaned) time\(leaned == 1 ? "" : "s")")
+                    SeatFigure(fix: fix).scaleEffect(52 / 84).frame(width: 50, height: 52)
+                    Text("\(SeatFigure.words(fix)): \(times) time\(times == 1 ? "" : "s")")
                 }
                 .font(.system(size: 16)).padding(6)
             }
@@ -217,7 +217,7 @@ public struct InstructionView: View {
         // In the gap under the words, so it takes no room from them and nothing moves when it comes or goes.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .overlay(alignment: .topTrailing) {
-            if let leaning = screen.leaning { SeatFigure(seat: leaning ? screen.seat ?? .leaning : nil, chair: screen.chair ?? 0) }
+            if let leaning = screen.leaning { SeatFigure(fix: leaning ? screen.seat : nil, chair: screen.chair ?? 0) }
         }
         .overlay(alignment: .bottom) {
             if let progress = screen.progress { ProgressLine(share: progress).offset(y: 6) }
@@ -225,35 +225,33 @@ public struct InstructionView: View {
     }
 }
 
-/// Someone sitting well at a desk, seen from the side: grey and still, or orange with an arrow for the way to move. It shows what to do, never what
-/// is wrong: a figure tipped forward was taken for "sit forward". Always in the same place, to be caught without reading.
+/// Someone sitting well at a desk, seen from the side: all grey, or with the one part to move in orange and an arrow for the way. It shows what to do,
+/// never what is wrong: a figure tipped forward was taken for "sit forward". And only that part: with the whole figure orange, an arrow at the head was
+/// taken for the forearms (December 27). Always in the same place, to be caught without reading.
 public struct SeatFigure: View {
-    let seat: Seat?
+    let fix: SeatFix?
     /// How far the chair's back leans, in degrees. The person sits tall in front of it: matching an upright chair would mean leaning into theirs.
     var chair = 0.0
-    var color: Color?
 
-    public init(seat: Seat?, chair: Double = 0, color: Color? = nil) {
-        self.seat = seat
+    public init(fix: SeatFix?, chair: Double = 0) {
+        self.fix = fix
         self.chair = chair
-        self.color = color
     }
 
     public var body: some View {
         Canvas { context, size in
-            let u = size.height / 10, grey = Color.secondary.opacity(0.45), color = color ?? (seat == nil ? grey : .orange)
+            let u = size.height / 10, grey = Color.secondary.opacity(0.45)
             func p(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: u * x, y: u * y) }
-            func arrow(_ from: CGPoint, _ to: CGPoint, _ context: GraphicsContext) {
+            func arrow(_ from: CGPoint, _ to: CGPoint) {
                 let along = CGPoint(x: to.x - from.x, y: to.y - from.y), length = hypot(along.x, along.y), way = CGPoint(x: along.x / length, y: along.y / length), wide = u * 1.15
                 let neck = CGPoint(x: to.x - way.x * u * 1.5, y: to.y - way.y * u * 1.5)
-                context.stroke(Path { $0.addLines([from, neck]) }, with: .color(color), style: StrokeStyle(lineWidth: u * 0.95, lineCap: .butt))
-                context.fill(Path { $0.addLines([to, CGPoint(x: neck.x - way.y * wide, y: neck.y + way.x * wide), CGPoint(x: neck.x + way.y * wide, y: neck.y - way.x * wide)]) }, with: .color(color))
+                context.stroke(Path { $0.addLines([from, neck]) }, with: .color(.orange), style: StrokeStyle(lineWidth: u * 0.95, lineCap: .butt))
+                context.fill(Path { $0.addLines([to, CGPoint(x: neck.x - way.y * wide, y: neck.y + way.x * wide), CGPoint(x: neck.x + way.y * wide, y: neck.y - way.x * wide)]) }, with: .color(.orange))
             }
-            if seat == .shouldersUp {
+            if fix == .shouldersDown {
                 // From the front, or an arrow down reads as the chair's.
-                var bust = Path(ellipseIn: CGRect(x: u * 3.55, y: u * 1.2, width: u * 2.9, height: u * 2.9))
-                bust = bust.union(Path(roundedRect: CGRect(x: u * 4.4, y: u * 3.6, width: u * 1.2, height: u * 2), cornerRadius: 0))
-                bust = bust.union(Path { path in
+                context.fill(Path(ellipseIn: CGRect(x: u * 3.55, y: u * 1.2, width: u * 2.9, height: u * 2.9)).union(Path(CGRect(x: u * 4.4, y: u * 3.6, width: u * 1.2, height: u * 1.8))), with: .color(grey))
+                context.fill(Path { path in
                     path.move(to: p(1.2, 9.6))
                     path.addLine(to: p(1.2, 7.4))
                     path.addQuadCurve(to: p(3.2, 5.4), control: p(1.2, 5.6))
@@ -261,28 +259,46 @@ public struct SeatFigure: View {
                     path.addQuadCurve(to: p(8.8, 7.4), control: p(8.8, 5.6))
                     path.addLine(to: p(8.8, 9.6))
                     path.closeSubpath()
-                })
-                context.fill(bust, with: .color(self.color ?? grey))
-                for x in [1.75, 8.25] { arrow(p(x, 1.2), p(x, 5.1), context) }
+                }, with: .color(.orange))
+                for x in [1.75, 8.25] { arrow(p(x, 1.2), p(x, 5.1)) }
                 return
             }
             // The chair, behind.
             let lean = min(35, max(0, chair)) * .pi / 180, foot = p(2.2, 9.3)
             context.stroke(Path { $0.addLines([CGPoint(x: foot.x - sin(lean) * u * 5.4, y: foot.y - cos(lean) * u * 5.4), foot, p(6.2, 9.3)]) }, with: .color(.secondary.opacity(0.35)), style: StrokeStyle(lineWidth: u * 0.45, lineCap: .round, lineJoin: .round))
-            let hip = p(3.7, 7.8), shoulder = p(3.7, 4.6), head = p(3.7, 2.5)
-            var shape = Path { $0.addLines([shoulder, hip, p(6.7, 7.8)]) }.strokedPath(StrokeStyle(lineWidth: u * 1.15, lineCap: .round, lineJoin: .round))
-            shape = shape.union(Path { $0.addLines([shoulder, p(5.0, 6.4), p(7.4, 6.3)]) }.strokedPath(StrokeStyle(lineWidth: u * 0.7, lineCap: .round, lineJoin: .round)))
-            shape = shape.union(Path(ellipseIn: CGRect(x: head.x - u * 1.05, y: head.y - u * 1.05, width: u * 2.1, height: u * 2.1)))
-            context.fill(shape, with: .color(seat == nil || self.color != nil ? color : grey))
-            guard let seat else { return }
-            switch seat {
-            case .leaning: arrow(p(9.7, 3.6), p(5.5, 3.6), context)
-            case .slouching: arrow(p(6.6, 5.0), p(6.6, 0.9), context)
-            case .shouldersUp: break
+            let hip = p(3.7, 7.8), shoulder = p(3.7, 4.6), head = p(3.7, 2.5), elbow = p(5.0, 6.4), hand = p(7.4, 6.3)
+            func limb(_ points: [CGPoint], _ width: Double) -> Path { Path { $0.addLines(points) }.strokedPath(StrokeStyle(lineWidth: u * width, lineCap: .round, lineJoin: .round)) }
+            let headShape = Path(ellipseIn: CGRect(x: head.x - u * 1.05, y: head.y - u * 1.05, width: u * 2.1, height: u * 2.1))
+            let torso = limb([shoulder, hip], 1.15), thigh = limb([hip, p(6.7, 7.8)], 1.15), upper = limb([shoulder, elbow], 0.7), fore = limb([elbow, hand], 0.7)
+            // Each piece once, the grey ones as one shape: see-through, they would darken where they cross.
+            let parts: [(Path, [SeatFix])] = [(headShape, [.headBack]), (torso, [.sitTaller]), (thigh, []), (upper, [.upperArmForward, .upperArmBack]), (fore, [.forearmUp, .forearmDown])]
+            let lit = parts.filter { part in fix.map(part.1.contains) == true }.map(\.0)
+            context.fill(parts.filter { part in fix.map(part.1.contains) != true }.map(\.0).reduce(Path()) { $0.union($1) }, with: .color(grey))
+            for shape in lit { context.fill(shape, with: .color(.orange)) }
+            switch fix {
+            case .headBack: arrow(p(9.4, 2.5), p(5.3, 2.5))
+            case .sitTaller: arrow(p(6.6, 5.0), p(6.6, 0.9))
+            case .upperArmForward: arrow(p(5.7, 4.6), p(9.6, 4.6))
+            case .upperArmBack: arrow(p(9.6, 4.6), p(5.5, 4.6))
+            case .forearmDown: arrow(p(7.4, 1.6), p(7.4, 5.6))
+            case .forearmUp: arrow(p(8.6, 9.8), p(8.6, 6.0))
+            case .shouldersDown, nil: break
             }
         }
         .frame(width: 84, height: 84)
-        .accessibilityElement().accessibilityLabel(seat == .leaning ? "Move back" : seat == .slouching ? "Sit taller" : seat == .shouldersUp ? "Drop your shoulders" : "Sitting well")
+        .accessibilityElement().accessibilityLabel(fix.map(Self.words) ?? "Sitting well")
+    }
+
+    static func words(_ fix: SeatFix) -> String {
+        switch fix {
+        case .headBack: "Head back"
+        case .sitTaller: "Sit taller"
+        case .shouldersDown: "Drop your shoulders"
+        case .upperArmForward: "Elbows forward"
+        case .upperArmBack: "Elbows back"
+        case .forearmDown: "Forearms down"
+        case .forearmUp: "Forearms up"
+        }
     }
 }
 

@@ -23,7 +23,7 @@ struct SetupCheckTests {
         #expect(fix(camera, elbow: 140, forearm: 0) == .closer)
         #expect(fix(camera, elbow: 70, forearm: 25) == .farther)
         #expect(fix(camera, elbow: 118, forearm: -25) == .chairDown)
-        #expect(fix(camera, elbow: 84, forearm: 0) == .sitBack)
+        #expect(fix(camera, elbow: 76, forearm: 0) == .sitBack && fix(camera, elbow: 82, forearm: 0) == nil)
         #expect(fix(camera, elbow: 95, forearm: 25) == .chairUp)
         #expect(fix(camera, elbow: 95, forearm: 0, head: 0.6) == .headBack)
     }

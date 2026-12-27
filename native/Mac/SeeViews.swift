@@ -99,7 +99,7 @@ struct CameraPictureView: View {
                             Canvas { context, _ in
                                 if row.role?.watchesHands ?? true {
                                     for tracked in row.pictureHands { draw(tracked, in: fit, context: &context) }
-                                } else if let body = row.body, station.zones(for: row) == nil {
+                                } else if let body = row.body, station.seatOff(for: row) == nil {
                                     drawBody(body, in: fit, context: &context)
                                     if let wrist = body.points[.wrist], let up = body.wristUpDegrees(hands: row.pictureHands.map(\.landmarks), camera: row.role ?? .right) {
                                         let at = PictureGeometry.place(wrist, in: fit)
@@ -107,8 +107,8 @@ struct CameraPictureView: View {
                                     }
                                 }
                             }
-                            if let body = row.body, let zones = station.zones(for: row) {
-                                SeatZonesOverlay(zones: zones, body: body, hand: station.nearHand(row)).frame(width: fit.width, height: fit.height).offset(x: fit.x, y: fit.y)
+                            if let body = row.body, let off = station.seatOff(for: row) {
+                                SeatOverlay(body: body, hand: station.nearHand(row), camera: row.role ?? .right, off: off).frame(width: fit.width, height: fit.height).offset(x: fit.x, y: fit.y)
                             }
                         }
                     }
@@ -159,7 +159,7 @@ struct CamerasView: View {
                     Button("Set your position") { station.showSeat() }.disabled(station.busy)
                     Text(station.goodSeat == nil ? "Shows you how to sit well, one step at a time." : "Saved.").foregroundStyle(.secondary)
                     Spacer()
-                    SeatFigure(seat: nil, chair: station.chairLean)
+                    SeatFigure(fix: nil, chair: station.chairLean)
                     Stepper("Chair back leans \(Int(station.chairLean))°", value: Bindable(station).chairLean, in: 0 ... 35, step: 1).fixedSize()
                 }
             }
@@ -171,7 +171,7 @@ struct CamerasView: View {
                 ForEach(station.rows) { row in
                     VStack(alignment: .leading, spacing: 8) {
                         if row.role == .headset { HeadsetHandsView(row: row) } else { CameraPictureView(row: row, station: station) }
-                        if row.role?.watchesHands == false, station.goodSeat != nil { Toggle("Show my good position", isOn: Bindable(station).showsZones) }
+                        if row.role?.watchesHands == false { Toggle("Mark my posture", isOn: Bindable(station).showsZones) }
                         DeviceView(row: row, station: station)
                     }
                 }

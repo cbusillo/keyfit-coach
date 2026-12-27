@@ -20,9 +20,9 @@ public struct SetupCheck: Sendable {
         }
     }
 
-    /// How far the elbow is ahead of the shoulder, seen from it. Someone who leans in with their elbow at the keyboard brings the shoulder over or
-    /// past it: of the saved pictures labelled by eye, those leaning had -4 to 0 and those sitting back 1 to 15, but for one of each.
-    public static let elbowAheadDegrees = 0.0
+    /// How far the elbow is ahead of the shoulder, seen from it: under what counts as hanging (SeatGuide), with room for how far the points wander. At 0
+    /// it told someone sitting upright on December 27 to sit back.
+    public static let elbowAheadDegrees = SeatGuide.Target.upperArm.range!.lowerBound - SeatJudge.slackDegrees
     public static let elbowDegrees = 75.0 ... 120.0
     /// From the elbow to the hand, up being positive.
     public static let forearmDegrees = -14.0 ... 14.0

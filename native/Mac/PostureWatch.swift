@@ -31,11 +31,13 @@ extension Station {
         seats[headset] = seat
     }
 
-    /// The good zones for the live side picture; nil where they would mislead: while a position is being set, after the camera has moved, or in a headset
-    /// without a position of its own.
-    func zones(for row: DeviceRow) -> SeatZones? {
-        guard showsZones, seatPrompt == nil, !row.moved, canJudgeSeat, let good = goodSeat, let role = row.role, !role.watchesHands, good.fits(row.camera?.settings), let body = row.body else { return nil }
-        return SeatZones(good: good, camera: role, body: body, wristUp: body.wristUpDegrees(hands: row.pictureHands.map(\.landmarks), camera: role))
+    /// How far off each part is, for the live side picture; nil when it is not to be marked.
+    func seatOff(for row: DeviceRow) -> [SeatFix: Double]? {
+        guard showsZones, seatPrompt == nil, canJudgeSeat, let role = row.role, !role.watchesHands, let look = row.body.flatMap({ SeatLook($0, camera: role) }) else { return nil }
+        // While the figure is on, exactly what it goes by.
+        if let seatMarks { return seatMarks }
+        var judge = SeatJudge(camera: role, good: row.moved || goodSeat?.fits(row.camera?.settings) == false ? nil : goodSeat)
+        return judge.add(look)
     }
 
     /// Nothing is said to someone in a headset until their position with it on is known: the other one corrected them wrongly.
@@ -43,12 +45,12 @@ extension Station {
 
     /// Runs beside an activity until it is cancelled.
     func watchPosture() async {
-        timesLeaned = nil
+        seatTimes = [:]
         guard let row = rows.first(where: { $0.role == .right || $0.role == .left }), let role = row.role else { return }
         var cue = SeatCue(camera: role, lastsMs: seatWaitMs), lastPictureMs = 0.0, hands: [[Double]] = [], cueReady = false, readyMs: Double?
-        timesLeaned = 0
         defer {
             seatNow = nil
+            seatMarks = nil
             seatShown = nil
             leanCue = nil
             setupFix = nil
@@ -84,7 +86,7 @@ extension Station {
                     setupFix = setup.fix
                     // The same figure as while typing, without its sound.
                     if showsPostureCue, canJudgeSeat {
-                        seatShown = setupFix == .sitBack ? .leaning : nil
+                        seatShown = setupFix == .sitBack ? .upperArmForward : setupFix == .headBack ? .headBack : nil
                         leanCue = seatShown != nil
                     }
                     recorder?.note("setup", ["fix": setupFix?.rawValue ?? NSNull()])
@@ -114,16 +116,17 @@ extension Station {
             setupFix = nil
             if introPrompt == nil, !preparing, let taken = row.pictureMacMs, taken > lastPictureMs, Self.nowMs - taken < 2000 {
                 lastPictureMs = taken
-                if let view = row.body.flatMap(SideView.init) {
+                if let look = row.body.flatMap({ SeatLook($0, camera: role) }) {
                     seenMs = taken
-                    let was = cue.now
-                    cue.add(view, ear: row.body?.earSureness ?? 0, ms: taken)
+                    let was = cue.now, view = look.view
+                    cue.add(look, ms: taken)
                     seatNow = cue.now
-                    timesLeaned = cue.times[.leaning] ?? 0
+                    seatTimes = cue.times
+                    seatMarks = cue.off
+                    let numbers = Dictionary(uniqueKeysWithValues: cue.off.map { ($0.key.rawValue, $0.value) })
                     var fields: [String: Any] = ["takenMs": taken, "ear": view.ear, "shoulder": view.shoulder, "upperArm": view.upperArm, "earDown": view.earDown,
-                                                 "shoulderDown": view.shoulderDown, "now": cue.now?.rawValue ?? NSNull()]
+                                                 "shoulderDown": view.shoulderDown, "now": cue.now?.rawValue ?? NSNull(), "own": cue.judge.usesOwn, "off": numbers]
                     if let sure = row.body?.earSureness { fields["earSure"] = sure }
-                    if let off = cue.off { for seat in Seat.allCases { fields[seat.rawValue] = off[seat] } }
                     // What the check before a lesson looks at, to see whether it holds while the hands move.
                     if let body = row.body {
                         if let elbow = body.elbowDegrees { fields["elbow"] = elbow }
@@ -132,7 +135,6 @@ extension Station {
                     }
                     if let hand = row.body.flatMap(Self.hand) { fields["hand"] = hand }
                     recorder?.note("posture", fields)
-                    let numbers = cue.off.map { off in Dictionary(uniqueKeysWithValues: Seat.allCases.map { ($0.rawValue, off[$0]) }) } ?? [:]
                     keepPicture(row, why: was == cue.now ? "look" : cue.now == nil ? "cue off" : "cue on", numbers: numbers, says: cue.now?.rawValue)
                     // Sitting back clears it at once; it comes on between tries.
                     if showsPostureCue, cue.now == nil || (was == nil && lessonRun == nil) { showLean() }
@@ -141,6 +143,7 @@ extension Station {
             if seatNow != nil, Self.nowMs - seenMs > SeatCue.gapMs {
                 cue.lost()
                 seatNow = nil
+                seatMarks = nil
                 if showsPostureCue { showLean() }
             }
             try? await Task.sleep(for: .seconds(2))

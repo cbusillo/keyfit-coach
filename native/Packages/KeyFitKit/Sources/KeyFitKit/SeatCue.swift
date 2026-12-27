@@ -1,6 +1,6 @@
 import Foundation
 
-/// A way of sitting to put right, as seen from the side.
+/// A way of sitting that someone shows, as seen from the side, so what is theirs can be told from sitting well.
 public enum Seat: String, Codable, CaseIterable, Sendable {
     /// In toward the desk. Leaning and a rolling chair look alike here, and are put right alike.
     case leaning
@@ -51,8 +51,6 @@ public struct GoodSeat: Codable, Equatable, Sendable {
     public var limits: [String: Double]
     /// How sure the ear was then: a headset's band covers it.
     public var earSureness: Double?
-    /// Where the elbow was, across and down in widths of the picture; nil from before it was kept.
-    public var elbow: [Double]?
     /// How the camera was aimed. Everything here is a place in its picture, so at another lens or zoom it says nothing.
     public var lens: CaptureSettings.Lens?
     public var zoom: Double?
@@ -103,36 +101,124 @@ public struct GoodSeat: Codable, Equatable, Sendable {
     }
 }
 
-/// One thing about how the person sits, once it has lasted: whichever is the most off. Against the position they showed or, without one, how
-/// they sat as the lesson began. For leaning it agreed with 27 of 28 saved pictures labelled by eye.
-public struct SeatCue: Sendable {
-    /// Back within this share of its limit clears it.
+/// One part of the body to move, and which way.
+public enum SeatFix: String, Codable, CaseIterable, Sendable {
+    case headBack, sitTaller, shouldersDown, upperArmForward, upperArmBack, forearmDown, forearmUp
+
+    /// Put right before the arms, which mostly follow from it.
+    var isBody: Bool { self == .headBack || self == .sitTaller || self == .shouldersDown }
+}
+
+/// One look at how someone sits: the angles of their body, the same wherever they, the chair or the camera are, and where they are against the keys.
+public struct SeatLook: Equatable, Sendable {
+    public var view: SideView
+    /// How sure the ear is.
+    public var ear: Double
+    /// Degrees: the bend at the elbow, and the slope from it to the hand, up being positive.
+    public var elbow: Double?
+    public var forearm: Double?
+    /// Across and down in widths of the picture.
+    public var hand: [Double]?
+
+    public init(view: SideView, ear: Double = 1, elbow: Double? = nil, forearm: Double? = nil, hand: [Double]? = nil) {
+        (self.view, self.ear, self.elbow, self.forearm, self.hand) = (view, ear, elbow, forearm, hand)
+    }
+
+    public init?(_ body: BodyPoints, camera: CameraRole) {
+        guard let view = SideView(body) else { return nil }
+        self.init(view: view, ear: body.earSureness ?? 0, elbow: body.elbowDegrees, forearm: body.forearmDegrees(camera: camera),
+                  hand: body.points[.wrist].map { [$0[0], $0[1] * body.tall] })
+    }
+
+    /// The elbow ahead of the shoulder, in degrees from hanging.
+    public var upperArm: Double? { elbow.flatMap { elbow in forearm.map { elbow - 90 + $0 } } }
+}
+
+/// How someone sits against the ranges in SeatGuide.Target, which are OSHA's. Where they are in the picture is never a fault. Two things have no angle
+/// to be seen by, sinking in the chair and raised shoulders; those need the person's own position, and are left alone once the setup has changed.
+/// The back's angle needs the hip, which is not known well enough yet: it is not judged at all.
+public struct SeatJudge: Sendable {
+    /// Past a range by this much before anything is said: the points themselves wander about this far.
+    static let slackDegrees = 3.0, slackHead = 0.03
+    /// Within this share of its limit, something judged against the person's own position is right again.
     static let back = 0.85
     /// Rising this far with the head is sitting taller, not raising the shoulders.
     static let tallerIsFine = 0.02
+    /// The shoulder this much nearer to the keys or farther, up or down, in upper arms: a rolled chair or another height, not a way of sitting. Shown a
+    /// slouch, it moved 0.16 at most.
+    static let moved = 0.2
+    static let looks = 10, settled = 6, earLooks = 5
+
+    private let forward: Double
+    private let good: GoodSeat?
+    private var latest: [SeatLook] = []
+
+    public init(camera: CameraRole, good: GoodSeat? = nil) {
+        forward = camera == .left ? -1 : 1
+        self.good = good
+    }
+
+    private static func middle(_ values: [Double]) -> Double? { values.isEmpty ? nil : values.sorted()[values.count / 2] }
+
+    /// Whether the person's own position still says anything: they sit about as far from the keys as when it was saved, and about as high.
+    public var usesOwn: Bool {
+        // Not until they have settled: the first looks are of someone still moving in.
+        guard let good, latest.count >= Self.settled else { return false }
+        let own = [(good.hand[0] - good.view.shoulder) * forward / good.view.upperArm, (good.hand[1] - good.view.shoulderDown) / good.view.upperArm]
+        guard let across = Self.middle(latest.compactMap { look in look.hand.map { ($0[0] - look.view.shoulder) * forward / look.view.upperArm } }),
+              let down = Self.middle(latest.compactMap { look in look.hand.map { ($0[1] - look.view.shoulderDown) / look.view.upperArm } }) else { return false }
+        return abs(across - own[0]) < Self.moved && abs(down - own[1]) < Self.moved
+    }
+
+    /// How far off each is: at 0 or less it is right, from 1 it is wrong, and between them it stays what it was. What cannot be told is left out.
+    public mutating func add(_ look: SeatLook) -> [SeatFix: Double] {
+        latest = (latest + [look]).suffix(Self.looks)
+        var off: [SeatFix: Double] = [:]
+        let ear = Self.middle(latest.suffix(Self.earLooks).map(\.ear))!, seesEar = good?.trusts(ear: ear) ?? (ear >= BodyPoints.earInSight)
+        // Behind the shoulder is how a head sits on a back that leans back a little, which is as good as upright.
+        if seesEar { off[.headBack] = ((look.view.ear - look.view.shoulder) * forward / look.view.upperArm - SeatGuide.Target.head.range!.upperBound) / Self.slackHead }
+        // A hand lifted this far is not on the keys: at the face, it was told to come down.
+        if let elbow = look.elbow, let forearm = look.forearm, let upper = look.upperArm, abs(forearm) < 30 {
+            func past(_ value: Double, _ range: ClosedRange<Double>) -> (over: Double, under: Double) {
+                ((value - range.upperBound) / Self.slackDegrees, (range.lowerBound - value) / Self.slackDegrees)
+            }
+            let arm = past(upper, SeatGuide.Target.upperArm.range!), fore = past(forearm, SeatGuide.Target.forearm.range!), bend = past(elbow, SeatGuide.Target.elbow.range!)
+            (off[.upperArmBack], off[.upperArmForward], off[.forearmDown], off[.forearmUp]) = (arm.over, arm.under, fore.over, fore.under)
+            // The bend is the two together: it is put right by whichever is nearer to its own limit.
+            func add(_ fix: SeatFix, _ value: Double) { off[fix] = max(off[fix]!, value) }
+            add(arm.under >= fore.over ? .upperArmForward : .forearmDown, bend.under)
+            add(arm.over >= fore.under ? .upperArmBack : .forearmUp, bend.over)
+        }
+        if let good, seesEar, usesOwn {
+            // By height in the picture, so not after the camera has moved (GoodSeat.fits, DeviceRow.moved). Above the keys told nothing: a typing hand goes up
+            // and down by as much as the ear comes down in a slouch.
+            let own = SeatOff(look.view, from: good.view, camera: forward < 0 ? .left : .right)
+            func share(_ seat: Seat) -> Double { (own[seat] / good.limit(seat) - Self.back) / (1 - Self.back) }
+            off[.sitTaller] = share(.slouching)
+            off[.shouldersDown] = own.taller < Self.tallerIsFine ? share(.shouldersUp) : 0
+        }
+        return off
+    }
+}
+
+/// One thing about how the person sits, once it has lasted: the body before the arms, and of those whichever is the most off.
+public struct SeatCue: Sendable {
     /// On a saved lesson two seconds gave the same alerts as five, only sooner; a glance down can take one or two.
     public static let usualLastsMs = 3000.0
-    public static let startMs = 28_000.0
-    static let enoughToStart = 5
     /// Unseen for this long, nothing is known of how they sit.
     public static let gapMs = 8000.0
 
-    public private(set) var now: Seat?
+    public private(set) var now: SeatFix?
     /// How often each came on.
-    public private(set) var times: [Seat: Int] = [:]
-    public private(set) var off: SeatOff?
-    private let camera: CameraRole
+    public private(set) var times: [SeatFix: Int] = [:]
+    public private(set) var off: [SeatFix: Double] = [:]
+    public private(set) var judge: SeatJudge
     private let lastsMs: Double
-    private var good: GoodSeat?
-    private var start: [SideView] = []
-    private var firstMs: Double?
-    private var since: [Seat: Double] = [:]
+    private var since: [SeatFix: Double] = [:]
     private var lastMs: Double?
-    private var ears: [Double] = []
 
     public init(camera: CameraRole, good: GoodSeat? = nil, lastsMs: Double = Self.usualLastsMs) {
-        self.camera = camera
-        self.good = good
+        judge = SeatJudge(camera: camera, good: good)
         self.lastsMs = lastsMs
     }
 
@@ -142,40 +228,18 @@ public struct SeatCue: Sendable {
         since = [:]
     }
 
-    /// `ear`: how sure the ear is. Guessed at, as under a headset's band, it says nothing about slouching or the shoulders.
-    public mutating func add(_ view: SideView, ear: Double = 1, ms: Double) {
-        ears = (ears + [ear]).suffix(5)
+    public mutating func add(_ look: SeatLook, ms: Double) {
         if let lastMs, ms - lastMs > Self.gapMs { lost() }
         lastMs = ms
-        guard let good else {
-            firstMs = firstMs ?? ms
-            start.append(view)
-            if start.count >= Self.enoughToStart, ms - firstMs! >= Self.startMs - 5000 { good = GoodSeat(view: SideView.middle(start)!, hand: [0, 0], limits: [:]) }
-            return
-        }
-        let off = SeatOff(view, from: good.view, camera: camera)
-        self.off = off
-        let seesEar = good.trusts(ear: ears.sorted()[ears.count / 2])
-        /// How far off, or nothing where it cannot be told.
-        func counted(_ seat: Seat) -> Double {
-            switch seat {
-            case .leaning: seesEar ? off.leaning : off.shoulderIn
-            case .slouching: seesEar ? off.slouching : 0
-            case .shouldersUp: seesEar && off.taller < Self.tallerIsFine ? off.shouldersUp : 0
-            }
-        }
-        for seat in Seat.allCases {
-            if counted(seat) >= good.limit(seat) { since[seat] = since[seat] ?? ms } else { since[seat] = nil }
-        }
-        // Forward and down go together, so both have to be back.
-        let same: [Seat] = now == .shouldersUp ? [.shouldersUp] : [.leaning, .slouching]
-        if now != nil, same.allSatisfy({ counted($0) < Self.back * good.limit($0) }) { now = nil }
+        off = judge.add(look)
+        for fix in SeatFix.allCases { since[fix] = (off[fix] ?? 0) >= 1 ? since[fix] ?? ms : nil }
+        // No longer to be told is not a reason to go on asking.
+        if let now, (off[now] ?? 0) <= 0 { self.now = nil }
         guard now == nil else { return }
         let lasting = since.filter { ms - $0.value >= lastsMs - 100 }.keys
-        if let worst = lasting.max(by: { counted($0) / good.limit($0) < counted($1) / good.limit($1) }) {
-            let seat = worst == .shouldersUp || counted(.leaning) < good.limit(.leaning) ? worst : off.shoulderDrop >= SeatOff.slouchDrop * counted(.leaning) ? .slouching : .leaning
-            now = seat
-            times[seat, default: 0] += 1
+        if let worst = lasting.max(by: { ($0.isBody ? 1 : 0, off[$0]!) < ($1.isBody ? 1 : 0, off[$1]!) }) {
+            now = worst
+            times[worst, default: 0] += 1
         }
     }
 }

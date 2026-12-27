@@ -248,7 +248,7 @@ final class Station {
     var stoppedEarly = false
     /// The saved positions, without a headset and with one (PostureWatch.swift).
     var seats: [Bool: GoodSeat] = [:]
-    /// The good zones on the live side picture.
+    /// The joints on the live side picture, marked right or to be moved.
     var showsZones = UserDefaults.standard.object(forKey: "showsZones") as? Bool ?? true { didSet { UserDefaults.standard.set(showsZones, forKey: "showsZones") } }
     /// How far the back of the person's chair leans, in degrees, for the figure. Set once, by eye.
     var chairLean = UserDefaults.standard.double(forKey: "chairLean") { didSet { UserDefaults.standard.set(chairLean, forKey: "chairLean") } }
@@ -264,9 +264,11 @@ final class Station {
     /// The left ball's trial, by day: `scroll-counts.json` in the sessions folder.
     @ObservationIgnored var scrollCounts: [String: StrayScrolls]?
     /// The person has moved in toward the desk; and what is shown of it, nil when nothing is.
-    @ObservationIgnored var seatNow: Seat?
+    @ObservationIgnored var seatNow: SeatFix?
     /// What the figure shows of it.
-    var seatShown: Seat?
+    var seatShown: SeatFix?
+    /// How far off each part is while an activity watches; nil otherwise.
+    var seatMarks: [SeatFix: Double]?
     /// Someone is showing how they sit (SeatShow.swift): what to do now.
     var seatPrompt: String?
     var seatStep = ""
@@ -284,7 +286,7 @@ final class Station {
     var setupFix: SetupCheck.Fix?
     /// The device whose camera stands elsewhere than at the last lesson, and each one's last picture.
     @ObservationIgnored var cameraPlaces: [String: Data] = [:]
-    @ObservationIgnored var timesLeaned: Int?
+    @ObservationIgnored var seatTimes: [SeatFix: Int] = [:]
     /// One for each device.
     @ObservationIgnored var stillsTasks: [String: Task<Void, Never>] = [:]
     var activityNote = ""

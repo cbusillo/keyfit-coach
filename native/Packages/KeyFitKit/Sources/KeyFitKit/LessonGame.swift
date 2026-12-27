@@ -119,8 +119,9 @@ extension Lessons {
         public var goal: Double?
         public var missedMost: [String]
         public var details: [String]
-        /// How often the person moved in toward the desk; nil when that is not shown.
-        public var leaned: Int?
+        /// What the figure asked for most often, and how often; nil for nothing.
+        public var posture: SeatFix?
+        public var postureTimes: Int?
     }
 
     public static func result(_ trials: [Trial], speeds: [Speed], goal: Double?, newBests: [(id: String, ms: Double)],

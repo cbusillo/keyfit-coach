@@ -30,8 +30,8 @@ public struct SeatGuide: Codable, Equatable, Sendable {
             case .head: -0.05 ... 0.15
             // Relaxed, no number: found by lifting them and letting go.
             case .shoulders: nil
-            // Hanging at the side of the body, no number. The elbow ahead of the shoulder, in degrees.
-            case .upperArm: -5 ... 20
+            // Hanging at the side of the body, no number. The elbow ahead of the shoulder, in degrees. Someone upright typed a lesson at -8 to 3.
+            case .upperArm: -10 ... 20
             // Bent between 90 and 120 degrees: OSHA's own.
             case .elbow: 90 ... 120
             // Roughly parallel to the floor, no number. In degrees, up being positive.
@@ -267,7 +267,7 @@ public struct SeatSetupView: View {
                 Text(setup.hint.isEmpty ? setup.words : setup.hint).font(.system(size: 34, weight: .bold)).lineLimit(2).minimumScaleFactor(0.5).frame(maxHeight: .infinity, alignment: .center)
                 Spacer()
                 // What to aim for, in a chair like theirs. Its room is kept.
-                SeatFigure(seat: nil, chair: setup.chair).opacity(setup.guide?.target == .back ? 1 : 0)
+                SeatFigure(fix: nil, chair: setup.chair).opacity(setup.guide?.target == .back ? 1 : 0)
             }
             Group {
                 if let jpeg = setup.jpeg, let source = CGImageSourceCreateWithData(jpeg as CFData, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil) {
