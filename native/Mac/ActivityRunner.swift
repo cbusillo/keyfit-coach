@@ -125,6 +125,7 @@ extension Station {
 
     /// keyfit://halt: stops whatever runs.
     func halt() {
+        stopFlicks()
         if introPrompt != nil || preparing { activityTask?.cancel() }
         stopLesson()
         stopTypingTest()

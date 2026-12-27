@@ -312,6 +312,8 @@ final class Station {
     @ObservationIgnored var wristRun: WristPoseRun?
     /// The hold test while it runs (HoldTestRunner.swift), its last result, and how far the wrist moved in each try.
     var holdRun: HoldTest.Run?
+    var flickRun: BallFlicks?
+    @ObservationIgnored var flickTask: Task<Void, Never>?
     var holdResult = ""
     /// Learning the arrows while it runs (ArrowLearner.swift), its keys, whether Space is held, and the run whose comfort is asked about.
     var arrowRun: ArrowLearning.Run?
@@ -333,7 +335,7 @@ final class Station {
         (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil || holdRun != nil || arrowRun?.keyboard == .split || finishing || introPrompt != nil || seatPrompt != nil || typingSetup?.keyboard == .split
     }
     /// Something is running that no other drill or test may interrupt.
-    var busy: Bool { drilling || arrowRun != nil || typingRun != nil || wristTask != nil || introPrompt != nil || preparing || settingAside || seatPrompt != nil }
+    var busy: Bool { drilling || flickRun != nil || arrowRun != nil || typingRun != nil || wristTask != nil || introPrompt != nil || preparing || settingAside || seatPrompt != nil }
     var targetColors: [String: UInt32] = [:] {
         didSet { updateLEDs() }
     }
@@ -555,7 +557,8 @@ final class Station {
                 // Holding ; scrolls with the right ball: always meant, and not the ball on trial.
                 if let hold = lessonPosition(";"), pressedKeys.contains(hold) || macTime(boardMs: boardMs, receivedMacMs: macMs) - scrollKeyUpMs < 100 { break }
                 countScrolls { $0.scrolled(ms: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
-            case let .move(side, _, _, boardMs):
+            case let .move(side, x, y, boardMs):
+                if side == .left { flickRun?.moved(x: x, y: y, ms: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                 thumbBall(side: side, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
             default:
                 break
@@ -994,6 +997,8 @@ final class Station {
             begin(query["activity"].flatMap(Activity.init))
         case "halt":
             halt()
+        case "flicks/start":
+            startFlicks(rehearsal: query["rehearsal"] == "1")
         case "hold/start":
             begin(query["question"] == "command" ? .compareCommand : .compareShift)
         case "hold/stop":
