@@ -174,7 +174,7 @@ public enum Lessons {
         public var light: LightRule?
         /// When its first key went down, right or wrong: a word's speed is taken from there, as a sentence's is in the typing test.
         public var firstMacMs: Double?
-        /// The key that was wanted at each wrong one.
+        /// The keys that were missed: what was wanted at each slip, but not at what was typed on after it.
         public var missed: [String]?
     }
 
@@ -306,8 +306,9 @@ public enum Lessons {
                 }
                 if !extra.isEmpty || key != wanted && sameAs[wanted]?.contains(key) != true {
                     extra.append(key)
+                    // Typing on after a slip is not having noticed it: Backspace was not missed, nor the letter again.
+                    if extra.count == 1 { missed.append(wanted) }
                     wrong.append(key)
-                    missed.append(wanted)
                     slipped = key
                     glowAt = min(glowAt, at)
                     return false

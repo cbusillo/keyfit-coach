@@ -14,6 +14,7 @@ final class DeviceRow: @MainActor Identifiable {
     /// KeyFit is being opened on it by hand.
     var opening = false
     var state: DeviceStateRecord?
+    var battery = BatteryWatch()
     var camera: CameraStatus?
     var stats: StatsRecord?
     /// The latest live picture (JPEG), shown and then replaced; never stored.
@@ -727,16 +728,24 @@ final class Station {
 
     /// Builds the session's report and writes `report.json` beside it. `roles` names cameras by session file name,
     /// for sessions recorded before roles were saved.
+    /// Off the main thread: a lesson's recording takes seconds to read, and its result was waiting behind that.
     func makeReport(for folder: URL, roles: [String: CameraRole] = [:]) {
-        do {
-            var report = try SessionReport.read(folder: folder, roles: roles, wiring: try? firmwareLayout().wiring)
-            report.debounce = firmwareRepository.map { Firmware.debounce(repository: $0) }
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try encoder.encode(report).write(to: folder.appendingPathComponent("report.json"), options: [.atomic])
-            self.report = report
-        } catch {
-            notice = "Could not report on \(folder.lastPathComponent): \(error)"
+        let wiring = try? firmwareLayout().wiring, debounce = firmwareRepository.map { Firmware.debounce(repository: $0) }
+        Task { [weak self] in
+            let made = await Task.detached(priority: .utility) { () -> Result<SessionReport, any Error> in
+                Result {
+                    var report = try SessionReport.read(folder: folder, roles: roles, wiring: wiring)
+                    report.debounce = debounce
+                    let encoder = JSONEncoder()
+                    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                    try encoder.encode(report).write(to: folder.appendingPathComponent("report.json"), options: [.atomic])
+                    return report
+                }
+            }.value
+            switch made {
+            case let .success(report): self?.report = report
+            case let .failure(error): self?.notice = "Could not report on \(folder.lastPathComponent): \(error)"
+            }
         }
     }
 
@@ -997,7 +1006,9 @@ extension DeviceRow {
     func take(_ message: DeviceMessage) {
         switch message {
         case let .hello(value): hello = value
-        case let .state(value): state = value
+        case let .state(value):
+            state = value
+            battery.add(percent: value.batteryPercent, state: value.batteryState, ms: Date().timeIntervalSince1970 * 1000)
         case let .camera(value):
             camera = value
             wanted = value.settings

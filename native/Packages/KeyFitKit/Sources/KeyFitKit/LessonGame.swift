@@ -39,12 +39,12 @@ extension Lessons {
         return right + wrong > 0 ? Double(right) / Double(right + wrong) : nil
     }
 
-    /// The keys that slipped often enough to practice, most slips first: more than once, and at least one time in ten.
-    public static func practice(_ trials: [Trial]) -> [String] {
+    /// The keys missed most, at most three: each more than once, and more than one time in twenty.
+    public static func missedMost(_ trials: [Trial]) -> [String] {
         let missed = Dictionary(grouping: trials.flatMap { $0.missed ?? [] }) { $0 }.mapValues(\.count)
         let right = Dictionary(grouping: trials.flatMap { $0.pressed ?? [] }) { $0 }.mapValues(\.count)
-        return Array(missed.filter { $0.value > 1 && Double($0.value) >= 0.1 * Double($0.value + (right[$0.key] ?? 0)) }
-            .sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map(\.key).prefix(4))
+        return Array(missed.filter { $0.value > 1 && Double($0.value) > 0.05 * Double($0.value + (right[$0.key] ?? 0)) }
+            .sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map(\.key).prefix(3))
     }
 
     /// Where the learner is: the last open stage is the level being worked, with how many of its items are learned.
@@ -109,13 +109,13 @@ extension Lessons {
         run.block == "practice" || (run.done && run.trials.contains { $0.block == "measure" })
     }
 
-    /// What a finished lesson shows: speed, accuracy, the lessons before it, and the keys to practice, with the rest behind Details.
+    /// What a finished lesson shows: speed, accuracy, the lessons before it, and the keys missed most, with the rest behind Details.
     public struct Result: Codable, Equatable, Sendable {
         /// This lesson's last.
         public var speeds: [Speed]
         /// The old keyboard's speed; nil before its test.
         public var goal: Double?
-        public var practice: [String]
+        public var missedMost: [String]
         public var details: [String]
         /// How often the person moved in toward the desk; nil when that is not shown.
         public var leaned: Int?
@@ -132,7 +132,7 @@ extension Lessons {
         let bests = Set(newBests.map(\.id)).count
         if bests > 0 { details.append("New bests: \(bests)") }
         if speeds.last?.wpm != nil { details.append("WPM here is from single words, each from its first letter to its space. The Logi's is from whole sentences.") }
-        return Result(speeds: speeds, goal: goal, practice: practice(trials), details: details)
+        return Result(speeds: speeds, goal: goal, missedMost: missedMost(trials), details: details)
     }
 }
 

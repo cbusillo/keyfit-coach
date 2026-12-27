@@ -48,10 +48,16 @@ struct StationView: View {
         VStack(alignment: .leading, spacing: 16) {
             ActivityView(station: station)
             // Under the keyboard, so opening it moves nothing a lesson shows.
-            DisclosureGroup("Cameras", isExpanded: Binding(get: { showsCameras }, set: {
+            DisclosureGroup(isExpanded: Binding(get: { showsCameras }, set: {
                 showsCameras = $0
                 station.showCameras($0, byHand: true)
-            })) { CamerasView(station: station).padding(.top, 8) }
+            })) { CamerasView(station: station).padding(.top, 8) } label: {
+                HStack(spacing: 16) {
+                    Text("Cameras")
+                    // On the heading's own line, so it moves nothing.
+                    ForEach(station.rows.filter(\.connected).compactMap { $0.battery.warning($0.key.name) }, id: \.self) { Text($0).font(.body).foregroundStyle(.red) }
+                }
+            }
             .font(.headline)
             .onAppear { station.showCameras(showsCameras, byHand: false) }
             TypingRecorderView(recorder: station.typingRecorder)
@@ -150,6 +156,15 @@ struct DeviceView: View {
                 Text(row.status).foregroundStyle(row.status == "tracking" ? .green : .secondary)
                 if !row.connected {
                     Button(row.opening ? "Opening" : "Open KeyFit") { Task { await station.openByHand(row) } }.disabled(row.opening)
+                }
+                if row.connected, let percent = row.battery.percent {
+                    HStack(spacing: 3) {
+                        Image(systemName: "battery.\(Int((percent / 25).rounded()) * 25)percent")
+                        if row.battery.charging { Image(systemName: "bolt.fill").font(.caption) }
+                        Text("\(Int(percent))%").monospacedDigit()
+                    }
+                    .foregroundStyle(row.battery.warning("") == nil ? Color.secondary : .red)
+                    .accessibilityElement().accessibilityLabel("Battery \(Int(percent)) percent\(row.battery.charging ? ", charging" : "")")
                 }
                 if let microphone = row.stats?.microphone {
                     Label(microphone ? "mic on" : "mic off", systemImage: microphone ? "mic.fill" : "mic.slash")

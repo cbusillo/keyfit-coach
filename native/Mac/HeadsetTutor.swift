@@ -23,7 +23,7 @@ extension Station {
                 .filter { !$0.isEmpty }.joined(separator: " ").ifEmpty(keyboardConnected ? "" : "Plug in the keyboard."),
             layer: layer == 0 ? "" : layers.indices.contains(held) ? layers[held] : "Layer \(layer)",
             targets: targets.sorted(), dimTargets: dimTargets.sorted(), otherTargets: otherTargets.sorted(),
-            pressed: pressedKeys.sorted(), labels: labels, running: thumbRun != nil || busy || activityTask != nil, keysHeld: keysHeld,
+            pressed: pressedKeys.sorted(), labels: labels, running: lessonResult == nil && (thumbRun != nil || busy || activityTask != nil), keysHeld: keysHeld,
             targetColors: targetColors.isEmpty ? nil : targetColors, typing: typingLine,
             wrongKey: lessonRun?.slipped, prompt: introPrompt ?? wristPrompt ?? lessonPrompt ?? holdPrompt ?? arrowPrompt, promptTyped: lessonTyped, bumps: ["F", "J"].compactMap(lessonPosition),
             next: nextStep, wrists: wristPicture, progress: lessonRun?.share ?? arrowRun?.share, result: lessonResult, leaning: leanCue

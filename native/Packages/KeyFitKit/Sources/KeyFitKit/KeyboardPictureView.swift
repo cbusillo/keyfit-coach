@@ -12,7 +12,7 @@ public struct KeyboardPictureView: View {
     }
 
     /// The one color on a finished lesson's screen.
-    static let practiceColor = Color(red: 0.95, green: 0.77, blue: 0.24)
+    static let missedColor = Color(red: 0.95, green: 0.77, blue: 0.24)
 
     private static var keyColor: Color {
         #if os(macOS)
@@ -58,15 +58,15 @@ public struct KeyboardPictureView: View {
                 context.stroke(Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)),
                                with: .color(.secondary), lineWidth: 1.5)
             }
-            let practice = Set(screen.running ? [] : screen.result?.practice ?? [])
-            let targets = Set(screen.targets).union(practice), dim = Set(screen.dimTargets), others = Set(screen.otherTargets), pressed = Set(screen.pressed)
+            let missed = Set(screen.running ? [] : screen.result?.missedMost ?? [])
+            let targets = Set(screen.targets).union(missed), dim = Set(screen.dimTargets), others = Set(screen.otherTargets), pressed = Set(screen.pressed)
             for key in drawing.keys {
                 var outline = Path()
                 outline.addLines(key.points.map(at))
                 outline.closeSubpath()
                 let lit = screen.targetColors?[key.id].map { rgb in
                     Color(red: Double(rgb >> 16 & 0xFF) / 255, green: Double(rgb >> 8 & 0xFF) / 255, blue: Double(rgb & 0xFF) / 255)
-                } ?? (practice.contains(key.id) ? Self.practiceColor : .orange)
+                } ?? (missed.contains(key.id) ? Self.missedColor : .orange)
                 let fill: Color = key.id == screen.wrongKey ? .red : targets.contains(key.id) ? lit : dim.contains(key.id) ? .orange.opacity(0.3)
                     : others.contains(key.id) ? .blue : pressed.contains(key.id) ? .green : Self.keyColor
                 context.fill(outline, with: .color(fill))
@@ -87,10 +87,10 @@ public struct KeyboardPictureView: View {
             if !screen.layer.isEmpty { Text(screen.layer).font(.headline).padding(6) }
         }
         .overlay(alignment: .bottomLeading) {
-            if !screen.running, screen.result?.practice.isEmpty == false {
+            if !screen.running, screen.result?.missedMost.isEmpty == false {
                 HStack(spacing: 7) {
-                    RoundedRectangle(cornerRadius: 3).fill(Self.practiceColor).frame(width: 15, height: 15)
-                    Text("Practice")
+                    RoundedRectangle(cornerRadius: 3).fill(Self.missedColor).frame(width: 15, height: 15)
+                    Text("Missed most")
                 }
                 .font(.system(size: 16)).padding(6)
             }

@@ -33,16 +33,16 @@ struct LessonGameTests {
         #expect(Lessons.wordsPerMinute(quick) == Lessons.wordsPerMinute(lit) && Lessons.accuracy(quick) == Lessons.accuracy(lit))
     }
 
-    /// Breaks when one slip, or a few among very many presses, marks a key, or an often missed one is left unmarked.
-    @Test func keysThatSlipOftenAreForPractice() {
+    /// Breaks when one slip, or a few among very many presses, marks a key, an often missed one is left unmarked, or more than three are marked.
+    @Test func theKeysMissedMostAreMarked() {
         func tries(_ key: String, right: Int, missed: Int) -> Lessons.Trial {
             var trial = Self.trial("practice", beforeGlow: true)
             trial.pressed = Array(repeating: key, count: right)
             trial.missed = Array(repeating: key, count: missed)
             return trial
         }
-        let trials = [tries("often", right: 10, missed: 5), tries("some", right: 10, missed: 2), tries("once", right: 1, missed: 1), tries("rare", right: 90, missed: 3)]
-        #expect(Lessons.practice(trials) == ["often", "some"])
+        let trials = [tries("often", right: 10, missed: 5), tries("some", right: 10, missed: 2), tries("once", right: 1, missed: 1), tries("rare", right: 90, missed: 3), tries("third", right: 20, missed: 2), tries("fourth", right: 30, missed: 2)]
+        #expect(Lessons.missedMost(trials) == ["often", "fourth", "some"])
     }
 
     /// Breaks when a beaten time is not called out, the first time counts as a best, or a wrong try sets a best.
