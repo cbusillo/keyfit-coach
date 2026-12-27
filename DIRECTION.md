@@ -33,7 +33,7 @@ An agent asks the Director before:
 
 - moving a key for good, or printing or buying parts for a keyboard
 - changing the rules for what is practiced first, or which habit comes next
-- making public any picture, recording, typed text or health detail
+- making public any picture, recording or health detail
 - storing camera video, or sending pictures or video off his own devices
 - making the typing log collect more, keep it longer or show it to anyone else
 - anything the overall direction already reserves
@@ -47,7 +47,11 @@ recording.
 Everything else is ordinary engineering and needs no ceremony: code, tests,
 fixes and installing between lessons. Agents merge finished work whose checks
 pass, on the Director's standing word, and bring him only problems and
-decisions. His measurements may be public.
+decisions.
+
+Never on GitHub or off his Mac, whoever asks: what he types outside lessons and
+tests, and any password or other secret. Lesson text, timings, angles and other
+measurements may be public.
 
 ## Journey
 
