@@ -39,7 +39,7 @@ extension Station {
         } ?? "unknown"
         thumbInfo = ThumbRunInfo(run: ISO8601DateFormatter().string(from: Date()), purpose: purpose, note: note, layout: layout)
         thumbRun = ThumbTest.Run(plan: plan)
-        thumbFrames = [:]
+        for row in rows { row.recent.forget() }
         thumbWait = Double.random(in: ThumbTest.waitRange)
         recorder?.note("thumbStart", ["run": thumbInfo?.run ?? "", "purpose": purpose, "note": note, "layout": layout, "trials": plan.count])
         showThumbStep()
@@ -129,21 +129,8 @@ extension Station {
         thumbStep += "  (\(run.index + 1) of \(run.plan.count))"
     }
 
-    /// Keeps the headset's hands for the running test or lesson: the last 10 seconds of each side.
-    func keepThumbFrames(_ frame: FrameRecord, offsetMs: Double) {
-        guard thumbRun != nil || busy else { return }
-        let macMs = frame.wallMs - offsetMs
-        for hand in frame.hands ?? [] {
-            guard let side = hand.side, let world = hand.world else { continue }
-            var kept = thumbFrames[side, default: []]
-            kept.removeAll { $0.macMs < macMs - 10000 }
-            kept.append(ThumbHands.Frame(macMs: macMs, points: world, guessed: hand.inferred ?? []))
-            thumbFrames[side] = kept
-        }
-    }
-
     private func saveThumbHands(_ trial: ThumbTest.Trial, run: String) {
-        let frames = thumbFrames[trial.target.side] ?? []
+        let frames = headsetFrames(trial.target.side)
         guard let go = ThumbHands.frame(in: frames, at: trial.goMacMs), let press = ThumbHands.frame(in: frames, at: trial.pressMacMs),
               let data = try? JSONEncoder().encode(ThumbHands.measure(run: run, key: trial.target.key, pressMacMs: trial.pressMacMs, atGo: go, atPress: press)),
               let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any]

@@ -21,10 +21,9 @@ extension Station {
             leanCue = nil
         }
         while !Task.isCancelled {
-            if introPrompt == nil, !preparing, let jpeg = row.picture, let taken = row.pictureMacMs, taken > lastPictureMs, Self.nowMs - taken < 2000 {
+            if introPrompt == nil, !preparing, let taken = row.pictureMacMs, taken > lastPictureMs, Self.nowMs - taken < 2000 {
                 lastPictureMs = taken
-                let view = await Task.detached(priority: .utility) { SideView(jpeg: jpeg, camera: role) }.value
-                if let view {
+                if let view = row.body.flatMap(SideView.init) {
                     let was = cue.leaning
                     cue.add(view, ms: taken)
                     leaning = cue.leaning

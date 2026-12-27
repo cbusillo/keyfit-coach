@@ -59,7 +59,8 @@ extension Activity {
         case (_, .keyboard): .must
         case (.wristCheck, _): .must
         case (_, .headset): .helps
-        // Only the wrist check looks at the hands from above: in a lesson the camera did nothing but run a phone hot.
+        // From above it tells the fingers apart when no headset is worn.
+        case (.lesson, .phone), (.splitTest, .phone): .helps
         case (_, .phone): .no
         }
     }

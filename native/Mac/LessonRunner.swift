@@ -152,7 +152,15 @@ extension Station {
             targetColors = [:]
             setTargets([])
             try? await Task.sleep(for: .milliseconds(KeyboardPlacement.handLagMs + 500))
-            if let fingers = reviewFingers(spots: splitSpots, halves: true, of: "lesson"), !fingers.others.isEmpty { lessonResult?.details.append(fingers.line) }
+            let session = recorder?.folder.lastPathComponent
+            // Beside whatever comes next; it joins the result if that is still up.
+            Task { [weak self] in
+                guard let self, let fingers = await reviewFingers(spots: splitSpots, halves: true, of: "lesson"), !fingers.wrongFingers.isEmpty,
+                      lessonResult?.speeds.last?.session == session else { return }
+                lessonResult?.details.append("Other finger: " + fingers.wrongFingers.joined(separator: "; "))
+            }
+            // The review has taken its presses by now.
+            await Task.yield()
             finishing = false
         }
     }

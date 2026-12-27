@@ -22,11 +22,13 @@ extension Station {
         try? FileManager.default.createDirectory(at: Self.wristStills, withIntermediateDirectories: true)
         wristStep = ""
         wristRun = WristPoseRun()
+        wristsWanted.wanted = true
         wristTask = Task { [weak self] in
             await self?.followPoses(camera: camera)
             guard let self else { return }
             wristTask = nil
             wristRun = nil
+            wristsWanted.wanted = false
             wristPrompt = nil
             wristPicture = nil
             wristStep = Task.isCancelled ? "" : "Done. Thank you."

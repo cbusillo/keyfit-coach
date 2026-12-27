@@ -26,4 +26,13 @@ struct LeanCueTests {
         #expect(run(.right, lean: 0.2, seconds: 4).on.isEmpty)
         #expect(run(.right, lean: -0.3, seconds: 30).on.isEmpty)
     }
+
+    /// Breaks when the elbow's bend ignores that a picture is wider than it is tall.
+    @Test func theElbowsBendIsAsItLooks() throws {
+        let level = BodyPoints(points: [.shoulder: [0.4, 0.2], .elbow: [0.4, 0.6], .wrist: [0.6, 0.6]], tall: 0.5)
+        #expect(abs(try #require(level.elbowDegrees) - 90) < 0.01)
+        let raised = BodyPoints(points: [.shoulder: [0.4, 0.2], .elbow: [0.4, 0.6], .wrist: [0.6, 0.2]], tall: 0.5)
+        #expect(abs(try #require(raised.elbowDegrees) - 45) < 0.01)
+        #expect(BodyPoints(points: [.elbow: [0.4, 0.6]], tall: 0.5).elbowDegrees == nil)
+    }
 }

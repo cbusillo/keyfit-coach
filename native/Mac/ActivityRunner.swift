@@ -44,7 +44,7 @@ extension Station {
         guard await getReady(for: activity) else { return }
         let ownsSession = recorder == nil
         startSession()
-        for row in rows where row.role == .above && row.connected && row.camera?.running != true && activity.need(.phone) != .no { turnOn(row) }
+        for row in rows where row.role == .above && row.connected && row.camera?.running != true && usesPhone(activity) { turnOn(row) }
         await run(activity)
         if ownsSession, recorder != nil { stopSession() }
     }

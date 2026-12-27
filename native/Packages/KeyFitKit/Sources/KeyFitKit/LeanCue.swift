@@ -15,19 +15,49 @@ public struct SideView: Codable, Equatable, Sendable {
         self.upperArm = upperArm
     }
 
+    /// nil when one of the three it needs is not clearly seen.
+    public init?(_ body: BodyPoints) {
+        guard let ear = body.points[.ear], let shoulder = body.points[.shoulder], let elbow = body.points[.elbow] else { return nil }
+        self.init(ear: ear[0], shoulder: shoulder[0], upperArm: hypot(shoulder[0] - elbow[0], (shoulder[1] - elbow[1]) * body.tall))
+    }
+}
+
+/// Apple's 2D body points on the side of a person that a camera sees, as shares of the picture from its top left. Only those clearly seen.
+public struct BodyPoints: Equatable, Sendable {
+    public enum Joint: CaseIterable, Sendable { case ear, shoulder, elbow, wrist, hip }
+
+    public static let bones: [(Joint, Joint)] = [(.ear, .shoulder), (.shoulder, .elbow), (.elbow, .wrist), (.shoulder, .hip)]
     static let sureEnough: Float = 0.3
 
-    /// From Apple's 2D body points; nil when one of the three it needs is not clearly seen. `camera` is the side the camera stands on.
+    public var points: [Joint: [Double]]
+    /// The picture's height over its width.
+    public var tall: Double
+
+    public init(points: [Joint: [Double]], tall: Double) {
+        self.points = points
+        self.tall = tall
+    }
+
+    /// `camera` is the side the camera stands on.
     public init?(jpeg: Data, camera: CameraRole) {
         guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
         let request = VNDetectHumanBodyPoseRequest()
         try? VNImageRequestHandler(cgImage: image).perform([request])
-        let names: [VNHumanBodyPoseObservation.JointName] = camera == .left ? [.leftEar, .leftShoulder, .leftElbow] : [.rightEar, .rightShoulder, .rightElbow]
-        let found = (request.results ?? []).max { $0.availableJointNames.count < $1.availableJointNames.count }
-        let points = names.compactMap { name in (try? found?.recognizedPoint(name)).flatMap { $0.confidence >= Self.sureEnough ? $0.location : nil } }
-        guard points.count == 3 else { return nil }
-        let tall = Double(image.height) / Double(image.width)
-        self.init(ear: points[0].x, shoulder: points[1].x, upperArm: hypot(points[1].x - points[2].x, (points[1].y - points[2].y) * tall))
+        guard let found = (request.results ?? []).max(by: { $0.availableJointNames.count < $1.availableJointNames.count }) else { return nil }
+        let left: [Joint: VNHumanBodyPoseObservation.JointName] = [.ear: .leftEar, .shoulder: .leftShoulder, .elbow: .leftElbow, .wrist: .leftWrist, .hip: .leftHip]
+        let right: [Joint: VNHumanBodyPoseObservation.JointName] = [.ear: .rightEar, .shoulder: .rightShoulder, .elbow: .rightElbow, .wrist: .rightWrist, .hip: .rightHip]
+        points = (camera == .left ? left : right).compactMapValues { name in
+            (try? found.recognizedPoint(name)).flatMap { $0.confidence >= Self.sureEnough ? [Double($0.location.x), 1.0 - Double($0.location.y)] : nil }
+        }
+        tall = Double(image.height) / Double(image.width)
+    }
+
+    /// The bend at the elbow, in degrees: 180 is a straight arm.
+    public var elbowDegrees: Double? {
+        guard let a = points[.shoulder], let b = points[.elbow], let c = points[.wrist] else { return nil }
+        let u = [a[0] - b[0], (a[1] - b[1]) * tall], v = [c[0] - b[0], (c[1] - b[1]) * tall]
+        let lengths = hypot(u[0], u[1]) * hypot(v[0], v[1])
+        return lengths > 0 ? acos(max(-1, min(1, (u[0] * v[0] + u[1] * v[1]) / lengths))) * 180 / .pi : nil
     }
 }
 

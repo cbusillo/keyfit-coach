@@ -100,11 +100,16 @@ extension Station {
         start(row)
     }
 
+    /// A headset that is being worn tells the fingers apart by itself, so the phone can stay cool.
+    func usesPhone(_ activity: Activity) -> Bool {
+        activity.need(.phone) == .must || (activity.need(.phone) == .helps && !headsets.contains { $0.camera?.running == true })
+    }
+
     /// A device has said whether its camera runs: when it connects, and at every change. It joins an activity under way, and a
     /// camera KeyFit turned on that nothing uses any more is turned off.
     func cameraReported(_ row: DeviceRow) {
         guard let running = row.camera?.running else { return }
-        let used = row.role == .above && !preparing && currentActivity.map { $0.need(.phone) != .no } ?? false
+        let used = row.role == .above && !preparing && currentActivity.map(usesPhone) ?? false
         if !running {
             // Again after it dropped out, but not at once: a camera that cannot start says so each time it is asked.
             if used, Self.nowMs - cameraAskedMs > 10_000 { turnOn(row) } else if !used { camerasOn.remove(row.id) }

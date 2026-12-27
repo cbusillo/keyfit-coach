@@ -33,7 +33,7 @@ extension Station {
         lessonResult = nil
         typingResult = nil
         holdResult = ""
-        thumbFrames = [:]
+        for row in rows { row.recent.forget() }
         var random = SystemRandomNumberGenerator()
         holdRun = HoldTest.Run(question: question, using: &random)
         holdWrists = [:]
@@ -75,7 +75,7 @@ extension Station {
 
     private func measureHoldWrist(_ trial: HoldTest.Trial, index: Int, question: HoldTest.Question) {
         guard let key = question.letters[trial.letter],
-              let side = drawing?.keys.first(where: { $0.id == key })?.side, let frames = thumbFrames[side],
+              let side = drawing?.keys.first(where: { $0.id == key })?.side, case let frames = headsetFrames(side),
               let start = ThumbHands.frame(in: frames, at: trial.shownMacMs), let end = ThumbHands.frame(in: frames, at: trial.doneMacMs)
         else { return }
         let moved = zip(start.points[0], end.points[0]).map { ($0 - $1) * ($0 - $1) }.reduce(0, +).squareRoot() * 1000

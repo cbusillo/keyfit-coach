@@ -9,7 +9,7 @@ struct GettingReadyTests {
     @Test func whatOnlyHelpsNeverBlocks() {
         #expect(GettingReady.next(.lesson, states: [.keyboard: on, .headset: away, .phone: locked], opened: []) == .init(open: [], ask: nil, ready: true))
         let step = GettingReady.next(.lesson, states: [.keyboard: on, .headset: behind, .phone: behind], opened: [])
-        #expect(step.ready && step.open == [.headset])
+        #expect(step.ready && step.open == [.headset, .phone])
         #expect(GettingReady.next(.logiTest, states: [.phone: behind], opened: []) == .init(open: [], ask: nil, ready: true))
     }
 

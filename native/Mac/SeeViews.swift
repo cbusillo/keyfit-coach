@@ -10,10 +10,9 @@ struct HeadsetHandsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            TimelineView(.periodic(from: .now, by: 0.1)) { _ in
-                let seen = row.connected ? row.handsInView : []
+            TimelineView(.periodic(from: .now, by: 0.05)) { _ in
+                let hands = row.connected ? row.recent.inView.filter { $0.value.count == 21 } : [:]
                 Canvas { context, size in
-                    let hands = row.handJoints.filter { seen.contains($0.key) && $0.value.count == 21 }
                     guard !hands.isEmpty else { return }
                     let wrists = hands.values.map { $0[0] }
                     let middle = [0, 2].map { axis in wrists.map { $0[axis] }.reduce(0, +) / Double(wrists.count) }
@@ -29,7 +28,12 @@ struct HeadsetHandsView: View {
                 .background(.black)
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .overlay(alignment: .top) {
-                    Text(words(seen)).font(.caption).foregroundStyle(.white).padding(6)
+                    Text(words(Set(hands.keys))).font(.caption).foregroundStyle(.white).padding(6)
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if !hands.isEmpty, let behind = row.recent.behindMs {
+                        Text(String(format: "%.0f ms behind", behind)).font(.caption.monospacedDigit()).foregroundStyle(.white).padding(8)
+                    }
                 }
             }
         }
@@ -63,6 +67,19 @@ private func drawHand(_ hand: [[Double]], at: ([Double]) -> CGPoint, context: in
     }
 }
 
+/// The joints found on the person's near side, with the bend at the elbow.
+private func drawBody(_ body: BodyPoints, in fit: PictureGeometry.Rect, context: inout GraphicsContext) {
+    let at = body.points.mapValues { point in PictureGeometry.place(point, in: fit) }.mapValues { CGPoint(x: $0.x, y: $0.y) }
+    for (a, b) in BodyPoints.bones {
+        guard let from = at[a], let to = at[b] else { continue }
+        context.stroke(Path { $0.addLines([from, to]) }, with: .color(.cyan), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+    }
+    for point in at.values { context.fill(Path(ellipseIn: CGRect(x: point.x - 5, y: point.y - 5, width: 10, height: 10)), with: .color(.white)) }
+    if let elbow = at[.elbow], let degrees = body.elbowDegrees {
+        context.draw(Text("\(Int(degrees.rounded()))°").font(.headline.bold()).foregroundStyle(.white), at: CGPoint(x: elbow.x, y: elbow.y + 18))
+    }
+}
+
 /// One camera's live picture with the tracked hand drawn over it in the finger colors. The picture is only in memory.
 struct CameraPictureView: View {
     let row: DeviceRow
@@ -80,7 +97,9 @@ struct CameraPictureView: View {
                             Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
                                 .frame(width: view.size.width, height: view.size.height)
                             Canvas { context, _ in
-                                for tracked in row.role?.watchesHands ?? true ? row.pictureHands : [] { draw(tracked, in: fit, context: &context) }
+                                if row.role?.watchesHands ?? true {
+                                    for tracked in row.pictureHands { draw(tracked, in: fit, context: &context) }
+                                } else if let body = row.body { drawBody(body, in: fit, context: &context) }
                             }
                         }
                     }
@@ -100,18 +119,6 @@ struct CameraPictureView: View {
                 if row.connected, row.camera?.running == true, row.picture != nil, row.pictureHands.isEmpty, row.role?.watchesHands ?? true {
                     Text(" No hand ").font(.headline).foregroundStyle(.white).background(.red, in: RoundedRectangle(cornerRadius: 6)).padding(6)
                 }
-            }
-            if row.role?.watchesHands ?? true {
-                Picker("Right hand on the", selection: Binding(
-                    get: { row.handSides?.rightHandOn },
-                    set: { side in station.setHandSides(side.map { HandSides(rightHandOn: $0) }, for: row) }
-                )) {
-                    Text("Right hand: not set").tag(HandSides.Side?.none)
-                    Text("Right hand on the left of the picture").tag(HandSides.Side?.some(.left))
-                    Text("Right hand on the right of the picture").tag(HandSides.Side?.some(.right))
-                }
-                .labelsHidden()
-                .fixedSize()
             }
         }
     }

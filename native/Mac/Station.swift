@@ -19,21 +19,14 @@ final class DeviceRow: @MainActor Identifiable {
     var stats: StatsRecord?
     /// The latest live picture (JPEG), shown and then replaced; never stored.
     var picture: Data?
+    /// The person in it, from a camera that watches how they sit.
+    var body: BodyPoints?
     /// When it was taken, in Mac time.
     var pictureMacMs: Double?
-    /// The tracked hand's 21 points from the latest frame, nil when it found none.
-    var hand: [[Double]]?
-    /// Every hand in the latest frame. The headset sends each hand in frames of its own, so this never holds both of its.
-    var hands: [TrackedHand] = []
-    /// When each hand was last seen, by a tracker that knows which is which (the headset).
-    @ObservationIgnored var handSeenMs: [HandSides.Side: Double] = [:]
-    /// Each hand's joints in the headset's world, for its tile. Read a few times a second, not at every frame.
-    @ObservationIgnored var handJoints: [HandSides.Side: [[Double]]] = [:]
-    /// The hands seen within the last half second.
-    var handsInView: Set<HandSides.Side> {
-        let now = Date().timeIntervalSince1970 * 1000
-        return Set(handSeenMs.filter { now - $0.value < 500 }.keys)
-    }
+    /// The hands it has just seen, kept off the main thread. Read when something is drawn or judged, never watched.
+    @ObservationIgnored let recent = RecentHands()
+    var hands: [TrackedHand] { recent.hands }
+    var handsInView: Set<HandSides.Side> { Set(recent.inView.keys) }
     /// The hands found in the frame the current picture shows; drawn over that picture and nothing else.
     var pictureHands: [TrackedHand] = []
     /// How long after its capture the current picture reached the Mac, by the link's clock.
@@ -41,7 +34,7 @@ final class DeviceRow: @MainActor Identifiable {
     /// Variance of the Laplacian of the preview picture, to compare with the camera's own measure at that width.
     var pictureSharpness: Double?
     /// Which side of this camera's picture holds the right hand; set on the Mac once per fixture.
-    var handSides: HandSides?
+    var handSides: HandSides? { didSet { recent.set(role: role, sides: handSides) } }
     var clock: ClockEstimator.Estimate?
     /// From devicectl while the link is down: true locked, false unlocked, nil unknown.
     private(set) var locked: Bool?
@@ -50,7 +43,7 @@ final class DeviceRow: @MainActor Identifiable {
     /// What the Mac will ask for next.
     var wanted: CaptureSettings
     /// Where the camera looks from, set on the Mac.
-    var role: CameraRole?
+    var role: CameraRole? { didSet { recent.set(role: role, sides: handSides) } }
 
     init(key: LinkKey, wanted: CaptureSettings) {
         self.key = key
@@ -149,9 +142,11 @@ final class Station {
     /// The fingers the headset saw press the last few keys (FingerCall), with each press's Mac time.
     @ObservationIgnored private(set) var recentFingers: [(call: FingerCall, macMs: Double)] = []
     /// The headset's hands over the last few seconds while the test runs, per side, in Mac time (ThumbHands).
-    @ObservationIgnored var thumbFrames: [HandSides.Side: [ThumbHands.Frame]] = [:]
     /// The hands at each press of the lesson or typing test under way (FingerLog.swift).
     @ObservationIgnored var fingerLog: [FingerReview.Press] = []
+    /// The same presses in the camera above's flat picture.
+    @ObservationIgnored var fingerLogAbove: [FingerReview.Press] = []
+    @ObservationIgnored let wristsWanted = Wanted()
     /// Practice mode while a test runs (PracticeMode.swift): whether the keyboard says it is on, the task that keeps
     /// asking for it, and why it is not on when it should be.
     var keysHeld = false
@@ -336,7 +331,8 @@ final class Station {
         let roles = Self.loadRoles()
         for row in rows { row.role = roles[row.id] }
         let sides = Self.loadSides()
-        for row in rows { row.handSides = sides[row.id] }
+        // Seen from above, the right hand is on the right.
+        for row in rows { row.handSides = sides[row.id] ?? HandSides(rightHandOn: .right) }
         Task { await refreshCandidates() }
         Task { await watch() }
         watchKeyboard()
@@ -492,25 +488,14 @@ final class Station {
 
     private func add(_ key: LinkKey, wanted: CaptureSettings) {
         let row = DeviceRow(key: key, wanted: wanted)
-        let recording = recording
+        let recording = recording, recent = row.recent, wrists = wristsWanted
         let name = key.name
         row.link.onMessage = { [weak row] message, received, clock in
             recording.current?.record(message, from: name, receivedMacMs: received, offsetMs: clock?.offsetMs)
             switch message {
             case let .frame(frame):
-                Task { @MainActor [weak row, weak self] in
-                    // A camera placed to see how the person sits gives no hand data.
-                    guard row?.role?.watchesHands ?? true else { return }
-                    row?.hand = frame.landmarks ?? frame.hands?.first?.landmarks
-                    row?.hands = frame.hands ?? []
-                    for hand in frame.hands ?? [] {
-                        guard let side = hand.side else { continue }
-                        row?.handSeenMs[side] = Date().timeIntervalSince1970 * 1000
-                        row?.handJoints[side] = hand.world
-                    }
-                    if let clock { self?.keepThumbFrames(frame, offsetMs: clock.offsetMs) }
-                    self?.followWrists(frame)
-                }
+                recent.add(frame, offsetMs: clock?.offsetMs)
+                if frame.hands?.first?.forearm != nil, wrists.wanted { Task { @MainActor [weak self] in self?.followWrists(frame) } }
             case let .grid(grid):
                 Task { @MainActor [weak self] in
                     if self?.ledWatch?.device == name { self?.ledWatch?.take(grid) }
@@ -523,6 +508,10 @@ final class Station {
                 let delay = clock.map { received - (picture.wallMs - $0.offsetMs) }
                 let sharpness = PictureSharpness.of(jpeg: picture.jpeg)
                 Task { @MainActor [weak row] in
+                    // Set together, so the joints drawn are the ones in this very picture.
+                    if let role = row?.role, !role.watchesHands {
+                        row?.body = await Task.detached(priority: .userInitiated) { BodyPoints(jpeg: picture.jpeg, camera: role) }.value
+                    }
                     row?.picture = picture.jpeg
                     row?.pictureMacMs = delay.map { received - $0 }
                     row?.pictureHands = picture.hands ?? []
@@ -941,6 +930,7 @@ final class Station {
                 let side = (hand.side ?? row.handSides?.hand(hand))?.rawValue ?? "unlabelled"
                 return String(format: "%@ (wrist x %.2f, tracker says %@)", side, hand.wristX ?? -1, hand.trackerLabel ?? "?")
             }
+            if row.role == .headset { fields["handsBehindMs"] = row.recent.behindMs.map { ($0 * 10).rounded() / 10 } ?? NSNull() }
             if row.role == .headset { fields["handsInView"] = row.handsInView.map(\.rawValue).sorted() }
             if let sides = row.handSides { fields["rightHandOn"] = sides.rightHandOn.rawValue }
             if let delay = row.pictureDelayMs { fields["pictureDelayMs"] = (delay * 10).rounded() / 10 }

@@ -131,9 +131,11 @@ extension Station {
         // The headset's calls for the last presses are still on their way; keys stay with the tutor until then.
         try? await Task.sleep(for: .milliseconds(KeyboardPlacement.handLagMs + 700))
         guard let run = typingRun, let setup = typingSetup else { return }
+        finishing = true
+        defer { finishing = false }
         typingRun = nil
         typingSetup = nil
-        let fingers = reviewFingers(spots: setup.keyboard == .logi ? FingerReview.ordinaryKeyboard : splitSpots, halves: setup.keyboard == .split,
+        let fingers = await reviewFingers(spots: setup.keyboard == .logi ? FingerReview.ordinaryKeyboard : splitSpots, halves: setup.keyboard == .split,
                                     of: "\(setup.keyboard.rawValue) test")
         if var result = run.result {
             result.fingers = fingers

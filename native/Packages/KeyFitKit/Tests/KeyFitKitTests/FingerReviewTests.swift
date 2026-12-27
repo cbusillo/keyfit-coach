@@ -66,6 +66,28 @@ struct FingerReviewTests {
         #expect(FingerReview.result(moved, spots: spots, halves: true).clear == 27)
     }
 
+    /// Breaks when the camera above, whose flat picture knows no size, names other fingers than the headset would.
+    @Test func aFlatPictureFromAboveNamesTheSameFingers() throws {
+        let home: [HandSides.Side: [Finger: String]] = [
+            .left: [.pinky: "a", .ring: "s", .middle: "d", .index: "f"], .right: [.index: "j", .middle: "k", .ring: "l", .pinky: ";"],
+        ]
+        func seen(_ key: String, _ side: HandSides.Side, _ finger: Finger) -> FingerReview.Press {
+            var points = [[Double]](repeating: [0.5, 0.9], count: 21)
+            for (each, rest) in home[side]! {
+                let at = spots[each == finger ? key : rest]!.point
+                // Turned a little, 3.1 picture heights to the metre, y down.
+                points[each.joints.last!] = [0.9 + (at[0] * 0.98 - at[1] * 0.17) * 3.1, 0.5 - (at[0] * 0.17 + at[1] * 0.98) * 3.1]
+            }
+            return FingerReview.Press(key: key, hands: [side: points])
+        }
+        let right = "qwertyuiopasdfghjkl;zxcvbnm".map(String.init).map { seen($0, spots[$0]!.side, spots[$0]!.finger) }
+        let flat = try #require(FingerReview.flattened(right + right + [seen("c", .left, .index), seen("o", .right, .middle)], spots: spots))
+        let result = FingerReview.result(flat.presses, spots: flat.spots, halves: true)
+        #expect(Double(result.clear) >= 0.95 * Double(result.presses))
+        #expect(Set(result.others.map { "\($0.key) \($0.seen)" }) == ["c left index", "o right middle"])
+        #expect(FingerReview.flattened(Array(right.prefix(2)), spots: spots) == nil)
+    }
+
     /// Breaks when a finger used now and then counts as a habit, or a real one across two tests does not.
     @Test func onlyAFingerUsedMostlyIsAHabit() {
         func result(_ key: String, _ times: Int, _ of: Int) -> FingerReview.Result {
