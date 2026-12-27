@@ -1,0 +1,220 @@
+import SwiftUI
+
+/// Leads someone into a good position, one joint at a time, against ranges from workstation guidance; whoever does not know what good is cannot
+/// show it. Where the guidance gives no number the range is KeyFit's own, and says so. All are ranges: any place in one is right.
+public struct SeatGuide: Sendable {
+    public enum Target: String, Codable, CaseIterable, Sendable {
+        case back, head, shoulders, upperArm, elbow, forearm, wrist
+
+        public var words: String {
+            switch self {
+            case .back: "Sit right back, against the chair."
+            case .head: "Bring your ear over your shoulder."
+            case .shoulders: "Lift your shoulders, then let them drop."
+            case .upperArm: "Let your upper arm hang."
+            case .elbow: "Bend your elbow a little past square."
+            case .forearm: "Level your forearm."
+            case .wrist: "Straighten your wrist."
+            }
+        }
+
+        /// OSHA's "Good Working Positions" for computer workstations, https://www.osha.gov/etools/computer-workstations/positions, read December 26,
+        /// 2026. It gives a number for the elbow alone; the rest of these are what its words come to here.
+        public var range: ClosedRange<Double>? {
+            switch self {
+            // "Back is fully supported": the hip is hidden behind an armrest, so the person says so.
+            case .back: nil
+            // The head generally in line with the torso, no number. The ear ahead of the shoulder, in upper arms.
+            case .head: -0.05 ... 0.15
+            // Relaxed, no number: found by lifting them and letting go.
+            case .shoulders: nil
+            // Hanging at the side of the body, no number. The elbow ahead of the shoulder, in degrees.
+            case .upperArm: -5 ... 20
+            // Bent between 90 and 120 degrees: OSHA's own.
+            case .elbow: 90 ... 120
+            // Roughly parallel to the floor, no number. In degrees, up being positive.
+            case .forearm: -10 ... 10
+            // Straight and in line with the forearm, no number. In degrees, up being positive.
+            case .wrist: -15 ... 15
+            }
+        }
+    }
+
+    /// How long a target is held before the next.
+    public static let holdMs = 2000.0
+    /// A look missing for longer than this begins the hold anew.
+    static let gapMs = 1000.0
+    static let lifted = 0.05
+
+    public private(set) var done: [Target] = []
+    /// Not comfortable, or out of reach: left as they are.
+    public private(set) var skipped: [Target] = []
+    public private(set) var value: Double?
+    public private(set) var inRange = false
+    private let camera: CameraRole
+    private var sinceMs: Double?
+    private var lastMs: Double?
+    private var restNeck: [Double] = []
+    private var restDown: [Double] = []
+    /// The shoulders have been up.
+    public private(set) var wasUp = false
+
+    public init(camera: CameraRole) { self.camera = camera }
+
+    public var target: Target? { Target.allCases.first { !done.contains($0) && !skipped.contains($0) } }
+    /// 0 to 1.
+    public func held(ms: Double) -> Double { inRange ? min(1, max(0, (ms - (sinceMs ?? ms)) / Self.holdMs)) : 0 }
+
+    /// The person's own word: their back touches the chair.
+    public mutating func confirm() { if let target { finish(target) } }
+    public mutating func skip() {
+        guard let target else { return }
+        skipped.append(target)
+        reset()
+    }
+
+    private mutating func finish(_ target: Target) {
+        done.append(target)
+        reset()
+    }
+
+    private mutating func reset() { (value, inRange, sinceMs, lastMs) = (nil, false, nil, nil) }
+
+    /// Returns true when the target has just been held long enough.
+    public mutating func add(_ body: BodyPoints, wristUp: Double?, ms: Double) -> Bool {
+        guard let target, target != .back else { return false }
+        if let lastMs, ms - lastMs > Self.gapMs { sinceMs = nil }
+        guard let now = Self.measure(target, body, wristUp: wristUp, camera: camera) else { return false }
+        lastMs = ms
+        value = now
+        inRange = target == .shoulders ? dropped(body, neck: now) : target.range!.contains(now)
+        guard inRange else {
+            sinceMs = nil
+            return false
+        }
+        sinceMs = sinceMs ?? ms
+        guard ms - sinceMs! >= Self.holdMs else { return false }
+        finish(target)
+        return true
+    }
+
+    /// Up first, then no higher than they were.
+    private mutating func dropped(_ body: BodyPoints, neck: Double) -> Bool {
+        guard let view = SideView(body) else { return false }
+        let down = view.shoulderDown / view.upperArm
+        if restNeck.count < 5 {
+            restNeck.append(neck)
+            restDown.append(down)
+            return false
+        }
+        func middle(_ values: [Double]) -> Double { values.sorted()[values.count / 2] }
+        let shorter = middle(restNeck) - neck
+        if shorter >= Self.lifted { wasUp = true }
+        return wasUp && shorter <= 0.015
+    }
+
+    static func measure(_ target: Target, _ body: BodyPoints, wristUp: Double?, camera: CameraRole) -> Double? {
+        let forward = camera == .left ? -1.0 : 1.0
+        guard let shoulder = body.points[.shoulder] else { return nil }
+        switch target {
+        case .back: return nil
+        case .head: return SideView(body).map { ($0.ear - $0.shoulder) * forward / $0.upperArm }
+        case .shoulders: return SideView(body).map { ($0.shoulderDown - $0.earDown) / $0.upperArm }
+        case .upperArm: return body.points[.elbow].map { atan2(($0[0] - shoulder[0]) * forward, ($0[1] - shoulder[1]) * body.tall) * 180 / .pi }
+        case .elbow: return body.elbowDegrees
+        case .forearm: return body.forearmDegrees(camera: camera)
+        case .wrist: return wristUp
+        }
+    }
+
+    /// Which way to go, in words, while it is off.
+    public var hint: String {
+        guard let target else { return "" }
+        if target == .shoulders { return wasUp ? "Now let them drop." : "Up toward your ears." }
+        guard let value, let range = target.range, !inRange else { return "" }
+        let high = value > range.upperBound
+        switch target {
+        case .head: return high ? "Your head is forward." : "Your head is behind your shoulder."
+        case .upperArm: return high ? "Your elbow is far forward. Bring the keyboard closer." : "Your elbow is behind you. Move the keyboard away a little."
+        case .elbow: return high ? "Your arm is too straight. Bring the keyboard closer." : "Your arm is too bent. Move the keyboard away a little."
+        case .forearm: return high ? "Your hand is higher than your elbow. Raise your chair." : "Your hand is lower than your elbow. Lower your chair."
+        case .wrist: return high ? "Your wrist bends up." : "Your wrist bends down."
+        case .back, .shoulders: return ""
+        }
+    }
+}
+
+/// The person in the side camera's picture with their joints drawn, and a dashed line to bring one of them to, as in the wrist check: orange, and
+/// green once they are there.
+public struct SeatGuideView: View {
+    let image: Image
+    let size: CGSize
+    let body_: BodyPoints?
+    let hand: [[Double]]?
+    let camera: CameraRole
+    let guide: SeatGuide?
+    /// Just held.
+    let held: Bool
+
+    public init(image: Image, size: CGSize, body: BodyPoints?, hand: [[Double]]?, camera: CameraRole, guide: SeatGuide?, held: Bool) {
+        self.image = image
+        self.size = size
+        body_ = body
+        self.hand = hand
+        self.camera = camera
+        self.guide = guide
+        self.held = held
+    }
+
+    public var body: some View {
+        image.resizable().aspectRatio(size, contentMode: .fit)
+            .overlay {
+                Canvas { context, area in if let body_ { draw(body_, in: area, context: &context) } }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .accessibilityElement().accessibilityLabel(guide?.target?.words ?? "Your side view")
+    }
+
+    private func draw(_ body: BodyPoints, in area: CGSize, context: inout GraphicsContext) {
+        let at = body.points.mapValues { CGPoint(x: $0[0] * area.width, y: $0[1] * area.height) }, forward = camera == .left ? -1.0 : 1.0
+        // The hip is a guess behind the armrest, so it is not drawn.
+        for (a, b) in BodyPoints.bones where a != .hip && b != .hip {
+            guard let from = at[a], let to = at[b] else { continue }
+            context.stroke(Path { $0.addLines([from, to]) }, with: .color(.white.opacity(0.9)), style: StrokeStyle(lineWidth: 4, lineCap: .round))
+        }
+        for (joint, point) in at where joint != .hip { context.fill(Path(ellipseIn: CGRect(x: point.x - 6, y: point.y - 6, width: 12, height: 12)), with: .color(.white)) }
+        guard let guide, let target = guide.target, let shoulder = at[.shoulder], let elbow = at[.elbow] else { return }
+        let color: Color = held || guide.inRange ? .green : .orange, arm = hypot(shoulder.x - elbow.x, shoulder.y - elbow.y)
+        let dashed = StrokeStyle(lineWidth: 5, lineCap: .round, dash: [12, 10])
+        /// A line of the arm's length from `point`, `degrees` ahead of straight down.
+        func line(from point: CGPoint, ahead degrees: Double, length: Double) {
+            let angle = degrees * .pi / 180
+            context.stroke(Path { $0.addLines([point, CGPoint(x: point.x + sin(angle) * length * forward, y: point.y + cos(angle) * length)]) }, with: .color(color), style: dashed)
+        }
+        /// The nearest place inside the range, a little way in.
+        func goal(_ value: Double) -> Double {
+            guard let range = target.range else { return value }
+            let inside = (range.upperBound - range.lowerBound) * 0.2
+            return min(range.upperBound - inside, max(range.lowerBound + inside, value))
+        }
+        let slope = atan2((elbow.x - shoulder.x) * forward, elbow.y - shoulder.y) * 180 / .pi
+        switch target {
+        case .back: break
+        case .head:
+            guard let ear = at[.ear] else { return }
+            let x = shoulder.x + goal(guide.value ?? 0) * arm * forward
+            context.stroke(Path(ellipseIn: CGRect(x: x - arm * 0.17, y: ear.y - arm * 0.17, width: arm * 0.34, height: arm * 0.34)), with: .color(color), style: dashed)
+        case .shoulders:
+            // Up first, then down.
+            let y = shoulder.y - (guide.wasUp ? 0 : arm * 0.16)
+            context.stroke(Path { $0.addLines([CGPoint(x: shoulder.x - arm * 0.3, y: y), CGPoint(x: shoulder.x + arm * 0.3, y: y)]) }, with: .color(color), style: dashed)
+        case .upperArm: line(from: shoulder, ahead: goal(guide.value ?? slope), length: arm)
+        case .elbow: line(from: elbow, ahead: slope + 180 - goal(guide.value ?? 100), length: arm * 0.95)
+        case .forearm: line(from: elbow, ahead: 90 + goal(guide.value ?? 0), length: arm * 0.95)
+        case .wrist:
+            guard let wrist = at[.wrist] else { return }
+            let from = hand.map { CGPoint(x: $0[0][0] * area.width, y: $0[0][1] * area.height) } ?? wrist
+            line(from: from, ahead: 90 + atan2(elbow.y - from.y, (from.x - elbow.x) * forward) * 180 / .pi, length: arm * 0.5)
+        }
+    }
+}

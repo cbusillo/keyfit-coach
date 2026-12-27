@@ -96,9 +96,18 @@ extension Station {
         camerasOn.insert(row.id)
         cameraAskedMs[row.id] = Self.nowMs
         // One that watches the person keeps the lens it was set to, or its pictures would not compare.
-        if row.role?.watchesHands ?? true { row.wanted = CaptureSettings() }
+        if row.role?.watchesHands ?? true { row.wanted = CaptureSettings() } else if let last = sideSettings { row.wanted = last }
         start(row)
     }
+
+    /// How the camera at the person's side was last set up, kept across restarts of either app.
+    private var sideSettings: CaptureSettings? {
+        get { UserDefaults.standard.data(forKey: "sideCameraSettings").flatMap { try? JSONDecoder().decode(CaptureSettings.self, from: $0) } }
+        set { UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "sideCameraSettings") }
+    }
+
+    /// The camera at the person's side watches how they sit in everything they do at the keyboard.
+    func usesSide(_ activity: Activity) -> Bool { activity != .wristCheck }
 
     /// A headset that is being worn tells the fingers apart by itself, so the phone can stay cool.
     func usesPhone(_ activity: Activity) -> Bool {
@@ -111,7 +120,8 @@ extension Station {
         if row.role == .headset { return followHeadset() }
         guard let status = row.camera, ledWatch?.device != row.key.name else { return }
         if status.startedHere == true { camerasOn.remove(row.id) }
-        let used = seatPrompt != nil && row.role?.watchesHands == false || row.role == .above && !preparing && currentActivity.map(usesPhone) ?? false
+        if row.role?.watchesHands == false, status.settings.lens != CaptureSettings().lens || status.running { sideSettings = status.settings }
+        let used = row.role?.watchesHands == false && (seatPrompt != nil || currentActivity.map(usesSide) ?? false) || row.role == .above && !preparing && currentActivity.map(usesPhone) ?? false
         if !status.running {
             guard used else {
                 camerasOn.remove(row.id)

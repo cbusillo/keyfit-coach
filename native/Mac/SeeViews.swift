@@ -150,8 +150,8 @@ struct CamerasView: View {
         VStack(alignment: .leading, spacing: 16) {
             if station.sideCamera != nil {
                 HStack {
-                    Button("Show how you sit") { station.showSeat() }.disabled(station.busy)
-                    Text(station.goodSeat == nil ? "So KeyFit knows your good position. About a minute." : "Saved.").foregroundStyle(.secondary)
+                    Button("Set your position") { station.showSeat() }.disabled(station.busy)
+                    Text(station.goodSeat == nil ? "Shows you how to sit well, one step at a time." : "Saved.").foregroundStyle(.secondary)
                 }
             }
             if station.rows.isEmpty {

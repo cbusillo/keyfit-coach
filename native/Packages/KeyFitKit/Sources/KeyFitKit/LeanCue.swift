@@ -44,11 +44,17 @@ public struct BodyPoints: Equatable, Sendable {
     public var points: [Joint: [Double]]
     /// The picture's height over its width.
     public var tall: Double
+    /// How sure the ear is, 0 to 1; nil when it was not found.
+    public var earSureness: Double?
 
-    public init(points: [Joint: [Double]], tall: Double) {
+    public init(points: [Joint: [Double]], tall: Double, earSureness: Double? = nil) {
         self.points = points
         self.tall = tall
+        self.earSureness = earSureness
     }
+
+    /// Under this the ear is behind hair and only guessed at: on saved pictures a covered ear had 0.61 to 0.74 and one in sight 0.77 to 0.89.
+    public static let earInSight = 0.75
 
     /// `camera` is the side the camera stands on.
     public init?(jpeg: Data, camera: CameraRole) {
@@ -62,6 +68,7 @@ public struct BodyPoints: Equatable, Sendable {
             (try? found.recognizedPoint(name)).flatMap { $0.confidence >= Self.sureEnough ? [Double($0.location.x), 1.0 - Double($0.location.y)] : nil }
         }
         tall = Double(image.height) / Double(image.width)
+        earSureness = (try? found.recognizedPoint(camera == .left ? .leftEar : .rightEar)).flatMap { $0.confidence > 0 ? Double($0.confidence) : nil }
     }
 
     /// How far the near wrist is bent back, in degrees, negative when bent down: the forearm from this picture's elbow against `hands`, the

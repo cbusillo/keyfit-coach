@@ -36,7 +36,7 @@ extension Station {
             setupFix = nil
             cameraMoved = nil
         }
-        var setup = SetupCheck(camera: role), placeChecked = false, seenMs = 0.0
+        var setup = SetupCheck(camera: role), placeChecked = false, seenMs = 0.0, hairMs: Double?
         while !Task.isCancelled {
             // While a lesson waits for its first tap: one thing to put right, gone as soon as it is.
             if introPrompt != nil {
@@ -58,7 +58,15 @@ extension Station {
                 }
                 if row.body != nil, lastPictureMs > 0, Self.nowMs - lastPictureMs < 4000 { seenMs = Self.nowMs }
                 // Out of its sight for a while: what it saw before says nothing of now.
-                if Self.nowMs - seenMs > SeatCue.gapMs { setup = SetupCheck(camera: role) }
+                if Self.nowMs - seenMs > SeatCue.gapMs {
+                    let asked = setup.skipsHair
+                    setup = SetupCheck(camera: role)
+                    setup.skipsHair = asked
+                }
+                if setup.fix == .hair {
+                    hairMs = hairMs ?? Self.nowMs
+                    if Self.nowMs - hairMs! > 10_000 { setup.skipsHair = true }
+                }
                 if setupFix != setup.fix {
                     setupFix = setup.fix
                     recorder?.note("setup", ["fix": setupFix?.rawValue ?? NSNull()])
@@ -86,6 +94,7 @@ extension Station {
                     timesLeaned = cue.times[.leaning] ?? 0
                     var fields: [String: Any] = ["takenMs": taken, "ear": view.ear, "shoulder": view.shoulder, "upperArm": view.upperArm, "earDown": view.earDown,
                                                  "shoulderDown": view.shoulderDown, "now": cue.now?.rawValue ?? NSNull()]
+                    if let sure = row.body?.earSureness { fields["earSure"] = sure }
                     if let off = cue.off { for seat in Seat.allCases { fields[seat.rawValue] = off[seat] } }
                     // What the check before a lesson looks at, to see whether it holds while the hands move.
                     if let body = row.body {

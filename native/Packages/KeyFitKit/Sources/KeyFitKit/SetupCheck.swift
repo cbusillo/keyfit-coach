@@ -4,10 +4,11 @@ import Foundation
 /// setup typed in so far, so it speaks only when something is clearly off.
 public struct SetupCheck: Sendable {
     public enum Fix: String, Sendable {
-        case sitBack, closer, farther, chairDown, chairUp, headBack, wrists
+        case hair, sitBack, closer, farther, chairDown, chairUp, headBack, wrists
 
         public var words: String {
             switch self {
+            case .hair: "Tuck your hair behind your ear."
             case .sitBack: "Sit back."
             case .closer: "Bring the keyboard closer."
             case .farther: "Move the keyboard back a little."
@@ -36,11 +37,13 @@ public struct SetupCheck: Sendable {
     private let forward: Double
     private var seen: [(elbow: Double, forearm: Double, head: Double, ahead: Double)] = []
     private var wrists: [Double] = []
+    private var ears: [Double] = []
 
     public init(camera: CameraRole) { forward = camera == .left ? -1 : 1 }
 
     /// `wristUp` when the hand was seen as well.
     public mutating func add(_ body: BodyPoints, wristUp: Double? = nil) {
+        ears = (ears + [body.points[.ear] == nil ? 0 : body.earSureness ?? 1]).suffix(Self.looks)
         // Not seen this time: the oldest look goes, so an old bend is not held against them.
         if let wristUp { wrists = (wrists + [wristUp]).suffix(Self.looks) } else if !wrists.isEmpty { wrists.removeFirst() }
         guard let ear = body.points[.ear], let shoulder = body.points[.shoulder], let elbow = body.points[.elbow], let wrist = body.points[.wrist],
@@ -53,10 +56,16 @@ public struct SetupCheck: Sendable {
         if seen.count > Self.looks { seen.removeFirst() }
     }
 
+    public var sawEnough: Bool { ears.count == Self.looks }
+    public var hidesEar: Bool { ears.count == Self.looks && ears.sorted()[ears.count / 2] < BodyPoints.earInSight }
+    /// Said long enough: the rest is looked at with the ear as it is guessed.
+    public var skipsHair = false
+
     /// The first of these that is off: the back, reach, then height, then the head. nil when all is well, or too little has been seen.
     public var fix: Fix? {
-        guard seen.count == Self.looks else { return nil }
         func middle(_ values: [Double]) -> Double { values.sorted()[values.count / 2] }
+        if hidesEar, !skipsHair { return .hair }
+        guard seen.count == Self.looks else { return nil }
         let elbow = middle(seen.map(\.elbow)), forearm = middle(seen.map(\.forearm)), head = middle(seen.map(\.head))
         if middle(seen.map(\.ahead)) < Self.elbowAheadDegrees { return .sitBack }
         if elbow > Self.elbowDegrees.upperBound { return .closer }

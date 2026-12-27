@@ -23,7 +23,7 @@ struct SeatCueTests {
     }
 
     @Test func aMomentOrLeaningBackIsNothing() {
-        #expect(run(.right, lean: 0.2, seconds: 4).on.isEmpty)
+        #expect(run(.right, lean: 0.2, seconds: 2).on.isEmpty)
         #expect(run(.right, lean: -0.3, seconds: 30).on.isEmpty)
     }
 

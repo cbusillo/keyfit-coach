@@ -81,7 +81,8 @@ public struct GoodSeat: Codable, Equatable, Sendable {
 public struct SeatCue: Sendable {
     /// Back within this share of its limit clears it.
     static let back = 0.6
-    public static let usualLastsMs = 5000.0
+    /// On a saved lesson two seconds gave the same alerts as five, only sooner; a glance down can take one or two.
+    public static let usualLastsMs = 3000.0
     public static let startMs = 28_000.0
     static let enoughToStart = 5
     /// Unseen for this long, nothing is known of how they sit.

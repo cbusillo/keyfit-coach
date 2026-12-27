@@ -237,6 +237,10 @@ final class Station {
     /// Someone is showing how they sit (SeatShow.swift): what to do now.
     var seatPrompt: String?
     var seatStep = ""
+    var seatGuide: SeatGuide?
+    @ObservationIgnored var seatSkipped: [SeatGuide.Target] = []
+    /// The target was just held.
+    var seatHeld = false
     @ObservationIgnored var seatTask: Task<Void, Never>?
     var leanCue: Bool?
     /// What to put right before a lesson, while it waits.

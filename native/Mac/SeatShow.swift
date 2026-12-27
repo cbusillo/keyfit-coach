@@ -1,15 +1,17 @@
 import AppKit
 import KeyFitKit
+import SwiftUI
 
-/// The person shows how they sit well, and slouched, leaning in and with their shoulders up, a few seconds each and twice over (GoodSeat in
-/// KeyFitKit). Kept as joint positions, never pictures: `good-seat.json`, and every look in `seat-examples.jsonl`.
+/// Sets the person's good position: first led into it one joint at a time (SeatGuide in KeyFitKit), then a few seconds each of slouching, leaning
+/// in and raised shoulders, to tell those from it (GoodSeat). Kept as joint positions, never pictures: `good-seat.json`, and every look in
+/// `seat-examples.jsonl`.
 extension Station {
     private static let seatSteps: [(words: String, seat: Seat?)] = [
-        ("Sit tall.", nil), ("Slouch.", .slouching), ("Sit tall.", nil), ("Lean in.", .leaning), ("Sit tall.", nil), ("Shoulders up.", .shouldersUp), ("Relax your shoulders.", nil),
+        ("Good. Stay like that.", nil), ("Now slouch.", .slouching), ("Sit back up.", nil), ("Lean in.", .leaning), ("Sit back again.", nil), ("Shoulders up.", .shouldersUp), ("Let them drop.", nil),
     ]
-    private static let stepMs = 5500.0
+    private static let stepMs = 6000.0
     /// Moving into it.
-    private static let settleMs = 2200.0
+    private static let settleMs = 2500.0
 
     var sideCamera: DeviceRow? { rows.first { $0.role?.watchesHands == false && $0.role != .headset } }
 
@@ -23,30 +25,76 @@ extension Station {
         lessonResult = nil
         lessonStep = ""
         seatPrompt = "Hands on the keys."
-        seatStep = "Do what it says, and hold it until it changes."
+        seatStep = ""
+        seatGuide = nil
         if row.camera?.running != true { turnOn(row) }
         askPictures(of: row, true)
         seatTask = Task { [weak self] in
-            await self?.watchShowing(row, role: role)
+            if await self?.guideSeat(row, role: role) == true { await self?.watchShowing(row, role: role) }
             guard let self else { return }
             seatPrompt = nil
+            seatGuide = nil
             seatTask = nil
             askPictures(of: row, false)
             cameraReported(row)
         }
     }
 
+    /// Each target waits for the person, however long it takes. False when stopped.
+    private func guideSeat(_ row: DeviceRow, role: CameraRole) async -> Bool {
+        var lastMs = 0.0, check = SetupCheck(camera: role), hairMs: Double?
+        // The ear first: everything about the head is measured from it.
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(100))
+            guard let taken = row.pictureMacMs, taken > lastMs, let body = row.body else {
+                seatStep = Self.nowMs - (row.pictureMacMs ?? 0) > 3000 ? "Waiting for the \(row.key.name)." : ""
+                continue
+            }
+            lastMs = taken
+            check.add(body)
+            guard check.sawEnough else { continue }
+            guard check.hidesEar else { break }
+            seatPrompt = SetupCheck.Fix.hair.words
+            hairMs = hairMs ?? Self.nowMs
+            if Self.nowMs - hairMs! > 15_000 { break }
+        }
+        seatGuide = SeatGuide(camera: role)
+        while let target = seatGuide?.target, !Task.isCancelled {
+            seatPrompt = target.words
+            try? await Task.sleep(for: .milliseconds(60))
+            guard let taken = row.pictureMacMs, taken > lastMs, let body = row.body else {
+                seatStep = Self.nowMs - lastMs > 3000 ? "Keep your side in the picture." : seatStep
+                continue
+            }
+            lastMs = taken
+            let reached = seatGuide?.add(body, wristUp: body.wristUpDegrees(hands: row.pictureHands.map(\.landmarks), camera: role), ms: taken) == true
+            seatStep = target == .back ? "" : seatGuide?.target == target ? seatGuide?.hint ?? "" : ""
+            if reached {
+                seatHeld = true
+                seatSound()
+                try? await Task.sleep(for: .milliseconds(900))
+                seatHeld = false
+            }
+        }
+        seatSkipped = seatGuide?.skipped ?? []
+        seatGuide = nil
+        return !Task.isCancelled
+    }
+
+    private func seatSound() {
+        let sound = NSSound(named: "Tink")
+        sound?.volume = 0.35
+        sound?.play()
+    }
+
     private func watchShowing(_ row: DeviceRow, role: CameraRole) async {
-        let steps = Self.seatSteps + Self.seatSteps, run = ISO8601DateFormatter().string(from: Date())
+        let steps = Self.seatSteps, run = ISO8601DateFormatter().string(from: Date())
         var looks: [(seat: Seat?, view: SideView, hand: [Double])] = [], lastMs = 0.0
-        try? await Task.sleep(for: .seconds(4))
         for (i, step) in steps.enumerated() {
             if Task.isCancelled { return seatStep = "" }
             seatPrompt = step.words
-            seatStep = "\(i + 1) of \(steps.count)"
-            let sound = NSSound(named: "Tink")
-            sound?.volume = 0.35
-            sound?.play()
+            seatStep = ""
+            seatSound()
             let began = Self.nowMs
             while Self.nowMs - began < Self.stepMs, !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(100))
@@ -65,7 +113,45 @@ extension Station {
             return
         }
         goodSeat = good
+        append(["run": run, "saved": true, "skipped": seatSkipped.map(\.rawValue), "limits": good.limits, "unclear": unclear.map(\.rawValue)], to: "seat-examples.jsonl")
         let names: [Seat: String] = [.leaning: "leaning in", .slouching: "slouching", .shouldersUp: "shoulders up"]
-        seatStep = unclear.isEmpty ? "Saved." : "Saved. Not clear enough to tell from sitting tall: \(unclear.compactMap { names[$0] }.joined(separator: ", "))."
+        seatStep = unclear.isEmpty ? "Saved. This is your good position." : "Saved. Hard to tell from sitting well: \(unclear.compactMap { names[$0] }.joined(separator: ", "))."
+    }
+}
+
+/// In place of the keyboard while the person is led into their position.
+struct SeatSetupView: View {
+    let station: Station
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(station.seatPrompt ?? "").font(.system(size: 38, weight: .bold)).lineLimit(1).minimumScaleFactor(0.5)
+            // Its room is kept, so the picture never moves.
+            Text(station.seatStep.isEmpty ? " " : station.seatStep).font(.title2).lineLimit(1).minimumScaleFactor(0.6)
+            Group {
+                if let row = station.sideCamera, let role = row.role, let jpeg = row.picture, let image = NSImage(data: jpeg) {
+                    SeatGuideView(image: Image(nsImage: image), size: image.size, body: row.body, hand: nearHand(row), camera: role, guide: station.seatGuide, held: station.seatHeld)
+                } else {
+                    Color.clear
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack(spacing: 16) {
+                Button("Stop") { station.halt() }.controlSize(.large)
+                Spacer()
+                if let target = station.seatGuide?.target {
+                    if target == .back {
+                        Button("My back touches") { station.seatGuide?.confirm() }.buttonStyle(.borderedProminent).controlSize(.large)
+                    } else {
+                        Button("Not comfortable") { station.seatGuide?.skip() }.controlSize(.large)
+                    }
+                }
+            }
+        }
+    }
+
+    private func nearHand(_ row: DeviceRow) -> [[Double]]? {
+        guard let wrist = row.body?.points[.wrist] else { return nil }
+        return row.pictureHands.map(\.landmarks).filter { $0.count == 21 }.min { hypot($0[0][0] - wrist[0], $0[0][1] - wrist[1]) < hypot($1[0][0] - wrist[0], $1[0][1] - wrist[1]) }
     }
 }

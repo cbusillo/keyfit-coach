@@ -62,6 +62,7 @@ extension Station {
         let ownsSession = recorder == nil
         startSession()
         for row in rows where row.role == .above && row.connected && row.camera?.running != true && usesPhone(activity) { turnOn(row) }
+        if let side = sideCamera, side.connected, side.camera?.running != true, usesSide(activity) { turnOn(side) }
         await run(activity)
         if ownsSession, recorder != nil { stopSession() }
     }
@@ -158,7 +159,10 @@ struct ActivityView: View {
     let station: Station
 
     var body: some View {
-        if let drawing = station.drawing {
+        if station.seatPrompt != nil {
+            SeatSetupView(station: station)
+                .frame(height: TutorPanel<EmptyView>.instructionHeight + 410 + TutorPanel<EmptyView>.controlsHeight + 32)
+        } else if let drawing = station.drawing {
             TutorPanel(drawing: drawing, screen: station.screen) {
                 NextStepBar(screen: station.screen, begin: { station.begin($0) }, stop: { station.halt() },
                             setAside: station.canSetAside ? { Task { await station.setLessonAside() } } : nil,
