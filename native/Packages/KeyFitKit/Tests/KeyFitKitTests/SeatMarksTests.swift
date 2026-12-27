@@ -14,8 +14,8 @@ struct SeatMarksTests {
 
     @Test(arguments: [CameraRole.left, .right]) func eachAngleIsTheOneDrawn(camera: CameraRole) throws {
         var marks = SeatMarks()
-        for _ in 0 ..< 10 { marks.add(body(camera, head: -4, upperArm: 15, forearm: 2), camera: camera) }
-        for (part, degrees) in [(SeatMarks.Part.head, -4.0), (.upperArm, 15), (.elbow, 103), (.forearm, 2)] { #expect(abs(try #require(marks.degrees[part]) - degrees) < 0.01) }
+        for _ in 0 ..< 10 { marks.add(body(camera, head: -4, upperArm: 12, forearm: 2), camera: camera) }
+        for (part, degrees) in [(SeatMarks.Part.head, -4.0), (.upperArm, 12), (.elbow, 100), (.forearm, 2)] { #expect(abs(try #require(marks.degrees[part]) - degrees) < 0.01) }
         #expect(marks.sides.values.allSatisfy { $0 == .right } && marks.sides.count == 4)
     }
 
