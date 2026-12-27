@@ -279,6 +279,7 @@ static void set_led(uint8_t index, uint8_t red, uint8_t green, uint8_t blue, boo
 #define OTHER_SIZE 32
 #define OTHER_PART 26
 #define OTHER_EVERY_MS 5  // between messages of a copy, so typing is never held up
+#define OTHER_GONE_MS 5000
 #define OTHER_TRIES 50    // in a row, then the copy is given up; the Mac sees that the halves still differ
 #define KEYMAP_BYTES (DYNAMIC_KEYMAP_LAYER_COUNT * MATRIX_ROWS * MATRIX_COLS * 2)
 
@@ -425,9 +426,12 @@ static bool tell_other(uint8_t *message) {
 
 // On the USB half.
 static void talk_to_other(void) {
-    static uint32_t asked = 0, told = 0;
+    static uint32_t asked = 0, told = 0, heard = 0;
     static uint8_t  refused = 0;
     if (!is_keyboard_master()) return;
+    if (other_half.answer == OTHER_ANSWER) heard = timer_read32();
+    // A copy ends with the other half gone: it must not start again by itself when that comes back, over what was changed since.
+    else if (copy_from <= KEYMAP_BYTES && timer_elapsed32(heard) >= OTHER_GONE_MS) copy_from = KEYMAP_BYTES + 1;
     bool telling = other_half.answer == OTHER_ANSWER && (share_speeds || copy_from <= KEYMAP_BYTES);
     if (telling && timer_elapsed32(told) >= OTHER_EVERY_MS) {
         uint8_t message[OTHER_SIZE] = {0};
@@ -686,7 +690,8 @@ bool is_mouse_record_user(uint16_t keycode, keyrecord_t *record) {
     return keycode == DRAG_SCROLL || keycode == SNIPE || keycode == SPD_DN || keycode == SPD_UP;
 }
 
-static bool layer_key_held;
+// A bit for each layer key that is down.
+static uint8_t layer_keys_held;
 
 static void print_key(keyrecord_t *record) {
     last_key = timer_read32();
@@ -730,10 +735,14 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     switch (keycode) {
         case DRAG_SCROLL: drag_scroll = record->event.pressed; return false;
         case MO(_NAV):
-        case MO(_SYM): layer_key_held = record->event.pressed; break;
+        case MO(_SYM): {
+            uint8_t bit = keycode == MO(_NAV) ? 1 : 2;
+            if (record->event.pressed) layer_keys_held |= bit; else layer_keys_held &= ~bit;
+            break;
+        }
         // Flashing mode needs a layer key: Space or Backspace held a little long before the next letter is just
         // typing, and must not stop the keyboard. Never during a drill.
-        case QK_BOOT: if (practice || !layer_key_held) return false; break;
+        case QK_BOOT: if (practice || !layer_keys_held) return false; break;
         case SNIPE: sniping = record->event.pressed; return false;
         case SPD_DN:
         case SPD_UP:
