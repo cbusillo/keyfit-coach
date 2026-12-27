@@ -80,6 +80,9 @@ public enum HoldTest {
         /// The try has started from the home key, so its letter is on show and its time runs.
         public var ready: Bool { shownAt != nil }
 
+        /// The first key has taken: tapped, or held down now. Only the letter is left.
+        public var primed: Bool { ready && (current.map { $0.choice.held ? down.contains($0.choice.key) : tapped } ?? false) }
+
         /// The keyboard went away: a key held then never says it came up.
         public mutating func releaseAll() { down = [] }
 

@@ -100,10 +100,11 @@ struct HoldTestTests {
         }
         _ = tap(&run, ["home"], from: 0)
         let letter = question.letters[run.current!.letter]!, before = run.trials.count
+        #expect(!run.primed)
         #expect(!run.key(letter, pressed: true, at: 150) && run.trials.count == before && run.slipped == letter)
         _ = run.key(letter, pressed: false, at: 180)
         _ = run.key("other", pressed: true, at: 200)
-        #expect(run.slipped == nil)
+        #expect(run.slipped == nil && run.primed)
         #expect(run.key(letter, pressed: true, at: 250) && run.trials.count == before + 1)
         #expect(run.trials.last?.slips == 1)
     }

@@ -46,6 +46,7 @@ extension Station {
         guard holdRun != nil else { return }
         holdRun = nil
         targetColors = [:]
+        dimTargets = []
         setTargets([])
     }
 
@@ -107,6 +108,7 @@ extension Station {
     private func showHoldStep() {
         guard let run = holdRun else { return }
         targetColors = [:]
+        dimTargets = []
         guard let (choice, letter) = run.current, let key = run.question.letters[letter] else {
             setTargets([])
             return
@@ -115,7 +117,13 @@ extension Station {
             setTargets([run.question.home])
             return
         }
-        setTargets([choice.key], others: [key])
+        // It answers at once: the first key dims and the letter is the one lit.
+        if run.primed {
+            dimTargets = [choice.key]
+            setTargets([key])
+        } else {
+            setTargets([choice.key], others: [key])
+        }
     }
 
     /// The words on screen while it runs, and the result after.
@@ -128,12 +136,14 @@ extension Station {
             // The right letter without its Shift is the likely one.
             return slip == run.question.letters[letter] ? "\(keyName(choice.key)) first, then \(letter)." : "That was \(keyName(slip))."
         }
+        if run.primed { return "Now \(letter). " + count }
         return (choice.held ? "Hold \(keyName(choice.key)), press \(letter). " : "Tap \(keyName(choice.key)) as Shift, then \(letter). ") + count
     }
 
     var holdPrompt: String? {
         guard let run = holdRun, let (choice, letter) = run.current else { return nil }
         // Every key, in the order they go down: the letter alone left the first one to be looked for.
+        if run.primed { return letter }
         return run.ready ? keyName(choice.key) + (choice.held ? " + " : ", ") + letter : "f"
     }
 
