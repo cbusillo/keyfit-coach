@@ -276,14 +276,14 @@ public struct SeatFigure: View {
             let headShape = Path(ellipseIn: CGRect(x: head.x - u * 1.05, y: head.y - u * 1.05, width: u * 2.1, height: u * 2.1))
             let torso = limb([shoulder, hip], 1.15), thigh = limb([hip, p(6.7, 7.8)], 1.15), upper = limb([shoulder, elbow], 0.7), fore = limb([elbow, hand], 0.7)
             // Each piece once, the grey ones as one shape: see-through, they would darken where they cross.
-            let parts: [(Path, [SeatFix])] = [(headShape, [.headBack]), (torso, [.sitTaller]), (thigh, []), (upper, [.upperArmForward, .upperArmBack]), (fore, [.forearmUp, .forearmDown])]
+            let parts: [(Path, [SeatFix])] = [(headShape, [.headBack]), (torso, [.sitTaller, .moveBack]), (thigh, []), (upper, [.upperArmBack]), (fore, [.forearmUp, .forearmDown])]
             let lit = parts.filter { part in fix.map(part.1.contains) == true }.map(\.0)
             context.fill(parts.filter { part in fix.map(part.1.contains) != true }.map(\.0).reduce(Path()) { $0.union($1) }, with: .color(grey))
             for shape in lit { context.fill(shape, with: .color(.orange)) }
             switch fix {
             case .headBack: arrow(p(9.4, 2.5), p(5.3, 2.5))
             case .sitTaller: arrow(p(6.6, 5.0), p(6.6, 0.9))
-            case .upperArmForward: arrow(p(5.7, 4.6), p(9.6, 4.6))
+            case .moveBack: arrow(p(9.6, 4.6), p(5.5, 4.6))
             case .upperArmBack: arrow(p(9.6, 4.6), p(5.5, 4.6))
             case .forearmDown: arrow(p(7.4, 1.6), p(7.4, 5.6))
             case .forearmUp: arrow(p(8.6, 9.8), p(8.6, 6.0))
@@ -299,7 +299,7 @@ public struct SeatFigure: View {
         case .headBack: "Head back"
         case .sitTaller: "Sit taller"
         case .shouldersDown: "Drop your shoulders"
-        case .upperArmForward: "Elbows forward"
+        case .moveBack: "Move back"
         case .upperArmBack: "Elbows back"
         case .forearmDown: "Forearms down"
         case .forearmUp: "Forearms up"

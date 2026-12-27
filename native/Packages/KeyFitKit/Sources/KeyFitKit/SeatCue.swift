@@ -103,10 +103,11 @@ public struct GoodSeat: Codable, Equatable, Sendable {
 
 /// One part of the body to move, and which way.
 public enum SeatFix: String, Codable, CaseIterable, Sendable {
-    case headBack, sitTaller, shouldersDown, upperArmForward, upperArmBack, forearmDown, forearmUp
+    /// `moveBack` is the shoulders ahead of the elbows: with the hands on the keys it is the body that moves, not the arms.
+    case headBack, sitTaller, shouldersDown, moveBack, upperArmBack, forearmDown, forearmUp
 
     /// Put right before the arms, which mostly follow from it.
-    var isBody: Bool { self == .headBack || self == .sitTaller || self == .shouldersDown }
+    var isBody: Bool { self == .headBack || self == .sitTaller || self == .shouldersDown || self == .moveBack }
 }
 
 /// One look at how someone sits: the angles of their body, the same wherever they, the chair or the camera are, and where they are against the keys.
@@ -183,10 +184,10 @@ public struct SeatJudge: Sendable {
                 ((value - range.upperBound) / Self.slackDegrees, (range.lowerBound - value) / Self.slackDegrees)
             }
             let arm = past(upper, SeatGuide.Target.upperArm.range!), fore = past(forearm, SeatGuide.Target.forearm.range!), bend = past(elbow, SeatGuide.Target.elbow.range!)
-            (off[.upperArmBack], off[.upperArmForward], off[.forearmDown], off[.forearmUp]) = (arm.over, arm.under, fore.over, fore.under)
+            (off[.upperArmBack], off[.moveBack], off[.forearmDown], off[.forearmUp]) = (arm.over, arm.under, fore.over, fore.under)
             // The bend is the two together: it is put right by whichever is nearer to its own limit.
             func add(_ fix: SeatFix, _ value: Double) { off[fix] = max(off[fix]!, value) }
-            add(arm.under >= fore.over ? .upperArmForward : .forearmDown, bend.under)
+            add(arm.under >= fore.over ? .moveBack : .forearmDown, bend.under)
             add(arm.over >= fore.under ? .upperArmBack : .forearmUp, bend.over)
         }
         if let good, seesEar, usesOwn {
@@ -241,5 +242,28 @@ public struct SeatCue: Sendable {
             now = worst
             times[worst, default: 0] += 1
         }
+    }
+}
+
+/// Whether the near wrist is straight, for the live side picture: over a second or so, since a single look has jumped by 40 degrees with nobody moving.
+/// Against a worn headset at 226 moments of one day (December 27) the camera was mostly within 7 degrees, and rather low than high.
+public struct WristMark: Equatable, Sendable {
+    public enum Way: Equatable, Sendable { case straight, up, down }
+
+    static let looks = 15, atLeast = 5
+    /// Past the range by this much before it is called bent; back inside it is straight again.
+    static let slack = 5.0
+
+    public private(set) var way: Way?
+    private var latest: [Double] = []
+
+    public init() {}
+
+    public mutating func add(_ wristUp: Double?) {
+        // Not seen: the oldest look goes, until too few are left to say anything.
+        if let wristUp { latest = (latest + [wristUp]).suffix(Self.looks) } else if !latest.isEmpty { latest.removeFirst() }
+        guard latest.count >= Self.atLeast else { return way = nil }
+        let bend = latest.sorted()[latest.count / 2], range = SeatGuide.Target.wrist.range!
+        if range.contains(bend) { way = .straight } else if bend > range.upperBound + Self.slack { way = .up } else if bend < range.lowerBound - Self.slack { way = .down } else { way = way ?? .straight }
     }
 }

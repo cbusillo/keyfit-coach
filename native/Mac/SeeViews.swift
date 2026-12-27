@@ -108,7 +108,7 @@ struct CameraPictureView: View {
                                 }
                             }
                             if let body = row.body, let off = station.seatOff(for: row) {
-                                SeatOverlay(body: body, hand: station.nearHand(row), camera: row.role ?? .right, off: off).frame(width: fit.width, height: fit.height).offset(x: fit.x, y: fit.y)
+                                SeatOverlay(body: body, hand: station.nearHand(row), camera: row.role ?? .right, off: off, wrist: row.wristMark.way).frame(width: fit.width, height: fit.height).offset(x: fit.x, y: fit.y)
                             }
                         }
                     }

@@ -7,9 +7,10 @@ public struct SeatOverlay: View {
     let hand: [[Double]]?
     let camera: CameraRole
     let off: [SeatFix: Double]
+    let wrist: WristMark.Way?
 
-    public init(body: BodyPoints, hand: [[Double]]?, camera: CameraRole, off: [SeatFix: Double]) {
-        (body_, self.hand, self.camera, self.off) = (body, hand, camera, off)
+    public init(body: BodyPoints, hand: [[Double]]?, camera: CameraRole, off: [SeatFix: Double], wrist: WristMark.Way? = nil) {
+        (body_, self.hand, self.camera, self.off, self.wrist) = (body, hand, camera, off, wrist)
     }
 
     public var body: some View {
@@ -22,11 +23,26 @@ public struct SeatOverlay: View {
                 context.stroke(Path { $0.addLines([a, b]) }, with: .color(color), style: StrokeStyle(lineWidth: 5.5, lineCap: .round))
             }
             line(at[.ear], at[.shoulder], color(.headBack, .sitTaller, .shouldersDown))
-            line(at[.shoulder], at[.elbow], color(.upperArmForward, .upperArmBack))
+            line(at[.shoulder], at[.elbow], color(.moveBack, .upperArmBack))
             line(at[.elbow], at[.wrist], color(.forearmUp, .forearmDown))
-            // The hand is drawn, not judged.
+            func arrow(from point: CGPoint, _ way: CGPoint) {
+                let start = CGPoint(x: point.x + way.x * 14, y: point.y + way.y * 14), end = CGPoint(x: start.x + way.x * 36, y: start.y + way.y * 36), neck = CGPoint(x: end.x - way.x * 15, y: end.y - way.y * 15)
+                context.stroke(Path { $0.addLines([start, neck]) }, with: .color(.orange), style: StrokeStyle(lineWidth: 8))
+                context.fill(Path { $0.addLines([end, CGPoint(x: neck.x - way.y * 12, y: neck.y + way.x * 12), CGPoint(x: neck.x + way.y * 12, y: neck.y - way.x * 12)]) }, with: .color(.orange))
+            }
             if let hand, hand.count == 21 {
-                line(CGPoint(x: hand[0][0] * area.width, y: hand[0][1] * area.height), CGPoint(x: hand[9][0] * area.width, y: hand[9][1] * area.height), .gray)
+                let points = hand.map { CGPoint(x: $0[0] * area.width, y: $0[1] * area.height) }
+                line(points[0], points[9], wrist == nil ? .gray : wrist == .straight ? .green : .orange)
+                // Put right with the furniture, never by holding the hand differently: so the keys get the arrow, not the hand.
+                if let wrist, wrist != .straight {
+                    let down = wrist == .up ? 1.0 : -1.0, tips = [8, 12, 16, 20].map { points[$0] }, low = tips.map(\.y).max()!
+                    let keys = CGPoint(x: tips.map(\.x).reduce(0, +) / 4 + forward * 46, y: low + 8)
+                    let board = Path(roundedRect: CGRect(x: keys.x - 32, y: keys.y - 7, width: 64, height: 14), cornerRadius: 4)
+                    context.fill(board, with: .color(.orange))
+                    context.stroke(board, with: .color(.black.opacity(0.35)), lineWidth: 1.5)
+                    for x in stride(from: -23.0, through: 23, by: 11.5) { context.fill(Path(CGRect(x: keys.x + x - 3.5, y: keys.y - 3.5, width: 7, height: 7)), with: .color(.black.opacity(0.55))) }
+                    arrow(from: keys, CGPoint(x: 0, y: down))
+                }
             }
             for joint in [BodyPoints.Joint.ear, .shoulder, .elbow, .wrist] {
                 guard let point = at[joint] else { continue }
@@ -38,15 +54,13 @@ public struct SeatOverlay: View {
             case .headBack: (.ear, CGPoint(x: -forward, y: 0))
             case .sitTaller: (.ear, CGPoint(x: 0, y: -1))
             case .shouldersDown: (.shoulder, CGPoint(x: 0, y: 1))
-            case .upperArmForward: (.elbow, CGPoint(x: forward, y: 0))
+            case .moveBack: (.shoulder, CGPoint(x: -forward, y: 0))
             case .upperArmBack: (.elbow, CGPoint(x: -forward, y: 0))
             case .forearmDown: (.wrist, CGPoint(x: 0, y: 1))
             case .forearmUp: (.wrist, CGPoint(x: 0, y: -1))
             }
             guard let point = at[joint] else { return }
-            let start = CGPoint(x: point.x + way.x * 14, y: point.y + way.y * 14), end = CGPoint(x: start.x + way.x * 36, y: start.y + way.y * 36), neck = CGPoint(x: end.x - way.x * 15, y: end.y - way.y * 15)
-            context.stroke(Path { $0.addLines([start, neck]) }, with: .color(.orange), style: StrokeStyle(lineWidth: 8))
-            context.fill(Path { $0.addLines([end, CGPoint(x: neck.x - way.y * 12, y: neck.y + way.x * 12), CGPoint(x: neck.x + way.y * 12, y: neck.y - way.x * 12)]) }, with: .color(.orange))
+            arrow(from: point, way)
         }
     }
 }

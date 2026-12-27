@@ -21,12 +21,12 @@ struct SeatCueTests {
 
     @Test(arguments: [CameraRole.left, .right]) func eachPartIsNamedAndWhichWay(camera: CameraRole) {
         let ways: [(SeatFix?, SeatLook)] = [
-            (nil, look(camera)), (.headBack, look(camera, head: 0.25)), (.upperArmForward, look(camera, upperArm: -12)), (.upperArmBack, look(camera, upperArm: 26)),
+            (nil, look(camera)), (.headBack, look(camera, head: 0.25)), (.moveBack, look(camera, upperArm: -12)), (.upperArmBack, look(camera, upperArm: 26)),
             (.forearmDown, look(camera, upperArm: 16, forearm: 15)), (.forearmUp, look(camera, forearm: -15)),
             // Bent past square with each part just inside its own range: the one nearer to its limit.
-            (.forearmDown, look(camera, upperArm: 2, forearm: 9)), (.upperArmForward, look(camera, upperArm: -5, forearm: 4)),
+            (.forearmDown, look(camera, upperArm: 2, forearm: 9)), (.moveBack, look(camera, upperArm: -5, forearm: 4)),
             // The body before the arms.
-            (.headBack, look(camera, head: 0.2, upperArm: -20)),
+            (.headBack, look(camera, head: 0.2, upperArm: 30)),
             (.sitTaller, look(camera, higher: -0.12)), (.shouldersDown, look(camera, neck: 0.5, higher: 0.08)),
         ]
         for (fix, view) in ways { #expect(says(Array(repeating: view, count: 9), camera: camera, good: own(camera)) == fix) }
@@ -109,7 +109,22 @@ struct SeatCueTests {
         #expect(says(look(neck: 0.5, higher: 0.08)) == .shouldersDown && says(look(neck: 0.53, higher: 0.13)) == nil && says(look(ear: 0.7, neck: 0.5, higher: 0.08)) == nil)
         // Shown with the headset on, the ear is as good as it was then.
         #expect(says(look(ear: 0.7, neck: 0.5, higher: 0.08), shownWith: 0.72) == .shouldersDown)
-        #expect(says(look(head: 0.3, ear: 0.6)) == nil && says(look(upperArm: -12, ear: 0.6)) == .upperArmForward)
+        #expect(says(look(head: 0.3, ear: 0.6)) == nil && says(look(upperArm: -12, ear: 0.6)) == .moveBack)
+    }
+
+    /// Breaks when the wrist never changes color, as on December 27, flickers at the edge of its range, or one stray look bends it.
+    @Test func theWristIsMarkedByItsMiddle() {
+        var mark = WristMark()
+        func after(_ values: [Double?]) -> WristMark.Way? {
+            for value in values { mark.add(value) }
+            return mark.way
+        }
+        #expect(after([8, 8]) == nil && after(Array(repeating: 8, count: 15)) == .straight && after([48, -30, 48]) == .straight)
+        // Just outside it stays what it was, from either side.
+        #expect(after(Array(repeating: 18, count: 20)) == .straight && after(Array(repeating: 22, count: 20)) == .up && after(Array(repeating: 18, count: 20)) == .up)
+        #expect(after(Array(repeating: 12, count: 20)) == .straight && after(Array(repeating: -24, count: 20)) == .down)
+        // The hand gone from sight, nothing is said of it.
+        #expect(after(Array(repeating: nil, count: 15)) == nil)
     }
 
     /// Breaks when a saved position is used on a picture at another zoom.

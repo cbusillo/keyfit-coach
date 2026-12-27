@@ -86,7 +86,7 @@ extension Station {
                     setupFix = setup.fix
                     // The same figure as while typing, without its sound.
                     if showsPostureCue, canJudgeSeat {
-                        seatShown = setupFix == .sitBack ? .upperArmForward : setupFix == .headBack ? .headBack : nil
+                        seatShown = setupFix == .sitBack ? .moveBack : setupFix == .headBack ? .headBack : nil
                         leanCue = seatShown != nil
                     }
                     recorder?.note("setup", ["fix": setupFix?.rawValue ?? NSNull()])
