@@ -101,14 +101,10 @@ struct CameraPictureView: View {
                                     for tracked in row.pictureHands { draw(tracked, in: fit, context: &context) }
                                 } else if let body = row.body, station.seatOff(for: row) == nil {
                                     drawBody(body, in: fit, context: &context)
-                                    if let wrist = body.points[.wrist], let up = body.wristUpDegrees(hands: row.pictureHands.map(\.landmarks), camera: row.role ?? .right) {
-                                        let at = PictureGeometry.place(wrist, in: fit)
-                                        context.draw(Text("\(Int(up.rounded()))°").font(.headline.bold()).foregroundStyle(.white), at: CGPoint(x: at.x, y: at.y - 18))
-                                    }
                                 }
                             }
                             if let body = row.body, let off = station.seatOff(for: row) {
-                                SeatOverlay(body: body, hand: station.nearHand(row), camera: row.role ?? .right, marks: row.marks, off: off).frame(width: fit.width, height: fit.height).offset(x: fit.x, y: fit.y)
+                                SeatOverlay(body: body, camera: row.role ?? .right, marks: row.marks, off: off).frame(width: fit.width, height: fit.height).offset(x: fit.x, y: fit.y)
                             }
                         }
                     }
@@ -157,7 +153,7 @@ struct CamerasView: View {
             if station.sideCamera != nil {
                 HStack {
                     Button("Set your position") { station.showSeat() }.disabled(station.busy)
-                    Text(station.goodSeat == nil ? "Shows you how to sit well, one step at a time." : "Saved.").foregroundStyle(.secondary)
+                    Text("Help with your desk and chair, one step at a time.").foregroundStyle(.secondary)
                     Spacer()
                     SeatFigure(fix: nil, chair: station.chairLean)
                     Stepper("Chair back leans \(Int(station.chairLean))°", value: Bindable(station).chairLean, in: 0 ... 35, step: 1).fixedSize()

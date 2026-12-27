@@ -4,7 +4,7 @@ import Foundation
 /// setup typed in so far, so it speaks only when something is clearly off.
 public struct SetupCheck: Sendable {
     public enum Fix: String, Sendable {
-        case hair, sitBack, closer, farther, chairDown, chairUp, headBack, wrists
+        case hair, sitBack, closer, farther, chairDown, chairUp, headBack
 
         public var words: String {
             switch self {
@@ -15,7 +15,6 @@ public struct SetupCheck: Sendable {
             case .chairDown: "Lower your chair a little."
             case .chairUp: "Raise your chair a little."
             case .headBack: "Bring your head back."
-            case .wrists: "Straighten your wrists."
             }
         }
     }
@@ -28,24 +27,18 @@ public struct SetupCheck: Sendable {
     public static let forearmDegrees = -14.0 ... 14.0
     /// How far the ear may be ahead of the shoulder, in upper arms.
     public static let headAhead = 0.35
-    /// Up from straight. Typing on the split keyboard in its stands is 12 to 20.
-    public static let wristDegrees = -15.0 ... 32.0
     /// Looks it is judged on: the middle of about three seconds.
     static let looks = 5
 
     /// Toward the screen, in the picture.
     private let forward: Double
     private var seen: [(elbow: Double, forearm: Double, head: Double, ahead: Double)] = []
-    private var wrists: [Double] = []
     private var ears: [Double] = []
 
     public init(camera: CameraRole) { forward = camera == .left ? -1 : 1 }
 
-    /// `wristUp` when the hand was seen as well.
-    public mutating func add(_ body: BodyPoints, wristUp: Double? = nil) {
+    public mutating func add(_ body: BodyPoints) {
         ears = (ears + [body.points[.ear] == nil ? 0 : body.earSureness ?? 1]).suffix(Self.looks)
-        // Not seen this time: the oldest look goes, so an old bend is not held against them.
-        if let wristUp { wrists = (wrists + [wristUp]).suffix(Self.looks) } else if !wrists.isEmpty { wrists.removeFirst() }
         guard let ear = body.points[.ear], let shoulder = body.points[.shoulder], let elbow = body.points[.elbow], let wrist = body.points[.wrist],
               let bend = body.elbowDegrees else { return }
         let arm = hypot(shoulder[0] - elbow[0], (shoulder[1] - elbow[1]) * body.tall)
@@ -73,6 +66,6 @@ public struct SetupCheck: Sendable {
         if forearm < Self.forearmDegrees.lowerBound { return .chairDown }
         if forearm > Self.forearmDegrees.upperBound { return .chairUp }
         if head > Self.headAhead { return .headBack }
-        return wrists.count == Self.looks && !Self.wristDegrees.contains(middle(wrists)) ? .wrists : nil
+        return nil
     }
 }

@@ -5,7 +5,8 @@ import SwiftUI
 /// show it. Where the guidance gives no number the range is KeyFit's own, and says so. All are ranges: any place in one is right.
 public struct SeatGuide: Codable, Equatable, Sendable {
     public enum Target: String, Codable, CaseIterable, Sendable {
-        case back, head, shoulders, upperArm, elbow, forearm, wrist
+        /// Not the wrist: against a worn headset the camera was 5 degrees low in one session and 10 high in another (December 27).
+        case back, head, shoulders, upperArm, elbow, forearm
 
         public var words: String {
             switch self {
@@ -15,7 +16,6 @@ public struct SeatGuide: Codable, Equatable, Sendable {
             case .upperArm: "Let your upper arm hang."
             case .elbow: "Bend your elbow a little past square."
             case .forearm: "Set the height for your forearms."
-            case .wrist: "Set the height for your wrists."
             }
         }
 
@@ -38,13 +38,11 @@ public struct SeatGuide: Codable, Equatable, Sendable {
             case .elbow: 90 ... 120
             // Roughly parallel to the floor, no number. In degrees, up being positive.
             case .forearm: -10 ... 10
-            // Straight and in line with the forearm, no number. In degrees, up being positive.
-            case .wrist: -15 ... 15
             }
         }
 
-        /// Judged only with the hands on the keys, which a tap on F shows: asked to straighten his wrist, someone lifted both hands off them.
-        public var needsHands: Bool { self == .elbow || self == .forearm || self == .wrist }
+        /// Judged only with the hands on the keys, which a tap on F shows.
+        public var needsHands: Bool { self == .elbow || self == .forearm }
     }
 
     /// How long a target is held before the next.
@@ -119,17 +117,16 @@ public struct SeatGuide: Codable, Equatable, Sendable {
     private static func middle(_ values: [Double]) -> Double? { values.isEmpty ? nil : values.sorted()[values.count / 2] }
 
     /// Returns true when the target has just been held long enough. One that needs the hands waits for the tap instead.
-    public mutating func add(_ body: BodyPoints, wristUp: Double?, ms: Double) -> Bool {
+    public mutating func add(_ body: BodyPoints, ms: Double) -> Bool {
         for one in Target.allCases where one.range != nil {
-            if let value = Self.measure(one, body, wristUp: wristUp, camera: camera) { latest[one] = (latest[one] ?? []).suffix(4) + [value] }
+            if let value = Self.measure(one, body, camera: camera) { latest[one] = (latest[one] ?? []).suffix(4) + [value] }
         }
         guard let target, target != .back else { return false }
         if let lastMs, ms - lastMs > Self.gapMs { sinceMs = nil }
-        // The middle of five looks at the wrist: a single one jumped by 40 degrees and back with nobody moving.
-        guard let now = target == .wrist ? Self.middle(latest[.wrist] ?? []) : Self.measure(target, body, wristUp: wristUp, camera: camera) else { return false }
+        guard let now = Self.measure(target, body, camera: camera) else { return false }
         lastMs = ms
         value = now
-        let neck = Self.measure(.shoulders, body, wristUp: nil, camera: camera)
+        let neck = Self.measure(.shoulders, body, camera: camera)
         shouldersLifted = target.needsHands && (easyNeck.flatMap { easy in neck.map { easy - $0 >= 0.04 } } ?? false)
         inRange = target == .shoulders ? dropped(body, neck: now) : target.range!.contains(now) && !shouldersLifted
         guard inRange else {
@@ -158,7 +155,7 @@ public struct SeatGuide: Codable, Equatable, Sendable {
         return wasUp && shorter <= 0.015
     }
 
-    public static func measure(_ target: Target, _ body: BodyPoints, wristUp: Double?, camera: CameraRole) -> Double? {
+    public static func measure(_ target: Target, _ body: BodyPoints, camera: CameraRole) -> Double? {
         let forward = camera == .left ? -1.0 : 1.0
         guard let shoulder = body.points[.shoulder] else { return nil }
         switch target {
@@ -168,26 +165,17 @@ public struct SeatGuide: Codable, Equatable, Sendable {
         case .upperArm: return body.points[.elbow].map { atan2(($0[0] - shoulder[0]) * forward, ($0[1] - shoulder[1]) * body.tall) * 180 / .pi }
         case .elbow: return body.elbowDegrees
         case .forearm: return body.forearmDegrees(camera: camera)
-        case .wrist: return wristUp
         }
     }
 
-    /// From the wrist to the middle knuckle, and from the elbow to the wrist, in centimetres: near enough to say how far a desk has to move.
-    static let handCm = 9.4, forearmCm = 26.0
+    /// From the elbow to the wrist, in centimetres: near enough to say how far a desk has to move.
+    static let forearmCm = 26.0
 
-    /// How far the desk has to come down for the wrist or forearm to come into range, in centimetres, negative for up. The hand reaches from a resting
-    /// wrist to keys of a given height, so its slope says how much too high they are.
+    /// How far the desk has to come down for the forearm to come into range, in centimetres, negative for up.
     public var deskCm: Double? {
-        guard let target, let value, let range = target.range, !range.contains(value) else { return nil }
-        let to = value > range.upperBound ? range.upperBound : range.lowerBound
+        guard target == .forearm, let value, let range = target?.range, !range.contains(value) else { return nil }
         func sine(_ degrees: Double) -> Double { sin(degrees * .pi / 180) }
-        switch target {
-        case .forearm: return Self.forearmCm * (sine(value) - sine(to))
-        case .wrist:
-            let arm = Self.middle(latest[.forearm] ?? []) ?? 0
-            return Self.handCm * (sine(value + arm + BodyPoints.knuckleDegrees) - sine(to + arm + BodyPoints.knuckleDegrees))
-        default: return nil
-        }
+        return Self.forearmCm * (sine(value) - sine(value > range.upperBound ? range.upperBound : range.lowerBound))
     }
 
     /// The one line to read: what is off if something is, else what to do.
@@ -197,7 +185,7 @@ public struct SeatGuide: Codable, Equatable, Sendable {
         return target == .head || hint.isEmpty ? target.words : hint
     }
 
-    /// Which way to go, in words, while it is off. A bent wrist is put right with the furniture, never by holding the hand differently.
+    /// Which way to go, in words, while it is off.
     public var hint: String {
         guard let target else { return "" }
         if target == .back { return "Lower back on the pad. A gap behind your shoulders is fine. Then tap F." }
@@ -211,9 +199,7 @@ public struct SeatGuide: Codable, Equatable, Sendable {
         case .head: return high ? "Your head is forward." : "Your head is behind your shoulder."
         case .upperArm: return high ? "Your elbow is far forward. Bring the keyboard closer." : "Your elbow is behind you. Move the keyboard away a little."
         case .elbow: return high ? "Your arm is too straight. Bring the keyboard closer." : "Your arm is too bent. Move the keyboard away a little."
-        case .forearm, .wrist:
-            // The hands already hang below the elbows: then it is the keyboard that tips them back.
-            if target == .wrist, high, (Self.middle(latest[.forearm] ?? []) ?? 0) < -8 { return "The keyboard tips your hands back. Lower its stands." }
+        case .forearm:
             guard let cm = deskCm else { return "" }
             return (cm > 0 ? "Lower the desk or raise your chair, " : "Raise the desk or lower your chair, ") + move(cm)
         case .back, .shoulders: return ""
@@ -362,10 +348,6 @@ public struct SeatGuideView: View {
         case .upperArm: line(from: shoulder, ahead: goal(guide.value ?? slope), length: arm)
         case .elbow: line(from: elbow, ahead: slope + 180 - goal(guide.value ?? 100), length: arm * 0.95)
         case .forearm: line(from: elbow, ahead: 90 + goal(guide.value ?? 0), length: arm * 0.95)
-        case .wrist:
-            guard let wrist = at[.wrist] else { return }
-            let from = hand.map { CGPoint(x: $0[0][0] * area.width, y: $0[0][1] * area.height) } ?? wrist
-            line(from: from, ahead: 90 + atan2(elbow.y - from.y, (from.x - elbow.x) * forward) * 180 / .pi, length: arm * 0.5)
         }
     }
 }

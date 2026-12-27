@@ -40,11 +40,11 @@ The guidance is OSHA's [Good Working Positions](https://www.osha.gov/etools/comp
 
 - Judged by the body's own angles, the same wherever the person, the chair or the camera is: head over the shoulder, upper arm hanging, elbow, forearm level.
 - Leaning back is fine: a head behind the shoulder is never a fault.
-- Sinking in the chair and raised shoulders have no such angle. They are judged by height against the person's own saved position, and not at all once the camera has moved or they sit at a clearly different distance from the keys, or height.
-- The saved position is used for nothing else. It never calls wrong what is inside a range.
-- The back's angle and the hips are not judged until finding the hip has passed its own check.
+- No standard gives an angle for a rounded back or raised shoulders: ISO 11226 calls a rounded lower back in sitting "not recommended", and RULA adds a point "if shoulder is raised". Those are told by the person's own body, learned anew in each activity from the tallest they have sat for half a minute. Provisional until tried on examples it was not made from.
+- Nothing is judged against a saved position. Setting one is help with the desk and chair.
+- The back's angle and the hips are not judged until some way of finding them passes its own check. The hip, Apple's 3D points and the outline of the back have not.
 - The live side picture shows each angle as a number in degrees beside its line, in the line's color: 0 is straight up, hanging, level or straight. A line stands for its own angle only. What is not known is grey, never green.
 - The live picture calls the head ahead past 12 degrees, the figure in a lesson only past 18: the picture is for finding a better position, the figure for clear misses.
-- A bent wrist is marked on the live picture only. Its arrow is on the keyboard, not the hand: it is put right with the desk or the stands.
+- The wrist is not judged from the side: against a worn headset the camera was 5 degrees low in one session and 10 high in another.
 - With the shoulders ahead of the elbows and the hands on the keys, it is the body that has to move back, so the figure lights the torso.
 - In the figure one part is orange, with an arrow the way it has to move. No words while typing.

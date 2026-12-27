@@ -43,7 +43,7 @@ public struct SeatOff: Equatable, Sendable {
     }
 }
 
-/// How the person sits well, from when they showed it, and how far off each counts.
+/// How the person sat once led into sitting well, and in the ways shown beside it: examples to try the judge on. Nothing is judged by it.
 public struct GoodSeat: Codable, Equatable, Sendable {
     public var view: SideView
     /// Where the near hand was, on the keys: across and down, in widths of the picture. It tells a moved camera or keyboard from a moved person.
@@ -54,11 +54,6 @@ public struct GoodSeat: Codable, Equatable, Sendable {
     /// How the camera was aimed. Everything here is a place in its picture, so at another lens or zoom it says nothing.
     public var lens: CaptureSettings.Lens?
     public var zoom: Double?
-
-    public func fits(_ settings: CaptureSettings?) -> Bool {
-        guard let lens, let zoom, let settings else { return true }
-        return settings.lens == lens && abs(settings.zoom - zoom) < 0.01
-    }
 
     /// Before anyone has shown anything. Leaning is from labelled pictures of two lessons; the others lie well outside how far someone sitting
     /// well strayed in them, 3 of 100 upper arms.
@@ -74,12 +69,6 @@ public struct GoodSeat: Codable, Equatable, Sendable {
     }
 
     public func limit(_ seat: Seat) -> Double { limits[seat.rawValue] ?? Self.usual[seat]! }
-
-    /// Whether the ear is seen well enough to be judged by: in sight, or as well as when the position was shown.
-    public func trusts(ear sureness: Double) -> Bool { sureness >= min(BodyPoints.earInSight, (earSureness ?? 1) - 0.05) }
-
-    /// Whether the keyboard is still where it was in the picture. If not, the camera or the keyboard has been moved, and the position says nothing.
-    public func holds(hand now: [Double]) -> Bool { hypot(now[0] - hand[0], now[1] - hand[1]) / view.upperArm < 0.15 }
 
     /// Someone showing how they sit well (nil) and each other way. Which ones cannot be told from sitting well is said, and keeps its usual limit.
     public static func shown(_ looks: [(seat: Seat?, view: SideView, hand: [Double])], earSureness: Double? = nil, camera: CameraRole) -> (good: GoodSeat, unclear: [Seat])? {
@@ -135,53 +124,90 @@ public struct SeatLook: Equatable, Sendable {
     public var upperArm: Double? { elbow.flatMap { elbow in forearm.map { elbow - 90 + $0 } } }
 }
 
-/// How someone sits against the ranges in SeatGuide.Target, which are OSHA's. Where they are in the picture is never a fault. Two things have no angle
-/// to be seen by, sinking in the chair and raised shoulders; those need the person's own position, and are left alone once the setup has changed.
-/// The back's angle needs the hip, which is not known well enough yet: it is not judged at all.
+/// How tall someone sits, learned while they type and never asked for: no standard gives an angle for a rounded back or raised shoulders, so those are told
+/// by the person's own body. Provisional: its limits come from the same two rounds of examples it was tried on (December 27, 2026).
+public struct SeatOwn: Equatable, Sendable {
+    /// About thirty seconds. The tallest they have held for that long, not the average, or a long slouch would come to count as normal.
+    static let window = 15
+    /// In upper arms: this far under their tallest is slouching, and this much nearer the ear is raised shoulders.
+    static let slouch = 0.045, raised = 0.05
+    /// The neck is taken only from when they sat about this tall: it gets longer in a slouch, which then made sitting tall look like raised shoulders.
+    static let near = 0.02
+    /// Lower than any slouch: the chair was, or someone else sits there. It begins anew.
+    static let another = 0.2
+
+    private var recent: [SeatLook] = []
+    private var held: [(height: Double, neck: Double)] = []
+    private var lastMs: Double?
+    public private(set) var tallest: Double?
+    public private(set) var neck: Double?
+    /// How sure the ear was then.
+    public private(set) var ear = 0.0
+
+    public init() {}
+
+    public static func == (a: SeatOwn, b: SeatOwn) -> Bool { a.tallest == b.tallest && a.neck == b.neck && a.recent == b.recent }
+
+    private static func middle(_ values: [Double]) -> Double { values.sorted()[values.count / 2] }
+
+    /// Only from someone typing, whose hands are on the keys: standing up would be the tallest of all.
+    public mutating func learn(_ look: SeatLook, ms: Double) {
+        if let lastMs, ms - lastMs > SeatCue.gapMs { recent = [] }
+        guard look.ear >= BodyPoints.earGuessed, let forearm = look.forearm, abs(forearm) < SeatJudge.onKeys else { return }
+        lastMs = ms
+        recent = (recent + [look]).suffix(Self.window)
+        guard recent.count == Self.window else { return }
+        let arm = Self.middle(recent.map(\.view.upperArm)), height = -Self.middle(recent.map(\.view.earDown)) / arm
+        if let tallest, tallest - height > Self.another { held = [] }
+        held.append((height, Self.middle(recent.map { $0.view.shoulderDown - $0.view.earDown }) / arm))
+        let top = held.map(\.height).max()!
+        held.removeAll { $0.height < top - Self.near }
+        if top == height { ear = Self.middle(recent.map(\.ear)) }
+        (tallest, neck) = (top, held.map(\.neck).max()!)
+    }
+
+    /// How far under their tallest the ear is, and how much nearer the shoulder is to it, in upper arms. nil until it has been learned.
+    public func off(_ look: SeatLook) -> (down: Double, shoulders: Double)? {
+        guard let tallest, let neck else { return nil }
+        let arm = Self.middle((recent + [look]).map(\.view.upperArm))
+        return (tallest + look.view.earDown / arm, neck - (look.view.shoulderDown - look.view.earDown) / arm)
+    }
+}
+
+/// How someone sits against the ranges in SeatGuide.Target, which come from OSHA's words. Where they are in the picture is never a fault. Slouching and
+/// raised shoulders have no such range and are told by SeatOwn. The back's angle needs the hip, which is not known well enough: it is not judged at all.
 public struct SeatJudge: Sendable {
     /// Past a range by this much before anything is said: the points themselves wander about this far.
     static let slackDegrees = 3.0
     /// The head, in degrees ahead of the shoulder: while someone types only a clear miss is worth saying, so it is later here than on the live picture.
     static let clearlyAhead = 15.0
-    /// Within this share of its limit, something judged against the person's own position is right again.
+    /// Within this share of its limit, something judged against the person's own body is right again.
     static let back = 0.85
-    /// Rising this far with the head is sitting taller, not raising the shoulders.
-    static let tallerIsFine = 0.02
-    /// The shoulder this much nearer to the keys or farther, up or down, in upper arms: a rolled chair or another height, not a way of sitting. Shown a
-    /// slouch, it moved 0.16 at most.
-    static let moved = 0.2
-    static let looks = 10, settled = 6, earLooks = 5
+    /// A forearm steeper than this is not on the keys: at the face, it was told to come down.
+    static let onKeys = 30.0
+    static let earLooks = 5
 
     private let forward: Double
-    private let good: GoodSeat?
-    private var latest: [SeatLook] = []
+    public private(set) var own = SeatOwn()
+    private var ears: [Double] = []
 
-    public init(camera: CameraRole, good: GoodSeat? = nil) {
-        forward = camera == .left ? -1 : 1
-        self.good = good
-    }
+    public init(camera: CameraRole) { forward = camera == .left ? -1 : 1 }
 
-    private static func middle(_ values: [Double]) -> Double? { values.isEmpty ? nil : values.sorted()[values.count / 2] }
-
-    /// Whether the person's own position still says anything: they sit about as far from the keys as when it was saved, and about as high.
-    public var usesOwn: Bool {
-        // Not until they have settled: the first looks are of someone still moving in.
-        guard let good, latest.count >= Self.settled else { return false }
-        let own = [(good.hand[0] - good.view.shoulder) * forward / good.view.upperArm, (good.hand[1] - good.view.shoulderDown) / good.view.upperArm]
-        guard let across = Self.middle(latest.compactMap { look in look.hand.map { ($0[0] - look.view.shoulder) * forward / look.view.upperArm } }),
-              let down = Self.middle(latest.compactMap { look in look.hand.map { ($0[1] - look.view.shoulderDown) / look.view.upperArm } }) else { return false }
-        return abs(across - own[0]) < Self.moved && abs(down - own[1]) < Self.moved
+    /// Someone typing: it learns from the look as well.
+    public mutating func add(_ look: SeatLook, ms: Double) -> [SeatFix: Double] {
+        ears = (ears + [look.ear]).suffix(Self.earLooks)
+        own.learn(look, ms: ms)
+        return off(look, ear: ears.sorted()[ears.count / 2])
     }
 
     /// How far off each is: at 0 or less it is right, from 1 it is wrong, and between them it stays what it was. What cannot be told is left out.
-    public mutating func add(_ look: SeatLook) -> [SeatFix: Double] {
-        latest = (latest + [look]).suffix(Self.looks)
+    public func off(_ look: SeatLook, ear: Double? = nil) -> [SeatFix: Double] {
         var off: [SeatFix: Double] = [:]
-        let ear = Self.middle(latest.suffix(Self.earLooks).map(\.ear))!, seesEar = good?.trusts(ear: ear) ?? (ear >= BodyPoints.earInSight)
+        // In sight, or as well as when their height was learned: hair may lie over it the whole time.
+        let ear = ear ?? look.ear, seesEar = ear >= max(BodyPoints.earGuessed, min(BodyPoints.earInSight, own.ear - 0.05))
         // Behind the shoulder is how a head sits on a back that leans back a little, which is as good as upright.
         if seesEar { off[.headBack] = (look.view.headDegrees(forward: forward) - Self.clearlyAhead) / Self.slackDegrees }
-        // A hand lifted this far is not on the keys: at the face, it was told to come down.
-        if let elbow = look.elbow, let forearm = look.forearm, let upper = look.upperArm, abs(forearm) < 30 {
+        if let elbow = look.elbow, let forearm = look.forearm, let upper = look.upperArm, abs(forearm) < Self.onKeys {
             func past(_ value: Double, _ range: ClosedRange<Double>) -> (over: Double, under: Double) {
                 ((value - range.upperBound) / Self.slackDegrees, (range.lowerBound - value) / Self.slackDegrees)
             }
@@ -192,13 +218,11 @@ public struct SeatJudge: Sendable {
             add(arm.under >= fore.over ? .moveBack : .forearmDown, bend.under)
             add(arm.over >= fore.under ? .upperArmBack : .forearmUp, bend.over)
         }
-        if let good, seesEar, usesOwn {
-            // By height in the picture, so not after the camera has moved (GoodSeat.fits, DeviceRow.moved). Above the keys told nothing: a typing hand goes up
-            // and down by as much as the ear comes down in a slouch.
-            let own = SeatOff(look.view, from: good.view, camera: forward < 0 ? .left : .right)
-            func share(_ seat: Seat) -> Double { (own[seat] / good.limit(seat) - Self.back) / (1 - Self.back) }
-            off[.sitTaller] = share(.slouching)
-            off[.shouldersDown] = own.taller < Self.tallerIsFine ? share(.shouldersUp) : 0
+        if seesEar, let own = own.off(look) {
+            func share(_ value: Double, _ limit: Double) -> Double { (value / limit - Self.back) / (1 - Self.back) }
+            off[.sitTaller] = share(own.down, SeatOwn.slouch)
+            // The head down as well is a slouch, or a look at the keys.
+            off[.shouldersDown] = share(own.shoulders, SeatOwn.raised)
         }
         return off
     }
@@ -215,15 +239,11 @@ public struct SeatCue: Sendable {
     /// How often each came on.
     public private(set) var times: [SeatFix: Int] = [:]
     public private(set) var off: [SeatFix: Double] = [:]
-    public private(set) var judge: SeatJudge
     private let lastsMs: Double
     private var since: [SeatFix: Double] = [:]
     private var lastMs: Double?
 
-    public init(camera: CameraRole, good: GoodSeat? = nil, lastsMs: Double = Self.usualLastsMs) {
-        judge = SeatJudge(camera: camera, good: good)
-        self.lastsMs = lastsMs
-    }
+    public init(lastsMs: Double = Self.usualLastsMs) { self.lastsMs = lastsMs }
 
     /// They went out of sight: whatever it was has to last anew.
     public mutating func lost() {
@@ -231,10 +251,11 @@ public struct SeatCue: Sendable {
         since = [:]
     }
 
-    public mutating func add(_ look: SeatLook, ms: Double) {
+    /// `off` is what SeatJudge says of a look.
+    public mutating func add(_ off: [SeatFix: Double], ms: Double) {
         if let lastMs, ms - lastMs > Self.gapMs { lost() }
         lastMs = ms
-        off = judge.add(look)
+        self.off = off
         for fix in SeatFix.allCases { since[fix] = (off[fix] ?? 0) >= 1 ? since[fix] ?? ms : nil }
         // No longer to be told is not a reason to go on asking.
         if let now, (off[now] ?? 0) <= 0 { self.now = nil }

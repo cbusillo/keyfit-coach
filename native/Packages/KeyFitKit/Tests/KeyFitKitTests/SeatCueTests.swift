@@ -11,38 +11,51 @@ struct SeatCueTests {
                         elbow: 90 + upperArm - forearm, forearm: forearm, hand: [0.5, 0.4])
     }
 
-    private func says(_ looks: [SeatLook], camera: CameraRole = .right, good: GoodSeat? = nil) -> SeatFix? {
-        var cue = SeatCue(camera: camera, good: good)
-        for (i, look) in looks.enumerated() { cue.add(look, ms: Double(i) * 2000) }
+    /// What is said after these looks, two seconds apart; with `known`, after half a minute of sitting well.
+    private func says(_ looks: [SeatLook], camera: CameraRole = .right, known: SeatLook? = nil) -> SeatFix? {
+        var cue = SeatCue(), judge = SeatJudge(camera: camera)
+        let all = (known.map { Array(repeating: $0, count: SeatOwn.window) } ?? []) + looks
+        for (i, look) in all.enumerated() { cue.add(judge.add(look, ms: Double(i) * 2000), ms: Double(i) * 2000) }
         return cue.now
     }
 
-    private func own(_ camera: CameraRole = .right) -> GoodSeat { GoodSeat(view: look(camera).view, hand: [0.5, 0.4], limits: ["slouching": 0.054, "shouldersUp": 0.042]) }
-
     @Test(arguments: [CameraRole.left, .right]) func eachPartIsNamedAndWhichWay(camera: CameraRole) {
         let ways: [(SeatFix?, SeatLook)] = [
-            (nil, look(camera)), (.headBack, look(camera, head: 0.25)), (.moveBack, look(camera, upperArm: -12)), (.upperArmBack, look(camera, upperArm: 26)),
+            (nil, look(camera)), (.headBack, look(camera, head: 0.25)), (.moveBack, look(camera, upperArm: -14)), (.upperArmBack, look(camera, upperArm: 26)),
             (.forearmDown, look(camera, upperArm: 16, forearm: 15)), (.forearmUp, look(camera, forearm: -15)),
             // Bent past square with each part just inside its own range: the one nearer to its limit.
             (.forearmDown, look(camera, upperArm: 2, forearm: 9)), (.moveBack, look(camera, upperArm: -5, forearm: 4)),
             // The whole body before the head, and that before the arms.
-            (.moveBack, look(camera, head: 0.4, upperArm: -15)),
-            (.headBack, look(camera, head: 0.2, upperArm: 30)),
-            (.sitTaller, look(camera, higher: -0.12)), (.shouldersDown, look(camera, neck: 0.5, higher: 0.08)),
+            (.moveBack, look(camera, head: 0.4, upperArm: -15)), (.headBack, look(camera, head: 0.2, upperArm: 30)),
+            (.sitTaller, look(camera, higher: -0.08)), (.shouldersDown, look(camera, neck: 0.5, higher: 0.08)),
         ]
-        for (fix, view) in ways { #expect(says(Array(repeating: view, count: 9), camera: camera, good: own(camera)) == fix) }
+        for (fix, view) in ways { #expect(says(Array(repeating: view, count: 6), camera: camera, known: look(camera)) == fix) }
     }
 
     /// Breaks when a place in the picture, a rolled chair or a back that leans back is called wrong: all three were on December 27, to someone sitting well.
     @Test func whereSomeoneIsIsNoFault() {
-        for inward in [-0.6, -0.25, 0.25, 0.6] { #expect(says(Array(repeating: look(inward: inward), count: 20), good: own()) == nil) }
-        #expect(says(Array(repeating: look(head: -0.4, upperArm: 18), count: 20), good: own()) == nil)
-        // From another place the person's own heights say nothing, whatever they are; without any saved, neither.
-        #expect(says(Array(repeating: look(inward: 0.3, higher: -0.12), count: 20), good: own()) == nil && says(Array(repeating: look(higher: -0.12), count: 20)) == nil)
+        for inward in [-0.6, -0.25, 0.25, 0.6] { #expect(says(Array(repeating: look(inward: inward), count: 20), known: look()) == nil) }
+        #expect(says(Array(repeating: look(head: -0.4, upperArm: 18), count: 20), known: look()) == nil)
+        // A slouch is one from any place.
+        #expect(says(Array(repeating: look(inward: 0.4, higher: -0.08), count: 6), known: look()) == .sitTaller)
         // Scratching one's head is not typing with the forearms up.
-        #expect(says(Array(repeating: look(upperArm: 60, forearm: 80), count: 20), good: own()) == nil)
-        // The angles still count there.
-        #expect(says(Array(repeating: look(head: 0.3, inward: 0.3), count: 20), good: own()) == .headBack)
+        #expect(says(Array(repeating: look(upperArm: 60, forearm: 80), count: 20), known: look()) == nil)
+    }
+
+    /// Breaks when it speaks of slouching before it knows them, learns a slouch as normal, or a lowered chair goes on being one.
+    @Test func howTallTheySitIsLearned() {
+        let well = look(), low = look(neck: 0.64, higher: -0.14)
+        func many(_ one: SeatLook, _ count: Int) -> [SeatLook] { Array(repeating: one, count: count) }
+        #expect(says(many(well, 5) + many(low, 5)) == nil)
+        // However long it lasts; and the neck, longer in it, is not then missed on sitting tall again.
+        #expect(says(many(well, 15) + many(low, 300)) == .sitTaller && says(many(well, 15) + many(low, 300) + many(well, 10)) == nil)
+        // Taller than ever, the new height counts once it has been held, not for a stretch.
+        let taller = look(higher: 0.1)
+        #expect(says(many(well, 15) + many(taller, 5) + many(well, 6)) == nil && says(many(well, 15) + many(taller, 16) + many(well, 16)) == .sitTaller)
+        #expect(says(many(well, 15) + many(look(higher: -0.5), 40)) == nil)
+        // Nothing is known of it, which is not the same as being right.
+        var judge = SeatJudge(camera: .right)
+        #expect(judge.add(well, ms: 0)[.sitTaller] == nil && judge.off(well)[.shouldersDown] == nil)
     }
 
     @Test func itHasToLastAndGoesOnceItIsRight() {
@@ -51,10 +64,11 @@ struct SeatCueTests {
         // Just inside its slack it stays; inside the range it goes.
         #expect(says([ahead, ahead, ahead, look(head: 0.16)]) == .headBack && says([ahead, ahead, ahead, look(head: 0.14)]) == nil)
         // Two short ones with the person out of sight between them are not one long one.
-        var cue = SeatCue(camera: .right)
-        for t in [0.0, 2, 20, 22] { cue.add(ahead, ms: t * 1000) }
+        var cue = SeatCue()
+        let off = SeatJudge(camera: .right).off(ahead)
+        for t in [0.0, 2, 20, 22] { cue.add(off, ms: t * 1000) }
         #expect(cue.now == nil)
-        cue.add(ahead, ms: 24_000)
+        cue.add(off, ms: 24_000)
         #expect(cue.now == .headBack && cue.times == [.headBack: 1])
         cue.lost()
         #expect(cue.now == nil)
@@ -96,29 +110,14 @@ struct SeatCueTests {
         let shown = try #require(GoodSeat.shown(looks(nil, moved(1)) + looks(.leaning, moved(1, inward: 0.12)) + looks(.slouching, moved(1, ear: 0.5, shoulder: 0.4)) + looks(.shouldersUp, moved(1)), camera: .right))
         #expect(shown.unclear == [.shouldersUp] && shown.good.view == moved(1))
         #expect(shown.good.limit(.leaning) < GoodSeat.usual[.leaning]! && shown.good.limit(.slouching) == GoodSeat.usual[.slouching])
-        #expect(shown.good.holds(hand: [0.61, 0.4]) && !shown.good.holds(hand: [0.65, 0.4]))
         #expect(GoodSeat.shown(looks(.leaning, moved(1)), camera: .right) == nil)
     }
 
-    /// Breaks when sitting taller than the shown position, or an ear only guessed at under a headset's band, is called raised shoulders or a head ahead.
-    @Test func sittingTallerOrAHiddenEarIsNoFault() {
-        func says(_ look: SeatLook, shownWith: Double? = nil) -> SeatFix? {
-            var good = own()
-            good.earSureness = shownWith
-            return self.says(Array(repeating: look, count: 9), good: good)
-        }
-        #expect(says(look(neck: 0.5, higher: 0.08)) == .shouldersDown && says(look(neck: 0.53, higher: 0.13)) == nil && says(look(ear: 0.7, neck: 0.5, higher: 0.08)) == nil)
-        // Shown with the headset on, the ear is as good as it was then.
-        #expect(says(look(ear: 0.7, neck: 0.5, higher: 0.08), shownWith: 0.72) == .shouldersDown)
-        #expect(says(look(head: 0.3, ear: 0.6)) == nil && says(look(upperArm: -12, ear: 0.6)) == .moveBack)
-    }
-
-    /// Breaks when a saved position is used on a picture at another zoom.
-    @Test func aPositionIsForOneLensAndZoom() {
-        var good = own()
-        let aimed = CaptureSettings(arguments: ["-lens", "ultraWide", "-zoom", "1.3"])
-        #expect(good.fits(aimed))
-        (good.lens, good.zoom) = (aimed.lens, aimed.zoom)
-        #expect(good.fits(aimed) && !good.fits(CaptureSettings(arguments: ["-lens", "ultraWide", "-zoom", "1"])) && !good.fits(CaptureSettings(arguments: ["-zoom", "1.3"])))
+    /// Breaks when an ear only guessed at, as under a headset's band, is called raised shoulders or a head ahead.
+    @Test func aHiddenEarIsNoFault() {
+        #expect(says(Array(repeating: look(ear: 0.55, neck: 0.5, higher: 0.08), count: 9), known: look()) == nil && says(Array(repeating: look(head: 0.3, ear: 0.55), count: 9)) == nil)
+        #expect(says(Array(repeating: look(upperArm: -14, ear: 0.55), count: 9)) == .moveBack)
+        // Hair over it the whole time: as good as it was when their height was learned.
+        #expect(says(Array(repeating: look(ear: 0.7, higher: -0.08), count: 6), known: look(ear: 0.72)) == .sitTaller)
     }
 }

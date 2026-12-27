@@ -270,6 +270,8 @@ final class Station {
     var seatShown: SeatFix?
     /// How far off each part is while an activity watches; nil otherwise.
     var seatMarks: [SeatFix: Double]?
+    /// With what it has learned of how tall they sit, in the activity now or the last one.
+    @ObservationIgnored var seatJudge: SeatJudge?
     /// Someone is showing how they sit (SeatShow.swift): what to do now.
     var seatPrompt: String?
     var seatStep = ""
@@ -596,7 +598,7 @@ final class Station {
                         let body = await Task.detached(priority: .userInitiated) { BodyPoints(jpeg: picture.jpeg, camera: role) }.value
                         guard row?.connected == true else { return }
                         row?.body = body
-                        row?.marks.add(body, wristUp: body?.wristUpDegrees(hands: (picture.hands ?? []).map(\.landmarks), camera: role), camera: role)
+                        row?.marks.add(body, camera: role)
                         // A headset hides the ear.
                         if let self, lessonRun != nil, introPrompt == nil, !wearsHeadset, let down = body?.headDown { looksDown.add(down) }
                     }

@@ -1,9 +1,9 @@
 /// The angles on the live side picture, and whether each is right: over the last two seconds or so, since a single look at the head wanders by 5 degrees
-/// and one at the wrist has jumped by 40 with nobody moving. Stricter about the head than the figure, which speaks up while someone types.
+/// with nobody moving. Not the wrist, which the camera does not measure well enough (SeatGuide.Target). Stricter about the head than the figure, which speaks up while someone types.
 public struct SeatMarks: Equatable, Sendable {
     public enum Part: CaseIterable, Sendable {
-        /// Degrees from straight above the shoulder, from hanging, the bend itself, from level, and from straight.
-        case head, upperArm, elbow, forearm, wrist
+        /// Degrees from straight above the shoulder, from hanging, the bend itself, and from level.
+        case head, upperArm, elbow, forearm
 
         var target: SeatGuide.Target {
             switch self {
@@ -11,13 +11,11 @@ public struct SeatMarks: Equatable, Sendable {
             case .upperArm: .upperArm
             case .elbow: .elbow
             case .forearm: .forearm
-            case .wrist: .wrist
             }
         }
 
-        /// Past its range by this much before it is called wrong; back inside the range it is right again. The camera was mostly within 7 degrees of a
-        /// worn headset at the wrist, at 226 moments of one day (December 27).
-        var slack: Double { self == .wrist ? 5 : self == .head ? 2 : 3 }
+        /// Past its range by this much before it is called wrong; back inside the range it is right again.
+        var slack: Double { self == .head ? 2 : 3 }
     }
 
     public enum Side: Equatable, Sendable { case right, over, under }
@@ -30,9 +28,9 @@ public struct SeatMarks: Equatable, Sendable {
 
     public init() {}
 
-    public mutating func add(_ body: BodyPoints?, wristUp: Double?, camera: CameraRole) {
+    public mutating func add(_ body: BodyPoints?, camera: CameraRole) {
         for part in Part.allCases {
-            var value = body.flatMap { SeatGuide.measure(part.target, $0, wristUp: wristUp, camera: camera) }
+            var value = body.flatMap { SeatGuide.measure(part.target, $0, camera: camera) }
             // Behind hair or a headset's band the ear is a guess.
             if part == .head, (body?.earSureness ?? 0) < BodyPoints.earGuessed { value = nil }
             var values = latest[part] ?? []

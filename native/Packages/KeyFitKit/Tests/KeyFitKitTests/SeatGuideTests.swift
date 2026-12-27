@@ -13,10 +13,10 @@ struct SeatGuideTests {
     }
 
     /// Looks five times a second for `seconds`; true when it moved on.
-    private func hold(_ guide: inout SeatGuide, _ body: BodyPoints, wrist: Double? = 5, from: inout Double, seconds: Double = 2.4) -> Bool {
+    private func hold(_ guide: inout SeatGuide, _ body: BodyPoints, from: inout Double, seconds: Double = 2.4) -> Bool {
         for _ in 0 ..< Int(seconds * 5) {
             from += 200
-            if guide.add(body, wristUp: wrist, ms: from) { return true }
+            if guide.add(body, ms: from) { return true }
         }
         return false
     }
@@ -32,7 +32,7 @@ struct SeatGuideTests {
         #expect(hold(&guide, body(camera), from: &ms) && guide.target == .upperArm)
         #expect(hold(&guide, body(camera), from: &ms) && guide.target == .elbow)
         // From here on only with the hands on the keys: held in the air it never counts.
-        for next in [SeatGuide.Target.forearm, .wrist, nil] {
+        for next in [SeatGuide.Target.forearm, nil] {
             #expect(!hold(&guide, body(camera), from: &ms))
             #expect(guide.tap(ms: ms) && guide.target == next)
         }
@@ -77,32 +77,24 @@ struct SeatGuideTests {
         }
     }
 
-    /// Breaks when a bent wrist is answered by asking for the hand to be held differently, a lifted shoulder passes, or a change of height goes
-    /// unchecked. The first numbers are from someone whose keys were too high for his chair.
-    @Test func aBentWristIsTheFurnitures() throws {
+    /// Breaks when keys at the wrong height are answered by asking for the arms to be held differently, a lifted shoulder passes, or a change of height goes
+    /// unchecked.
+    @Test func theHeightIsTheFurnitures() throws {
         var guide = SeatGuide(camera: .right), ms = 0.0
         guide.confirm()
         _ = hold(&guide, body(.right), from: &ms)
         _ = hold(&guide, body(.right), from: &ms)
         _ = hold(&guide, body(.right, up: 0.12), from: &ms)
-        _ = hold(&guide, body(.right), from: &ms)
-        _ = hold(&guide, body(.right), from: &ms)
-        for _ in 0 ..< 2 {
-            _ = hold(&guide, body(.right), from: &ms)
-            _ = guide.tap(ms: ms)
-        }
-        #expect(guide.target == .wrist)
-        _ = hold(&guide, body(.right), wrist: 30, from: &ms)
-        #expect(!guide.tap(ms: ms) && guide.hint.hasPrefix("Lower the desk or raise your chair, about 2 cm"))
-        // Straight, but with the shoulders up.
-        _ = hold(&guide, body(.right, up: 0.1), wrist: 0, from: &ms)
+        for _ in 0 ..< 3 { _ = hold(&guide, body(.right), from: &ms) }
+        _ = guide.tap(ms: ms)
+        #expect(guide.target == .forearm)
+        _ = hold(&guide, body(.right, bend: 75), from: &ms)
+        #expect(!guide.tap(ms: ms) && guide.hint.hasPrefix("Lower the desk or raise your chair, about 4 cm"))
+        // Level, but with the shoulders up.
+        _ = hold(&guide, body(.right, up: 0.1), from: &ms)
         #expect(!guide.tap(ms: ms) && guide.hint == "Let your shoulders drop.")
-        // One odd look among steady ones changes nothing.
-        _ = hold(&guide, body(.right), wrist: 0, from: &ms)
-        _ = guide.add(body(.right), wristUp: 45, ms: ms + 200)
-        #expect(guide.inRange)
         // The chair went up and took the elbow with it: that step comes back.
-        _ = hold(&guide, body(.right, bend: 80), wrist: 0, from: &ms)
+        _ = hold(&guide, body(.right, bend: 87), from: &ms)
         #expect(guide.tap(ms: ms) && guide.target == .elbow)
     }
 }

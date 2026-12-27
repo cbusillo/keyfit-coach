@@ -87,8 +87,8 @@ extension Station {
             }
             lastMs = taken
             keepPicture(row, why: "clip", every: 190)
-            let seatValue = SeatGuide.measure(target, body, wristUp: body.wristUpDegrees(hands: row.pictureHands.map(\.landmarks), camera: role), camera: role)
-            let reached = seatGuide?.add(body, wristUp: body.wristUpDegrees(hands: row.pictureHands.map(\.landmarks), camera: role), ms: taken) == true
+            let seatValue = SeatGuide.measure(target, body, camera: role)
+            let reached = seatGuide?.add(body, ms: taken) == true
             seatStep = ""
             if reached { keepPicture(row, why: "matched", numbers: seatValue.map { ["value": $0] } ?? [:], says: target.rawValue) }
             if reached || seatTapped {

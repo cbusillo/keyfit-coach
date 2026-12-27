@@ -5,13 +5,12 @@ import SwiftUI
 /// the shoulders are raised, and is grey while that is not known.
 public struct SeatOverlay: View {
     let body_: BodyPoints
-    let hand: [[Double]]?
     let camera: CameraRole
     let marks: SeatMarks
     let off: [SeatFix: Double]
 
-    public init(body: BodyPoints, hand: [[Double]]?, camera: CameraRole, marks: SeatMarks, off: [SeatFix: Double] = [:]) {
-        (body_, self.hand, self.camera, self.marks, self.off) = (body, hand, camera, marks, off)
+    public init(body: BodyPoints, camera: CameraRole, marks: SeatMarks, off: [SeatFix: Double] = [:]) {
+        (body_, self.camera, self.marks, self.off) = (body, camera, marks, off)
     }
 
     private func color(_ part: SeatMarks.Part) -> Color { marks.sides[part].map { $0 == .right ? .green : .orange } ?? .gray }
@@ -53,24 +52,10 @@ public struct SeatOverlay: View {
             line(at[.ear], at[.shoulder], color(.head))
             line(at[.shoulder], at[.elbow], color(.upperArm))
             line(at[.elbow], at[.wrist], color(.forearm))
-            if let hand, hand.count == 21 {
-                let points = hand.map { CGPoint(x: $0[0] * area.width, y: $0[1] * area.height) }, side = marks.sides[.wrist]
-                line(points[0], points[9], color(.wrist))
-                number(.wrist, CGPoint(x: middle(points[0], points[9]).x, y: min(points[0].y, points[9].y) - size * 1.2))
-                // Put right with the furniture, never by holding the hand differently: so the keys get the arrow, not the hand.
-                if let side, side != .right {
-                    let tips = [8, 12, 16, 20].map { points[$0] }, keys = CGPoint(x: tips.map(\.x).reduce(0, +) / 4 + forward * 46, y: tips.map(\.y).max()! + 8)
-                    let board = Path(roundedRect: CGRect(x: keys.x - 32, y: keys.y - 7, width: 64, height: 14), cornerRadius: 4)
-                    context.fill(board, with: .color(.orange))
-                    context.stroke(board, with: .color(.black.opacity(0.35)), lineWidth: 1.5)
-                    for x in stride(from: -23.0, through: 23, by: 11.5) { context.fill(Path(CGRect(x: keys.x + x - 3.5, y: keys.y - 3.5, width: 7, height: 7)), with: .color(.black.opacity(0.55))) }
-                    arrow(from: keys, CGPoint(x: 0, y: side == .over ? 1 : -1))
-                }
-            }
             dot(at[.ear], color(.head))
             dot(at[.shoulder], height != nil ? .orange : off[.sitTaller] == nil || off[.shouldersDown] == nil ? .gray : .green)
             dot(at[.elbow], color(.elbow))
-            dot(at[.wrist], color(.wrist))
+            dot(at[.wrist], color(.forearm))
             // Behind the back and under the arm, clear of the body's own lines.
             if let ear = at[.ear], let shoulder = at[.shoulder] { number(.head, CGPoint(x: min(ear.x, shoulder.x) * (forward > 0 ? 1 : 0) + max(ear.x, shoulder.x) * (forward > 0 ? 0 : 1) - forward * size * 1.9, y: middle(ear, shoulder).y)) }
             if let shoulder = at[.shoulder], let elbow = at[.elbow] {

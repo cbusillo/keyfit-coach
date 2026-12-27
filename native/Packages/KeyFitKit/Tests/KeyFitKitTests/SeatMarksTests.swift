@@ -14,23 +14,21 @@ struct SeatMarksTests {
 
     @Test(arguments: [CameraRole.left, .right]) func eachAngleIsTheOneDrawn(camera: CameraRole) throws {
         var marks = SeatMarks()
-        for _ in 0 ..< 10 { marks.add(body(camera, head: -4, upperArm: 15, forearm: 2), wristUp: 7, camera: camera) }
-        for (part, degrees) in [(SeatMarks.Part.head, -4.0), (.upperArm, 15), (.elbow, 103), (.forearm, 2), (.wrist, 7)] { #expect(abs(try #require(marks.degrees[part]) - degrees) < 0.01) }
-        #expect(marks.sides.values.allSatisfy { $0 == .right } && marks.sides.count == 5)
+        for _ in 0 ..< 10 { marks.add(body(camera, head: -4, upperArm: 15, forearm: 2), camera: camera) }
+        for (part, degrees) in [(SeatMarks.Part.head, -4.0), (.upperArm, 15), (.elbow, 103), (.forearm, 2)] { #expect(abs(try #require(marks.degrees[part]) - degrees) < 0.01) }
+        #expect(marks.sides.values.allSatisfy { $0 == .right } && marks.sides.count == 4)
     }
 
     @Test func aColorNeedsAMoment() {
         var marks = SeatMarks()
-        func after(_ head: Double, _ looks: Int, ear: Double = 0.85, wrist: Double? = 0) -> SeatMarks.Side? {
-            for _ in 0 ..< looks { marks.add(body(.right, head: head, ear: ear), wristUp: wrist, camera: .right) }
+        func after(_ head: Double, _ looks: Int, ear: Double = 0.85) -> SeatMarks.Side? {
+            for _ in 0 ..< looks { marks.add(body(.right, head: head, ear: ear), camera: .right) }
             return marks.sides[.head]
         }
         #expect(after(5, 3) == nil && after(5, 30) == .right && after(40, 3) == .right)
         // Just past its range it stays what it was, from either side.
         #expect(after(11, 40) == .right && after(14, 40) == .over && after(11, 40) == .over && after(9, 40) == .right && after(-20, 40) == .right)
-        // A hidden ear, or a hand out of sight, is grey, never green.
-        #expect(after(5, 40, ear: 0.5, wrist: nil) == nil && marks.degrees[.head] == nil && marks.sides[.wrist] == nil && marks.sides[.elbow] == .right)
-        _ = after(5, 40, wrist: 22)
-        #expect(marks.sides[.wrist] == .over)
+        // A hidden ear is grey, never green.
+        #expect(after(5, 40, ear: 0.5) == nil && marks.degrees[.head] == nil && marks.sides[.elbow] == .right)
     }
 }

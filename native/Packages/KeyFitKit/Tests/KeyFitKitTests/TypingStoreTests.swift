@@ -9,7 +9,14 @@ struct TypingStoreTests {
     private var counts: URL { root.appendingPathComponent("typing-counts.json") }
     private let key = SymmetricKey(size: .bits256)
 
-    private func store() throws -> TypingStore { try TypingStore(counts: counts, folder: root.appendingPathComponent("log"), key: key) }
+    /// The one before lets go of its lock on its own queue, a moment after its last work.
+    private func store(key other: SymmetricKey? = nil, waits: Bool = true) throws -> TypingStore {
+        for _ in 0 ..< (waits ? 40 : 0) {
+            if let store = try? TypingStore(counts: counts, folder: root.appendingPathComponent("log"), key: other ?? key) { return store }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        return try TypingStore(counts: counts, folder: root.appendingPathComponent("log"), key: other ?? key)
+    }
     private func logs() throws -> [URL] { try FileManager.default.contentsOfDirectory(at: root.appendingPathComponent("log"), includingPropertiesForKeys: nil) }
     private func saved() throws -> [String: [String: TypingSlips]] { try JSONDecoder().decode([String: [String: TypingSlips]].self, from: Data(contentsOf: counts)) }
 
@@ -69,7 +76,7 @@ struct TypingStoreTests {
             first.add(typed(minutesAgo: 0))
             first.settle()
             // Two at once would undo each other.
-            #expect(throws: TypingStore.Failure.self) { try store() }
+            #expect(throws: TypingStore.Failure.self) { try store(waits: false) }
         }
         let file = try #require(logs().first), whole = try Data(contentsOf: file)
         try whole.dropLast(7).write(to: file)
@@ -81,7 +88,7 @@ struct TypingStoreTests {
         #expect(try TypingLog.open(Data(contentsOf: file), key: key).count == 6)
 
         let other = SymmetricKey(size: .bits256)
-        let third = try TypingStore(counts: counts, folder: root.appendingPathComponent("log"), key: other)
+        let third = try store(key: other)
         third.add(typed(minutesAgo: 0))
         third.settle()
         #expect(try TypingLog.open(Data(contentsOf: file), key: other).count == 3)
