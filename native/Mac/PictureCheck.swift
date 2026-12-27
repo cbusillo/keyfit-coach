@@ -99,8 +99,9 @@ struct PictureCheckView: View {
 
     var body: some View {
         HStack {
-            Toggle("Save pictures for checking", isOn: $station.savesPictures)
-            Text("On this Mac, for two weeks.").foregroundStyle(.secondary)
+            Toggle("Save pictures for checking", isOn: $station.savesPictures).toggleStyle(.switch)
+            // In words as well: a switch left off was missed.
+            Text(station.savesPictures ? "On. Kept on this Mac for two weeks." : "Off. No pictures are saved.").foregroundStyle(station.savesPictures ? .orange : .secondary)
             Spacer()
             Button("Show the latest") { station.makeSheets(nil, show: true) }
         }

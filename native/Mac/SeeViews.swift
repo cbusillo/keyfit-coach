@@ -160,6 +160,7 @@ struct CamerasView: View {
                     Stepper("Chair back leans \(Int(station.chairLean))°", value: Bindable(station).chairLean, in: 0 ... 35, step: 1).fixedSize()
                 }
             }
+            PictureCheckView(station: station)
             if station.rows.isEmpty {
                 Text("No camera approved yet. Connect an iPhone or iPad, then use Look for devices at the top.").foregroundStyle(.secondary)
             }

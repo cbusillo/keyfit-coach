@@ -58,6 +58,8 @@ struct StationView: View {
             })) { CamerasView(station: station).padding(.top, 8) } label: {
                 HStack(spacing: 16) {
                     Text("Cameras")
+                    // Seen with the section closed too.
+                    if station.savesPictures { Label("Saving pictures", systemImage: "camera.fill").font(.body).foregroundStyle(.orange) }
                     // On the heading's own line, so it moves nothing.
                     ForEach(station.rows.filter(\.connected).compactMap { $0.battery.warning($0.key.name) }, id: \.self) { Text($0).font(.body).foregroundStyle(.red) }
                     ForEach(station.rows.compactMap(\.asks), id: \.self) { Text($0).font(.body) }
@@ -76,12 +78,7 @@ struct StationView: View {
             .font(.headline)
             DisclosureGroup(isExpanded: Binding(
                 get: { showsTools || station.thumbRun != nil }, set: { showsTools = $0 }
-            )) { tools.padding(.top, 8) } label: {
-                HStack(spacing: 16) {
-                    Text("Progress and tests")
-                    if station.savesPictures { Label("Saving pictures", systemImage: "camera.fill").font(.body).foregroundStyle(.secondary) }
-                }
-            }
+            )) { tools.padding(.top, 8) } label: { Text("Progress and tests") }
             .font(.headline)
             if !station.notice.isEmpty { Text(station.notice).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled) }
         }
@@ -128,7 +125,6 @@ struct StationView: View {
             TypingHistoryView(station: station)
             ThumbTestView(station: station)
             LightTestView(station: station)
-            PictureCheckView(station: station)
             if let report = station.report { ReportView(report: report) }
         }
         .font(.body)
