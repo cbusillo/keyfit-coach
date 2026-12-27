@@ -13,6 +13,9 @@ final class RecentHands: @unchecked Sendable {
         var latestMacMs: Double?
         var world: [HandSides.Side: [ThumbHands.Frame]] = [:]
         var turn = ViewTurn()
+        /// Each forearm's turn while something is typed, a few times a second.
+        var twists: [HandSides.Side: [Double]] = [:]
+        var twistMs: [HandSides.Side: Double] = [:]
         var wrongWayUp = false
         var above: [(macMs: Double, hands: [HandSides.Side: [[Double]]])] = []
     }
@@ -33,6 +36,7 @@ final class RecentHands: @unchecked Sendable {
         lock.withLock {
             now.world = [:]
             now.above = []
+            now.twists = [:]
         }
     }
 
@@ -50,6 +54,10 @@ final class RecentHands: @unchecked Sendable {
                 now.seenMs[side] = arrivedMs
                 now.joints[side] = hand.world
                 guard let macMs, let world = hand.world else { continue }
+                if macMs - now.twistMs[side, default: 0] > 200, let forearm = hand.forearm, let twist = ForearmTwist(side: side, points: world, forearm: forearm) {
+                    now.twistMs[side] = macMs
+                    now.twists[side, default: []].append(twist.degrees)
+                }
                 now.world[side, default: []].append(ThumbHands.Frame(macMs: macMs, points: world, guessed: hand.inferred ?? []))
                 if now.world[side]!.count > 2 * Self.kept { now.world[side]!.removeFirst(Self.kept) }
             }
@@ -67,6 +75,9 @@ final class RecentHands: @unchecked Sendable {
             if now.above.count > 2 * Self.kept { now.above.removeFirst(Self.kept) }
         }
     }
+
+    /// Each forearm's usual turn since the last `forget`.
+    var twists: [HandSides.Side: ForearmTwist.Usual] { lock.withLock { now.twists.compactMapValues { ForearmTwist.Usual($0) } } }
 
     /// True once, when the picture has been seen to be the wrong way up.
     func takeWrongWayUp() -> Bool {
