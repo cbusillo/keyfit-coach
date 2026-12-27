@@ -222,7 +222,8 @@ final class Station {
     /// What to put right before a lesson, while it waits.
     var setupFix: SetupCheck.Fix?
     @ObservationIgnored var timesLeaned: Int?
-    @ObservationIgnored var stillsTask: Task<Void, Never>?
+    /// One for each device.
+    @ObservationIgnored var stillsTasks: [String: Task<Void, Never>] = [:]
     var activityNote = ""
     var nextStep = NextStep(activity: nil, title: "One moment", reason: "Waiting for the keyboard.")
     /// The wrist check while it runs (WristCheckRunner.swift): the pose, the line under it, and the hands drawn.
@@ -851,7 +852,7 @@ final class Station {
         case "posture/cue":
             showsPostureCue = query["on"] == "1"
         case "stills/stop":
-            stillsTask?.cancel()
+            stillsTasks.values.forEach { $0.cancel() }
         case "debug/picture":
             // One picture and the hands found in it, written to the given folder for an alignment check; the caller
             // deletes them right after. Never part of a session.

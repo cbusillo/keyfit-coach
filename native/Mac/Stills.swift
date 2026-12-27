@@ -6,8 +6,8 @@ import KeyFitKit
 extension Station {
     /// Until the activity under way, or the next to begin, has ended; or for `seconds` when there is none to follow. Never past 20 minutes.
     func keepStills(of row: DeviceRow, in folder: URL, every: Double, seconds: Double?) {
-        stillsTask?.cancel()
-        stillsTask = Task { [weak self] in
+        stillsTasks[row.id]?.cancel()
+        stillsTasks[row.id] = Task { [weak self] in
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             self?.askPictures(of: row, true)
             defer { self?.askPictures(of: row, false) }
