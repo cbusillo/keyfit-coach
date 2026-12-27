@@ -105,11 +105,9 @@ struct LEDVerdictPlaceTests {
     }
 }
 
-/// Breaks when a check swaps two keys of a map that was right, or no longer adds a key that had no light yet.
-@Test func aCheckNeverOverrulesTheKnownMap() {
-    let known = ["11,2": 65, "11,3": 71]
-    let settled = LEDCamera.settle(known: known, found: ["11,2": 71, "11,3": 65, "11,4": 77, "11,5": 65])
-    #expect(settled.map == ["11,2": 65, "11,3": 71, "11,4": 77])
-    #expect(settled.disagreements == ["11,2", "11,3"])
-    #expect(LEDCamera.settle(known: [:], found: known).map == known)
+/// Breaks when a check no longer names the keys whose light is not where it is wired.
+@Test func aCheckNamesOnlyKeysWithAnotherLight() {
+    let wired = ["11,2": 65, "11,3": 71, "11,4": 77]
+    #expect(LEDCamera.disagreements(wired: wired, found: ["11,2": 71, "11,3": 65, "11,4": 77]) == ["11,2", "11,3"])
+    #expect(LEDCamera.disagreements(wired: wired, found: ["11,4": 77]).isEmpty)
 }

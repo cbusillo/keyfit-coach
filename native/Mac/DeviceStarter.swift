@@ -109,7 +109,7 @@ extension Station {
     /// camera KeyFit turned on that nothing uses any more is turned off.
     func cameraReported(_ row: DeviceRow) {
         if row.role == .headset { return followHeadset() }
-        guard let status = row.camera else { return }
+        guard let status = row.camera, ledWatch?.device != row.key.name else { return }
         if status.startedHere == true { camerasOn.remove(row.id) }
         let used = row.role == .above && !preparing && currentActivity.map(usesPhone) ?? false
         if !status.running {

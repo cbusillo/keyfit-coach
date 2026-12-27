@@ -24,8 +24,9 @@ final class LEDSender: @unchecked Sendable {
     }
     private var blockedIndices: Set<Int> = []
 
-    func want(_ colors: [Int: Color]) {
-        let blocked = self.blocked
+    /// `all`: the faulty ones too, for someone trying them out by hand (LightTest.swift).
+    func want(_ colors: [Int: Color], all: Bool = false) {
+        let blocked = all ? [] : self.blocked
         let colors = LEDBudget.capped(colors.filter { !blocked.contains($0.key) })
         let start = lock.withLock { () -> Bool in
             wanted = colors
@@ -98,7 +99,7 @@ extension Station {
     /// Without a map there is nothing to mirror, so the LEDs are left as they are: clearing them here once wiped a
     /// lighting test the moment the screen changed.
     func updateLEDs() {
-        guard ledWatch == nil, !ledMap.isEmpty else { return }
+        guard ledWatch == nil, lightTest == nil, !ledMap.isEmpty else { return }
         guard ledsOn else {
             ledSender.want([:])
             return
@@ -126,25 +127,17 @@ extension Station {
         ledSender.want(colors)
     }
 
-    private var ledMapURLs: [URL] {
-        // The latest bring-up first, then the record in the repository.
-        [sessionsRoot.appendingPathComponent("leds.json"), firmwareRepository?.appendingPathComponent("firmware/leds.json")].compactMap { $0 }
-    }
-
     func loadLEDMap() {
         ledSender.onResult = { [weak self] note in Task { @MainActor in self?.ledNote = note } }
         // The build's faulty LEDs, from the bring-up pass or the record in the repository.
         let faultURLs = [sessionsRoot.appendingPathComponent("led-faults.json"), firmwareRepository?.appendingPathComponent("firmware/led-faults.json")]
         ledFaults = faultURLs.compactMap { $0 }.lazy.compactMap { try? JSONDecoder().decode(LEDFaults.self, from: Data(contentsOf: $0)) }.first
-        for url in ledMapURLs {
-            if let data = try? Data(contentsOf: url), let map = try? JSONDecoder().decode([String: Int].self, from: data) {
-                ledMap = map
-                ledNote = "\(map.count) keys have a mapped LED."
-                updateLEDs()
-                return
-            }
-        }
-        ledNote = "No LED map yet: run the mapping."
+        // From the wiring (gen_keymap.py), so no camera check can put a light at the wrong key.
+        guard let url = firmwareRepository?.appendingPathComponent("firmware/leds.json"),
+              let map = try? JSONDecoder().decode([String: Int].self, from: Data(contentsOf: url)) else { return ledNote = "No light map in the firmware folder." }
+        ledMap = map
+        ledNote = ""
+        updateLEDs()
     }
 
     func testLEDs(_ which: String) {

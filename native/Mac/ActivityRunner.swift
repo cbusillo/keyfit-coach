@@ -12,6 +12,11 @@ extension Station {
     /// keyfit://begin?activity=…; without one, whatever is next.
     func begin(_ wanted: Activity?) {
         guard !busy, activityTask == nil, let activity = wanted ?? nextStep.activity else { return }
+        guard ledWatch == nil else {
+            activityNote = "The light check is running. It takes about five minutes."
+            return
+        }
+        closeLightTest()
         if thumbRun != nil { stopThumbTest() }
         lessonStep = ""
         lessonResult = nil

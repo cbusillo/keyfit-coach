@@ -34,7 +34,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func applicationWillTerminate(_ notification: Notification) { station.typingRecorder.quit() }
+    func applicationWillTerminate(_ notification: Notification) {
+        station.typingRecorder.quit()
+        if station.lightTest != nil { try? ViaKeyboard.setLEDs([], allOffFirst: true) }
+    }
 }
 
 struct StationView: View {
@@ -117,13 +120,7 @@ struct StationView: View {
             LessonView(station: station)
             TypingHistoryView(station: station)
             ThumbTestView(station: station)
-            HStack {
-                Text(station.ledNote).font(.footnote).foregroundStyle(.secondary)
-                Spacer()
-                Button("Check every LED with the camera (about 5 minutes)") {
-                    Task { await station.runBringUp(device: "iPhone", build: station.ledFaults?.build ?? "unnamed", indices: Array(0 ..< LEDSender.count)) }
-                }
-            }
+            LightTestView(station: station)
             if let report = station.report { ReportView(report: report) }
         }
         .font(.body)

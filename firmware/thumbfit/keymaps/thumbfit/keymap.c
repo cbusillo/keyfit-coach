@@ -25,7 +25,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
     {KC_LGUI , KC_A    , KC_S    , KC_D    , KC_F    , KC_G    , XXXX    },
     {KC_TAB  , KC_Q    , KC_W    , KC_E    , KC_R    , KC_T    , XXXX    },
     {KC_ESC  , KC_1    , KC_2    , KC_3    , KC_4    , KC_5    , LT(_NAV, KC_SPC)},
-    {KC_ESC  , KC_LGUI , MO(_NAV), KC_LSFT , KC_TAB  , XXXX    , XXXX    },
+    {KC_ESC  , KC_LGUI , MO(_NAV), KC_LSFT , XXXX    , KC_TAB  , XXXX    },
     {XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    },
     {XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    },
     {XXXX    , KC_N    , KC_M    , KC_COMM , KC_DOT  , KC_SLSH , KC_RSFT },

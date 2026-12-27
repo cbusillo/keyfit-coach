@@ -5,10 +5,39 @@ import SwiftUI
 public struct KeyboardPictureView: View {
     let drawing: KeyboardDrawing
     let screen: TutorScreen
+    let onKey: ((String) -> Void)?
 
-    public init(drawing: KeyboardDrawing, screen: TutorScreen) {
+    /// `onKey` gets the key clicked, where the picture is there to choose from.
+    public init(drawing: KeyboardDrawing, screen: TutorScreen, onKey: ((String) -> Void)? = nil) {
         self.drawing = drawing
         self.screen = screen
+        self.onKey = onKey
+    }
+
+    /// Fits the drawing in a view. y grows toward the number row, which is up on screen.
+    struct Placing {
+        var scale, offsetX, offsetY, minX, maxY: Double
+
+        init(_ drawing: KeyboardDrawing, in size: CGSize) {
+            let points = drawing.keys.flatMap(\.points) + drawing.balls.flatMap { ball in
+                [[ball.center[0] - ball.radius, ball.center[1] - ball.radius], [ball.center[0] + ball.radius, ball.center[1] + ball.radius]]
+            }
+            minX = points.map { $0[0] }.min() ?? 0
+            maxY = points.map { $0[1] }.max() ?? 1
+            let maxX = points.map { $0[0] }.max() ?? 1, minY = points.map { $0[1] }.min() ?? 0
+            scale = min(size.width / (maxX - minX), size.height / (maxY - minY)) * 0.96
+            offsetX = (size.width - (maxX - minX) * scale) / 2
+            offsetY = (size.height - (maxY - minY) * scale) / 2
+        }
+
+        func at(_ p: [Double]) -> CGPoint { CGPoint(x: offsetX + (p[0] - minX) * scale, y: offsetY + (maxY - p[1]) * scale) }
+
+        func outline(_ key: KeyboardDrawing.DrawnKey) -> Path {
+            var outline = Path()
+            outline.addLines(key.points.map(at))
+            outline.closeSubpath()
+            return outline
+        }
     }
 
     /// The one color on a finished lesson's screen.
@@ -43,15 +72,7 @@ public struct KeyboardPictureView: View {
 
     public var body: some View {
         Canvas { context, size in
-            let points = drawing.keys.flatMap(\.points) + drawing.balls.flatMap { ball in
-                [[ball.center[0] - ball.radius, ball.center[1] - ball.radius], [ball.center[0] + ball.radius, ball.center[1] + ball.radius]]
-            }
-            let minX = points.map { $0[0] }.min() ?? 0, maxX = points.map { $0[0] }.max() ?? 1
-            let minY = points.map { $0[1] }.min() ?? 0, maxY = points.map { $0[1] }.max() ?? 1
-            let scale = min(size.width / (maxX - minX), size.height / (maxY - minY)) * 0.96
-            let offsetX = (size.width - (maxX - minX) * scale) / 2, offsetY = (size.height - (maxY - minY) * scale) / 2
-            // y grows toward the number row, which is up on screen.
-            func at(_ p: [Double]) -> CGPoint { CGPoint(x: offsetX + (p[0] - minX) * scale, y: offsetY + (maxY - p[1]) * scale) }
+            let placing = Placing(drawing, in: size), scale = placing.scale, at = placing.at
 
             for ball in drawing.balls {
                 let center = at(ball.center), radius = ball.radius * scale
@@ -61,9 +82,7 @@ public struct KeyboardPictureView: View {
             let missed = Set(screen.running ? [] : screen.result?.missedMost ?? [])
             let targets = Set(screen.targets).union(missed), dim = Set(screen.dimTargets), others = Set(screen.otherTargets), pressed = Set(screen.pressed)
             for key in drawing.keys {
-                var outline = Path()
-                outline.addLines(key.points.map(at))
-                outline.closeSubpath()
+                let outline = placing.outline(key)
                 let lit = screen.targetColors?[key.id].map { rgb in
                     Color(red: Double(rgb >> 16 & 0xFF) / 255, green: Double(rgb >> 8 & 0xFF) / 255, blue: Double(rgb & 0xFF) / 255)
                 } ?? (missed.contains(key.id) ? Self.missedColor : .orange)
@@ -79,6 +98,16 @@ public struct KeyboardPictureView: View {
                 }
                 if let label = screen.labels[key.id] {
                     draw(label, at: at(key.center), width: Self.width(key) * scale, onLit: targets.contains(key.id), context: &context)
+                }
+            }
+        }
+        .overlay {
+            if let onKey {
+                GeometryReader { area in
+                    Color.clear.contentShape(Rectangle()).onTapGesture { point in
+                        let placing = Placing(drawing, in: area.size)
+                        if let key = drawing.keys.first(where: { placing.outline($0).contains(point) }) { onKey(key.id) }
+                    }
                 }
             }
         }

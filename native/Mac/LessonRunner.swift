@@ -62,6 +62,7 @@ extension Station {
     /// keyfit://lesson/start, lesson/stop: a set of about six minutes over the stages open now.
     func startLesson() {
         guard thumbRun == nil, !busy else { return }
+        closeLightTest()
         typingResult = nil
         holdResult = ""
         arrowResult = ""

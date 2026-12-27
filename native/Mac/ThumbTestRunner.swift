@@ -182,7 +182,10 @@ extension Station {
                   fields["purpose"] as? String == "measure",
                   layout == nil || fields["layout"] as? String == layout
             else { return nil }
-            return try? JSONDecoder().decode(ThumbTest.Trial.self, from: data)
+            guard var trial = try? JSONDecoder().decode(ThumbTest.Trial.self, from: data) else { return nil }
+            // The same key by where it is: its place in the matrix can change, as Tab's did on December 26.
+            if let now = drawing?.keys.first(where: { $0.side == trial.target.side && $0.angle == trial.target.angle }) { trial.target.key = now.id }
+            return trial
         }
     }
 }
