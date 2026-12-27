@@ -31,8 +31,6 @@ final class DeviceRow: @MainActor Identifiable {
     var pictureHands: [TrackedHand] = []
     /// How long after its capture the current picture reached the Mac, by the link's clock.
     var pictureDelayMs: Double?
-    /// Variance of the Laplacian of the preview picture, to compare with the camera's own measure at that width.
-    var pictureSharpness: Double?
     /// Which side of this camera's picture holds the right hand; set on the Mac once per fixture.
     var handSides: HandSides? { didSet { recent.set(role: role, sides: handSides) } }
     var clock: ClockEstimator.Estimate?
@@ -506,7 +504,6 @@ final class Station {
                 }
             case let .picture(picture):
                 let delay = clock.map { received - (picture.wallMs - $0.offsetMs) }
-                let sharpness = PictureSharpness.of(jpeg: picture.jpeg)
                 Task { @MainActor [weak row] in
                     // Set together, so the joints drawn are the ones in this very picture.
                     if let role = row?.role, !role.watchesHands {
@@ -516,7 +513,6 @@ final class Station {
                     row?.pictureMacMs = delay.map { received - $0 }
                     row?.pictureHands = picture.hands ?? []
                     row?.pictureDelayMs = delay
-                    row?.pictureSharpness = sharpness
                 }
             case let .finger(call):
                 let macMs = clock.map { call.wallMs - $0.offsetMs } ?? received
@@ -940,7 +936,7 @@ final class Station {
                 fields["focus"] = [
                     "mode": stats.focusMode ?? "?", "lensPosition": lens, "minimumFocusMm": stats.minimumFocusMm ?? -1,
                     "sharpness": stats.sharpness ?? -1, "sharpnessAtPreviewWidth": stats.sharpnessAtPreviewWidth ?? -1,
-                    "handSharpness": stats.handSharpness ?? -1, "previewSharpness": row.pictureSharpness ?? -1,
+                    "handSharpness": stats.handSharpness ?? -1,
                     "previewBytes": row.picture?.count ?? 0,
                 ] as [String: Any]
             }

@@ -30,7 +30,8 @@ build_mac() {
 
 # Copies the built Mac app over the installed one and registers only that copy.
 install_mac() {
-    build_mac -allowProvisioningUpdates DEVELOPMENT_TEAM="$(team)"
+    # Optimized: unoptimized, reading the devices' frames took a whole core and the pictures fell a second behind.
+    build_mac -allowProvisioningUpdates DEVELOPMENT_TEAM="$(team)" SWIFT_OPTIMIZATION_LEVEL=-O SWIFT_COMPILATION_MODE=wholemodule
     mkdir -p "$(dirname "$installed")"
     rsync -a --delete "$derived/Build/Products/Debug/KeyFit.app/" "$installed/"
     "$lsregister" -f "$installed"
