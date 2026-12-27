@@ -6,9 +6,11 @@ import KeyFitKit
 /// `seat-examples.jsonl`.
 extension Station {
     private static let seatSteps: [(words: String, seat: Seat?)] = [
-        ("Good. Stay like that.", nil), ("Now slouch.", .slouching), ("Sit back up.", nil), ("Lean in.", .leaning), ("Sit back again.", nil), ("Shoulders up.", .shouldersUp), ("Let them drop.", nil),
+        ("Good. Stay just like that.", nil), ("Now slouch.", .slouching), ("Sit tall again.", nil), ("Lean in.", .leaning), ("Sit tall again.", nil), ("Shoulders up.", .shouldersUp), ("Let them drop.", nil),
     ]
     private static let stepMs = 6000.0
+    /// Clearly not sitting well, in upper arms; how many looks of it are enough, about three seconds; and when to go on without it.
+    private static let seenFrom = 0.045, enoughLooks = 15, longestMs = 20_000.0
     /// Moving into it.
     private static let settleMs = 2500.0
 
@@ -108,11 +110,20 @@ extension Station {
             seatStep = ""
             seatSound()
             let began = Self.nowMs
-            while Self.nowMs - began < Self.stepMs, !Task.isCancelled {
+            // A way of sitting waits until it is seen, and is then held a moment: on a clock, "lean in" once went by with the person still upright.
+            let well = SideView.middle(looks.filter { $0.seat == nil }.map(\.view))
+            var seen = 0
+            while !Task.isCancelled, step.seat == nil ? Self.nowMs - began < Self.stepMs : seen < Self.enoughLooks && Self.nowMs - began < Self.longestMs {
                 try? await Task.sleep(for: .milliseconds(100))
+                if step.seat != nil, seen == 0, Self.nowMs - began > 4000 { seatStep = "A little more, so the camera can see it." }
                 guard let taken = row.pictureMacMs, taken > lastMs, taken - began > Self.settleMs, let body = row.body,
                       let view = SideView(body), let hand = Self.hand(body) else { continue }
                 lastMs = taken
+                if let seat = step.seat, let well {
+                    guard SeatOff(view, from: well, camera: role)[seat] >= Self.seenFrom else { continue }
+                    seen += 1
+                    seatStep = "Hold it."
+                }
                 looks.append((step.seat, view, hand))
                 if step.seat == nil, let sure = body.earSureness { ears.append(sure) }
                 keepPicture(row, why: "shown", every: 900, says: step.seat?.rawValue ?? "sitting well")
