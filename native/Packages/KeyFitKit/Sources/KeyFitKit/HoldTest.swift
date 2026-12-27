@@ -83,8 +83,10 @@ public enum HoldTest {
         /// The try has started from the home key, so its letter is on show and its time runs.
         public var ready: Bool { shownAt != nil }
 
-        /// The first key has taken: tapped and up again, or held down now. Only then is the letter shown, for both keys alike, so a tap is a tap
-        /// and neither key's letter is seen earlier than the other's.
+        /// Whether the letter waits for the first key: only where one of the keys is tapped, so that a tap is a tap, and then for both alike. Two
+        /// held keys show the whole shortcut at once, as anyone knows it before they press it.
+        public var hidesLetter: Bool { question.choices.contains { !$0.held } }
+        /// The first key has taken: tapped and up again, or held down now.
         public var primed: Bool { ready && (current.map { $0.choice.held ? down.contains($0.choice.key) : tapped } ?? false) }
         /// A key to tap is still down.
         public var mustLetGo: Bool { ready && (current.map { !$0.choice.held && down.contains($0.choice.key) } ?? false) }
@@ -137,6 +139,15 @@ public enum HoldTest {
         public var steadyLetters: Int
         /// 0 or 1, or nil when neither is clearly better.
         public var winner: Int?
+    }
+
+    /// The middle time and the slips for some of the letters, by key: those typed by the finger that holds the first key, say, which an average over
+    /// all of them hides.
+    public static func part(_ trials: [Trial], letters: Set<String>) -> [(ms: Double, slips: Int, tries: Int)?] {
+        [0, 1].map { choice in
+            let some = trials.filter { $0.choice == choice && letters.contains($0.letter) }
+            return some.isEmpty ? nil : (some.map(\.ms).sorted()[some.count / 2], some.map(\.slips).reduce(0, +), some.count)
+        }
     }
 
     /// The second key wins when it is better on enough letters in time or wrist movement and not clearly worse in the

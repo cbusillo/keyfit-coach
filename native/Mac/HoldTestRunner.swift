@@ -92,7 +92,7 @@ extension Station {
             return trial
         }
         guard let verdict = HoldTest.verdict(trials) else { return }
-        holdResult = verdict.line(run.question)
+        holdResult = verdict.line(run.question) + sameFingerLine(run.question, trials)
         struct Row: Encodable {
             var question: HoldTest.Question
             var trials: [HoldTest.Trial]
@@ -102,7 +102,7 @@ extension Station {
               var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         fields["at"] = ISO8601DateFormatter().string(from: Date())
         fields["session"] = recorder?.folder.lastPathComponent ?? NSNull()
-        fields["rules"] = "from both home keys; letter shown once the first key has taken; a tap has to come up"
+        fields["rules"] = "from both home keys; " + (run.hidesLetter ? "letter shown once the first key has taken; a tap has to come up" : "whole shortcut shown from the start")
         append(fields, to: "hold-tests.jsonl")
     }
 
@@ -123,7 +123,7 @@ extension Station {
             dimTargets = [choice.key]
             setTargets([key])
         } else {
-            setTargets([choice.key])
+            setTargets([choice.key], others: run.hidesLetter ? [] : [key])
         }
     }
 
@@ -135,15 +135,30 @@ extension Station {
         guard run.ready else { return "Press both together, then let go. \(count)" }
         if run.mustLetGo { return "Let go." }
         if run.primed { return (run.slipped.map { "That was \(keyName($0)). " } ?? "") + "Now \(letter). " + count }
-        if let slip = run.slipped { return "That was \(keyName(slip))." }
+        if let slip = run.slipped { return !run.hidesLetter && slip == run.question.letters[letter] ? "\(keyName(choice.key)) first, and hold it." : "That was \(keyName(slip))." }
+        if !run.hidesLetter { return "Hold \(keyName(choice.key)), press \(letter). " + count }
         return (choice.held ? "Hold \(keyName(choice.key)). " : "Tap \(keyName(choice.key)) as Shift. ") + count
     }
 
     var holdPrompt: String? {
         guard let run = holdRun, let (choice, letter) = run.current else { return nil }
         guard run.ready else { return ([run.question.home, run.question.thumb].compactMap { $0 }).map(keyName).joined(separator: " + ") }
+        if !run.hidesLetter { return keyName(choice.key) + " + " + letter }
         // The letter comes once the first key has taken.
         return run.primed ? letter : keyName(choice.key)
+    }
+
+    /// The letters that need the finger already holding a finger key, on their own: with Command on the pinky those are Undo, Select all and Quit.
+    private func sameFingerLine(_ question: HoldTest.Question, _ trials: [HoldTest.Trial]) -> String {
+        for (i, choice) in question.choices.enumerated() where choice.held {
+            guard let key = drawing?.keys.first(where: { $0.id == choice.key }), key.angle == nil, let finger = finger(of: choice.key) else { continue }
+            let same = Set(question.letters.filter { letter in drawing?.keys.first { $0.id == letter.value }?.side == key.side && self.finger(of: letter.value) == finger }.keys)
+            let part = HoldTest.part(trials, letters: same)
+            guard !same.isEmpty, let own = part[i], let other = part[1 - i] else { continue }
+            return String(format: " %@, the same finger as %@: %.1f seconds, against %.1f with %@.", same.sorted().joined(separator: ", "), keyName(choice.key), own.ms / 1000, other.ms / 1000,
+                          keyName(question.choices[1 - i].key))
+        }
+        return ""
     }
 
     /// What the key says on the picture, without what holding it does.

@@ -117,4 +117,24 @@ struct HoldTestTests {
         #expect(run.primed && !run.mustLetGo)
         #expect(run.key(letter, pressed: true, at: 280) && run.trials.count == before + 1)
     }
+
+    /// Breaks when a shortcut with both keys held hides its letter, or one with a tapped key shows it early.
+    @Test func onlyATapHidesTheLetter() {
+        var random = SystemRandomNumberGenerator()
+        #expect(HoldTest.Run(question: question, using: &random).hidesLetter)
+        let held = HoldTest.Question(name: "Command", choices: [HoldTest.Choice(name: "Now", key: "now"), HoldTest.Choice(name: "Other", key: "other")], letters: question.letters, home: "home", thumb: "rest")
+        var run = HoldTest.Run(question: held, using: &random)
+        #expect(!run.hidesLetter)
+        start(&run, at: 0)
+        // Pressed and let go again, the held key is no slip, and does not pass for a tap.
+        _ = tap(&run, [run.current!.choice.key], from: 100)
+        let letter = held.letters[run.current!.letter]!
+        #expect(!tap(&run, [letter], from: 200) && run.trials.isEmpty)
+    }
+
+    /// Breaks when a few hard letters disappear in the average of them all.
+    @Test func someLettersAreReportedOnTheirOwn() throws {
+        let part = HoldTest.part(trials { c, i in c == 0 && i < 2 ? 3000 : 1000 }, letters: Set(question.letters.keys.sorted().prefix(2)))
+        #expect(try #require(part[0]).ms == 3000 && #require(part[1]).ms == 1000 && part[0]!.tries == 4)
+    }
 }
