@@ -99,7 +99,13 @@ struct CameraPictureView: View {
                             Canvas { context, _ in
                                 if row.role?.watchesHands ?? true {
                                     for tracked in row.pictureHands { draw(tracked, in: fit, context: &context) }
-                                } else if let body = row.body { drawBody(body, in: fit, context: &context) }
+                                } else if let body = row.body {
+                                    drawBody(body, in: fit, context: &context)
+                                    if let wrist = body.points[.wrist], let up = body.wristUpDegrees(hands: row.pictureHands.map(\.landmarks), camera: row.role ?? .right) {
+                                        let at = PictureGeometry.place(wrist, in: fit)
+                                        context.draw(Text("\(Int(up.rounded()))°").font(.headline.bold()).foregroundStyle(.white), at: CGPoint(x: at.x, y: at.y - 18))
+                                    }
+                                }
                             }
                         }
                     }

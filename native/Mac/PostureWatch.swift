@@ -27,7 +27,7 @@ extension Station {
             if introPrompt != nil {
                 if let taken = row.pictureMacMs, taken > lastPictureMs, Self.nowMs - taken < 2000 {
                     lastPictureMs = taken
-                    if let body = row.body { setup.add(body) }
+                    if let body = row.body { setup.add(body, wristUp: body.wristUpDegrees(hands: row.pictureHands.map(\.landmarks), camera: role)) }
                 }
                 if setupFix != setup.fix {
                     setupFix = setup.fix

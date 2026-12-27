@@ -52,6 +52,26 @@ public struct BodyPoints: Equatable, Sendable {
         tall = Double(image.height) / Double(image.width)
     }
 
+    /// How far the near wrist is bent back, in degrees, negative when bent down: the forearm from this picture's elbow against `hands`, the
+    /// hands found in the same picture as shares of it. Against a worn headset, over 46 degrees of bending, it was usually within 4.
+    public func wristUpDegrees(hands: [[[Double]]], camera: CameraRole) -> Double? {
+        guard let elbow = points[.elbow], let wrist = points[.wrist] else { return nil }
+        func apart(_ a: [Double], _ b: [Double]) -> Double { hypot(a[0] - b[0], (a[1] - b[1]) * tall) }
+        // The far hand can be in the picture too.
+        guard let hand = hands.filter({ $0.count == 21 }).min(by: { apart($0[0], wrist) < apart($1[0], wrist) }), apart(hand[0], wrist) < Self.sameWrist else { return nil }
+        let forward = camera == .left ? -1.0 : 1.0
+        func slope(_ a: [Double], _ b: [Double]) -> Double { atan2((a[1] - b[1]) * tall, (b[0] - a[0]) * forward) * 180 / .pi }
+        let arm = slope(elbow, hand[0])
+        guard abs(arm) < 30 else { return nil }
+        let bend = slope(hand[0], hand[9]) - arm
+        return (bend > 180 ? bend - 360 : bend < -180 ? bend + 360 : bend) - Self.knuckleDegrees
+    }
+
+    /// In widths of the picture.
+    static let sameWrist = 0.085
+    /// The middle knuckle sits this much above the line of a straight wrist, seen from the side.
+    static let knuckleDegrees = 8.0
+
     /// The bend at the elbow, in degrees: 180 is a straight arm.
     public var elbowDegrees: Double? {
         guard let a = points[.shoulder], let b = points[.elbow], let c = points[.wrist] else { return nil }

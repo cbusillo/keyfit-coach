@@ -35,4 +35,18 @@ struct LeanCueTests {
         #expect(abs(try #require(raised.elbowDegrees) - 45) < 0.01)
         #expect(BodyPoints(points: [.elbow: [0.4, 0.6]], tall: 0.5).elbowDegrees == nil)
     }
+
+    /// Breaks when a wrist bent up reads as down on one side, or the far hand is taken for the near one.
+    @Test(arguments: [CameraRole.left, .right]) func theWristsBendIsUpFromTheForearm(camera: CameraRole) throws {
+        let way = camera == .left ? -1.0 : 1.0
+        func hand(_ x: Double, up: Double) -> [[Double]] {
+            var points = [[Double]](repeating: [x, 0.5], count: 21)
+            let at = (up + BodyPoints.knuckleDegrees) * .pi / 180
+            points[9] = [x + way * 0.05 * cos(at), 0.5 - 0.05 * sin(at) / 0.5]
+            return points
+        }
+        let body = BodyPoints(points: [.elbow: [0.5, 0.5], .wrist: [0.5 + way * 0.2, 0.5]], tall: 0.5), near = 0.5 + way * 0.2
+        for up in [-10.0, 0, 25] { #expect(abs(try #require(body.wristUpDegrees(hands: [hand(near + way * 0.15, up: 60), hand(near, up: up)], camera: camera)) - up) < 0.1) }
+        #expect(body.wristUpDegrees(hands: [hand(near + way * 0.15, up: 0)], camera: camera) == nil)
+    }
 }
