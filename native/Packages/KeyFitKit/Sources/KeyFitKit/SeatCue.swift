@@ -51,6 +51,8 @@ public struct GoodSeat: Codable, Equatable, Sendable {
     public var limits: [String: Double]
     /// How sure the ear was then: a headset's band covers it.
     public var earSureness: Double?
+    /// Where the elbow was, across and down in widths of the picture; nil from before it was kept.
+    public var elbow: [Double]?
 
     /// Before anyone has shown anything. Leaning is from labelled pictures of two lessons; the others lie well outside how far someone sitting
     /// well strayed in them, 3 of 100 upper arms.

@@ -99,13 +99,16 @@ struct CameraPictureView: View {
                             Canvas { context, _ in
                                 if row.role?.watchesHands ?? true {
                                     for tracked in row.pictureHands { draw(tracked, in: fit, context: &context) }
-                                } else if let body = row.body {
+                                } else if let body = row.body, station.zones(for: row) == nil {
                                     drawBody(body, in: fit, context: &context)
                                     if let wrist = body.points[.wrist], let up = body.wristUpDegrees(hands: row.pictureHands.map(\.landmarks), camera: row.role ?? .right) {
                                         let at = PictureGeometry.place(wrist, in: fit)
                                         context.draw(Text("\(Int(up.rounded()))°").font(.headline.bold()).foregroundStyle(.white), at: CGPoint(x: at.x, y: at.y - 18))
                                     }
                                 }
+                            }
+                            if let body = row.body, let zones = station.zones(for: row) {
+                                SeatZonesOverlay(zones: zones, body: body, hand: station.nearHand(row)).frame(width: fit.width, height: fit.height).offset(x: fit.x, y: fit.y)
                             }
                         }
                     }
@@ -168,6 +171,7 @@ struct CamerasView: View {
                 ForEach(station.rows) { row in
                     VStack(alignment: .leading, spacing: 8) {
                         if row.role == .headset { HeadsetHandsView(row: row) } else { CameraPictureView(row: row, station: station) }
+                        if row.role?.watchesHands == false, station.goodSeat != nil { Toggle("Show my good position", isOn: Bindable(station).showsZones) }
                         DeviceView(row: row, station: station)
                     }
                 }

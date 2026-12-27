@@ -20,18 +20,26 @@ extension Station {
     var wearsHeadset: Bool { headsets.contains { $0.camera?.running == true } }
     private func goodSeatURL(headset: Bool) -> URL { sessionsRoot.appendingPathComponent(headset ? "good-seat-headset.json" : "good-seat.json") }
     /// Numbers only: where the joints were when the person was led into sitting well. Without one for the headset, the other serves.
-    var goodSeat: GoodSeat? {
-        (wearsHeadset ? [true, false] : [false]).lazy.compactMap { headset in
-                (try? Data(contentsOf: self.goodSeatURL(headset: headset))).flatMap { try? JSONDecoder().decode(GoodSeat.self, from: $0) }
-            }.first
+    var goodSeat: GoodSeat? { wearsHeadset ? seats[true] ?? seats[false] : seats[false] }
+
+    func loadSeats() {
+        for headset in [true, false] { seats[headset] = (try? Data(contentsOf: goodSeatURL(headset: headset))).flatMap { try? JSONDecoder().decode(GoodSeat.self, from: $0) } }
     }
 
     func save(_ seat: GoodSeat, headset: Bool) {
         if let data = try? JSONEncoder().encode(seat) { try? data.write(to: goodSeatURL(headset: headset), options: [.atomic]) }
+        seats[headset] = seat
+    }
+
+    /// The good zones for the live side picture; nil where they would mislead: while a position is being set, after the camera has moved, or in a headset
+    /// without a position of its own.
+    func zones(for row: DeviceRow) -> SeatZones? {
+        guard showsZones, seatPrompt == nil, !row.moved, canJudgeSeat, let good = goodSeat, let role = row.role, !role.watchesHands, let body = row.body else { return nil }
+        return SeatZones(good: good, camera: role, body: body, wristUp: body.wristUpDegrees(hands: row.pictureHands.map(\.landmarks), camera: role))
     }
 
     /// Nothing is said to someone in a headset until their position with it on is known: the other one corrected them wrongly.
-    var canJudgeSeat: Bool { !wearsHeadset || FileManager.default.fileExists(atPath: goodSeatURL(headset: true).path) }
+    var canJudgeSeat: Bool { !wearsHeadset || seats[true] != nil }
 
     /// Runs beside an activity until it is cancelled.
     func watchPosture() async {

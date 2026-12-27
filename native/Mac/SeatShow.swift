@@ -126,7 +126,7 @@ extension Station {
 
     private func watchShowing(_ row: DeviceRow, role: CameraRole) async {
         let steps = Self.seatSteps, run = ISO8601DateFormatter().string(from: Date())
-        var looks: [(seat: Seat?, view: SideView, hand: [Double])] = [], ears: [Double] = [], lastMs = 0.0
+        var looks: [(seat: Seat?, view: SideView, hand: [Double])] = [], ears: [Double] = [], elbows: [[Double]] = [], lastMs = 0.0
         for (i, step) in steps.enumerated() {
             if Task.isCancelled { return seatStep = "" }
             seatPrompt = step.words
@@ -156,17 +156,19 @@ extension Station {
                 }
                 looks.append((step.seat, view, hand))
                 if step.seat == nil, let sure = body.earSureness { ears.append(sure) }
-                keepPicture(row, why: "shown", every: 900, says: step.seat?.rawValue ?? "sitting well")
+                if step.seat == nil, let elbow = body.points[.elbow] { elbows.append([elbow[0], elbow[1] * body.tall]) }
+                if looks.count % 5 == 0 { keepPicture(row, why: "shown", says: step.seat?.rawValue ?? "sitting well") }
                 append(["run": run, "step": i, "seat": step.seat?.rawValue ?? "tall", "takenMs": taken, "hand": hand, "ear": view.ear, "shoulder": view.shoulder, "upperArm": view.upperArm,
                         "earDown": view.earDown, "shoulderDown": view.shoulderDown, "elbow": body.elbowDegrees ?? NSNull(), "forearm": body.forearmDegrees(camera: role) ?? NSNull()],
                        to: "seat-examples.jsonl")
             }
         }
         if Task.isCancelled { return seatStep = "" }
-        guard let (good, unclear) = GoodSeat.shown(looks, earSureness: ears.isEmpty ? nil : ears.sorted()[ears.count / 2], camera: role) else {
+        guard var (good, unclear) = GoodSeat.shown(looks, earSureness: ears.isEmpty ? nil : ears.sorted()[ears.count / 2], camera: role) else {
             seatStep = "The \(row.key.name) could not see you well enough. Nothing was saved."
             return
         }
+        if !elbows.isEmpty { good.elbow = [0, 1].map { i in elbows.map { $0[i] }.sorted()[elbows.count / 2] } }
         save(good, headset: seatWithHeadset)
         append(["run": run, "saved": true, "headset": seatWithHeadset, "skipped": seatSkipped.map(\.rawValue), "limits": good.limits, "unclear": unclear.map(\.rawValue)], to: "seat-examples.jsonl")
         let names: [Seat: String] = [.leaning: "leaning in", .slouching: "slouching", .shouldersUp: "shoulders up"]
@@ -176,13 +178,15 @@ extension Station {
 
 /// What is on show, the same here and in the headset.
 extension Station {
+    /// The hand nearest the arm that is seen, not the far one.
+    func nearHand(_ row: DeviceRow) -> [[Double]]? {
+        guard let wrist = row.body?.points[.wrist] else { return nil }
+        return row.pictureHands.map(\.landmarks).filter { $0.count == 21 }.min { hypot($0[0][0] - wrist[0], $0[0][1] - wrist[1]) < hypot($1[0][0] - wrist[0], $1[0][1] - wrist[1]) }
+    }
+
     var seatSetup: SeatSetup? {
         guard let words = seatPrompt, let row = sideCamera, let role = row.role else { return nil }
-        let wrist = row.body?.points[.wrist]
-        let hand = wrist.flatMap { wrist in
-            row.pictureHands.map(\.landmarks).filter { $0.count == 21 }.min { hypot($0[0][0] - wrist[0], $0[0][1] - wrist[1]) < hypot($1[0][0] - wrist[0], $1[0][1] - wrist[1]) }
-        }
-        return SeatSetup(words: words, hint: seatStep, chair: chairLean, guide: seatGuide, held: seatHeld, camera: role, jpeg: row.picture, body: row.body, hand: hand)
+        return SeatSetup(words: words, hint: seatStep, chair: chairLean, guide: seatGuide, held: seatHeld, camera: role, jpeg: row.picture, body: row.body, hand: nearHand(row))
     }
 
     /// Ten times a second at most, and only while it changes.
