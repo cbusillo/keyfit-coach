@@ -46,6 +46,8 @@ extension Station {
             seatPrompt = nil
             seatGuide = nil
             seatHand = nil
+            // Stopped, nothing of it is left over the keyboard.
+            if Task.isCancelled { seatStep = "" }
             setTargets([])
             seatTask = nil
             askPictures(of: row, false)
