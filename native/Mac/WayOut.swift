@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import KeyFitKit
 
 /// How a person leaves a drill from the split keyboard itself (HoldToStop in KeyFitKit), and what it leaves alone while a drill only waits.
@@ -8,9 +9,15 @@ extension Station {
     var waitsFree: Bool { introPrompt != nil && !startedFromHeadset }
 
     /// Whether a key on the split keyboard goes no further than KeyFit. One typed into another app is never recorded or passed on: it may be a password.
-    var keysStayHere: Bool { practiceHolds || NSApp.isActive }
+    /// A password asked for by macOS can lie over KeyFit while it still counts as the app in front.
+    var keysStayHere: Bool { practiceHolds || (NSApp.isActive && !IsSecureEventInputEnabled()) }
 
-    /// The keys held down, for the picture here and in the headset and for the status file. Never those of another app's typing.
+    /// Whether what is typed may be a password, by the same signs that make the typing log pause.
+    func mayBePassword() -> Bool {
+        IsSecureEventInputEnabled() || NSWorkspace.shared.frontmostApplication?.bundleIdentifier.map(TypingTap.privateApps.contains) ?? false || passwordPrompts.waiting()
+    }
+
+    /// The keys held down, for what leaves this window: the headset's picture and the status file. Never those of another app's typing.
     var shownPressed: [String] { keysStayHere ? pressedKeys.sorted() : [] }
 
     /// Whether a press may count in a drill now.
