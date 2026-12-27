@@ -60,6 +60,10 @@ struct StationView: View {
             }
             .font(.headline)
             .onAppear { station.showCameras(showsCameras, byHand: false) }
+            .onDisappear {
+                station.showCameras(false, byHand: false)
+                station.rows.filter(\.connected).forEach(station.cameraReported)
+            }
             TypingRecorderView(recorder: station.typingRecorder)
             DisclosureGroup("Keyboard settings", isExpanded: Binding(
                 get: { showsKeyboardSettings || station.keymapDifferences?.isEmpty == false }, set: { showsKeyboardSettings = $0 }
@@ -78,7 +82,10 @@ struct StationView: View {
                 Task {
                     await station.refreshCandidates()
                     // What was found waits there.
-                    if !station.candidates.isEmpty { showsCameras = true }
+                    if !station.candidates.isEmpty {
+                        showsCameras = true
+                        station.showCameras(true, byHand: false)
+                    }
                 }
             }
         }

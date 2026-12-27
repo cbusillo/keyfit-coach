@@ -70,6 +70,8 @@ extension Station {
             notice = "Lessons need the keyboard's keymap and drawing: is the keyboard plugged in, and the firmware folder set?"
             return
         }
+        lessonID = String(Int(Self.nowMs))
+        lessonReview = nil
         rememberBeforeLesson()
         let progress = loadLessonProgress()
         lessonStartProgress = progress
@@ -93,7 +95,9 @@ extension Station {
         saveLessonProgress(run.progress)
         lessonRun = nil
         lessonStep = ""
-        lessonResult = endLessonSet(run)
+        // Stopped before the first try: there is nothing to show, and the last lesson's speed is not this one's.
+        lessonResult = run.trials.isEmpty ? nil : endLessonSet(run)
+        lessonCallout = ""
         targetColors = [:]
         setTargets([])
     }
@@ -117,9 +121,10 @@ extension Station {
                 trial.finger = parts.count == 2 ? wiring?.finger(row: parts[0], col: parts[1]).map { "\($0)" } : nil
             }
             // The headset's call for the first key comes a little after the press; save the try once it can have.
+            let recording = recorder, lesson = lessonID
             Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(KeyboardPlacement.handLagMs + 500))
-                self?.saveWithFinger(trial)
+                self?.saveWithFinger(trial, lesson: lesson, in: recording)
             }
             if let best = lessonRun!.newBests.last, best.id == trial.item {
                 lessonCallout = "New best!"
@@ -152,15 +157,13 @@ extension Station {
             targetColors = [:]
             setTargets([])
             try? await Task.sleep(for: .milliseconds(KeyboardPlacement.handLagMs + 500))
-            let session = recorder?.folder.lastPathComponent
+            let presses = takeFingerLog(), lesson = lessonID
             // Beside whatever comes next; it joins the result if that is still up.
-            Task { [weak self] in
-                guard let self, let fingers = await reviewFingers(spots: splitSpots, halves: true, of: "lesson"), !fingers.wrongFingers.isEmpty,
-                      lessonResult?.speeds.last?.session == session else { return }
+            lessonReview = Task { [weak self] in
+                guard let self, let fingers = await reviewFingers(presses, spots: splitSpots, halves: true, of: "lesson", lesson: lesson), !fingers.wrongFingers.isEmpty,
+                      lessonID == lesson else { return }
                 lessonResult?.details.append("Other finger: " + fingers.wrongFingers.joined(separator: "; "))
             }
-            // The review has taken its presses by now.
-            await Task.yield()
             finishing = false
         }
     }
@@ -187,7 +190,8 @@ extension Station {
                 record.count(day: ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate]))
                 record.finishedMs = (record.finishedMs ?? []).suffix(20) + [Self.nowMs]
                 saveLessonRecord(record)
-                if let data = try? JSONEncoder().encode(speed), let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                if let data = try? JSONEncoder().encode(speed), var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    fields["lesson"] = lessonID
                     append(fields, to: lessonSpeedsURL.lastPathComponent)
                 }
             }
@@ -229,7 +233,7 @@ extension Station {
 
     /// Fills in the finger the headset saw press the try's first key, then saves the try. Nothing is said of it while
     /// typing: these calls were often wrong, and the review after the lesson, from all presses together, was not.
-    private func saveWithFinger(_ trial: Lessons.Trial) {
+    private func saveWithFinger(_ trial: Lessons.Trial, lesson: String, in recording: SessionRecorder?) {
         var trial = trial
         let first = trial.pressed?.first
         if let first, let seen = recentFingers.last(where: {
@@ -238,15 +242,16 @@ extension Station {
             trial.fingerSeen = "\(seen.call.finger)"
             trial.fingerConfidence = seen.call.confidence
         }
-        saveLessonTrial(trial)
+        saveLessonTrial(trial, lesson: lesson, in: recording)
     }
 
-    private func saveLessonTrial(_ trial: Lessons.Trial) {
+    private func saveLessonTrial(_ trial: Lessons.Trial, lesson: String, in recording: SessionRecorder?) {
         guard let data = try? JSONEncoder().encode(trial),
               var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-        fields["session"] = recorder?.folder.lastPathComponent ?? NSNull()
+        fields["session"] = recording?.folder.lastPathComponent ?? NSNull()
+        fields["lesson"] = lesson
         fields["blanks"] = blanksKnown
-        recorder?.note("lessonTrial", fields)
+        recording?.note("lessonTrial", fields)
         guard let line = try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys]) else { return }
         let url = sessionsRoot.appendingPathComponent("lesson-runs.jsonl")
         if !FileManager.default.fileExists(atPath: url.path) { FileManager.default.createFile(atPath: url.path, contents: nil) }

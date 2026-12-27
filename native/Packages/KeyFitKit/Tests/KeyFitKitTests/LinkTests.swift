@@ -112,6 +112,8 @@ private func waitFor(seconds: Double = 10, _ condition: () -> Bool) async -> Boo
     stranger.start()
     try await Task.sleep(for: .seconds(1))
     #expect(strangerGot.all.isEmpty)
+    // It also leaves the Mac that is connected alone.
+    #expect(mac.connected && !commands.all.contains(.pictures(false)))
     stranger.stop()
     mac.stop()
     device.stop()

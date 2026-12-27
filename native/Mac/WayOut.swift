@@ -7,6 +7,9 @@ extension Station {
     /// from the headset keeps them from the start, since the tap on F would be typed into whatever app is in front.
     var waitsFree: Bool { introPrompt != nil && !startedFromHeadset }
 
+    /// Whether a key on the split keyboard goes no further than KeyFit. One typed into another app is never recorded or passed on: it may be a password.
+    var keysStayHere: Bool { practiceHolds || NSApp.isActive }
+
     /// Whether a press may count in a drill now.
     var takesPresses: Bool { !drilling || practiceHolds || (waitsFree && NSApp.isActive) }
 

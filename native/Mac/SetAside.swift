@@ -5,47 +5,61 @@ import KeyFitKit
 /// set aside. Offered for the last lesson, until something else begins.
 extension Station {
     struct LessonBefore {
-        var session: String
+        var lesson: String
+        var folder: URL
         var progress: Data?
         var record: Data?
     }
 
     private static let countedFiles = ["lesson-runs.jsonl", "lesson-speeds.jsonl", "finger-reviews.jsonl"]
 
-    /// Called as a lesson starts.
+    /// nil when there is no such file. One that is there but cannot be read is an error, never taken for none.
+    private func contents(_ name: String) throws -> Data? {
+        let url = sessionsRoot.appendingPathComponent(name)
+        do { return try Data(contentsOf: url) } catch CocoaError.fileReadNoSuchFile where FileManager.default.fileExists(atPath: sessionsRoot.path) { return nil }
+    }
+
+    /// Called as a lesson starts, once it has its name.
     func rememberBeforeLesson() {
-        guard let session = recorder?.folder.lastPathComponent else { return }
-        lessonBefore = LessonBefore(session: session, progress: try? Data(contentsOf: sessionsRoot.appendingPathComponent("lesson-progress.json")),
-                                    record: try? Data(contentsOf: sessionsRoot.appendingPathComponent("lesson-game.json")))
+        lessonBefore = nil
+        guard let folder = recorder?.folder else { return }
+        do {
+            lessonBefore = try LessonBefore(lesson: lessonID, folder: folder, progress: contents("lesson-progress.json"), record: contents("lesson-game.json"))
+        } catch { recorder?.note("cannotSetAside", ["why": "\(error)"]) }
     }
 
     var canSetAside: Bool { lessonBefore != nil && !busy && activityTask == nil }
 
     func setLessonAside() async {
         guard canSetAside, let before = lessonBefore else { return }
-        lessonBefore = nil
-        // The last try is saved a little after its press.
+        settingAside = true
+        defer { settingAside = false }
+        // The last try is saved a little after its press, and the finger review when it is worked out.
         try? await Task.sleep(for: .milliseconds(KeyboardPlacement.handLagMs + 700))
+        await lessonReview?.value
         do {
-            for name in Self.countedFiles {
-                let url = sessionsRoot.appendingPathComponent(name)
-                guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
-                let split = Lessons.setAside(text, session: before.session)
-                guard !split.aside.isEmpty else { continue }
-                // Kept first, so nothing is lost if the second write fails.
-                try split.aside.write(to: sessionsRoot.appendingPathComponent("\(before.session)/set-aside-\(name)"), atomically: true, encoding: .utf8)
-                try split.kept.write(to: url, atomically: true, encoding: .utf8)
+            // Everything is read before anything is changed.
+            let parts = try Self.countedFiles.compactMap { name in
+                try contents(name).map { (name: name, split: Lessons.setAside(String(decoding: $0, as: UTF8.self), lesson: before.lesson)) }
+            }.filter { !$0.split.aside.isEmpty }
+            // Kept first, so nothing is lost if a later write fails; then it can simply be done again.
+            for part in parts {
+                let kept = before.folder.appendingPathComponent("set-aside-\(before.lesson)-\(part.name)")
+                try part.split.aside.write(to: kept, atomically: true, encoding: .utf8)
             }
             for (name, data) in [("lesson-progress.json", before.progress), ("lesson-game.json", before.record)] {
                 let url = sessionsRoot.appendingPathComponent(name)
-                if let data { try data.write(to: url, options: [.atomic]) } else { try? FileManager.default.removeItem(at: url) }
+                if let data { try data.write(to: url, options: [.atomic]) } else if try contents(name) != nil { try FileManager.default.removeItem(at: url) }
             }
+            for part in parts { try part.split.kept.write(to: sessionsRoot.appendingPathComponent(part.name), atomically: true, encoding: .utf8) }
+            lessonBefore = nil
             lessonResult = nil
             lessonStep = "That lesson does not count."
         } catch {
-            notice = "Could not set the lesson aside: \(error)"
+            notice = "Could not set the lesson aside. Try it again. \(error)"
         }
         refreshLessonLevel()
+        settingAside = false
         refreshNextStep()
     }
 }

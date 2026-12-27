@@ -19,5 +19,6 @@ struct BatteryWatchTests {
         #expect(watch([(0, 5, "charging"), (2, 5, "charging"), (4, 5, "charging")]).warning("iPhone") != nil)
         #expect(watch([(0, 5, "charging"), (2, 6, "charging"), (4, 7, "charging")]).warning("iPhone") == nil)
         #expect(watch([(0, 5, "charging"), (4, 5, "charging"), (5, 6, "charging")]).warning("iPhone") == nil)
+        #expect(watch([(0, 14, "charging"), (4, 10, "charging"), (5, 11, "charging"), (6, 12, "charging")]).warning("iPhone") == nil)
     }
 }

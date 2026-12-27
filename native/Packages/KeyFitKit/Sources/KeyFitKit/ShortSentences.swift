@@ -15,5 +15,6 @@ extension TypingTest {
     public static let shortScored = 8
     static let shortWarmUps = 2
 
+    public static func isShort(_ number: Int) -> Bool { number >= shortFrom }
     static func sentence(_ number: Int) -> String { number >= shortFrom ? short[number - shortFrom] : sentences[number] }
 }

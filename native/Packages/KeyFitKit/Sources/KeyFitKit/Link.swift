@@ -150,6 +150,9 @@ public final class DeviceLink: @unchecked Sendable {
     private let queue = DispatchQueue(label: "keyfit.link.device")
     private var listener: NWListener?
     private var stream: LinkStream<MacMessage, DeviceMessage>?
+    /// Connections that have not proved their key yet.
+    private var callers: [LinkStream<MacMessage, DeviceMessage>] = []
+    private static let callersKept = 4
     private var standing: [String: DeviceMessage] = [:]
     private let onCommand: @Sendable (MacMessage) -> Void
     /// Called on the link's queue with the listening port once it is ready, and with a note on each change.
@@ -171,6 +174,7 @@ public final class DeviceLink: @unchecked Sendable {
         queue.async { [self] in
             listener?.cancel()
             listener = nil
+            callers.forEach { $0.cancel() }
             stream?.cancel()
             stream = nil
         }
@@ -212,12 +216,18 @@ public final class DeviceLink: @unchecked Sendable {
     }
 
     private func accept(_ connection: NWConnection) {
-        stream?.cancel()
+        // The Mac that is connected stays until the new one has proved its key.
+        if callers.count >= Self.callersKept { callers.removeFirst().cancel() }
         let next = LinkStream<MacMessage, DeviceMessage>(connection)
         next.onReady = { [self, weak next] in
+            guard let next else { return }
+            callers.removeAll { $0 === next }
+            let last = stream
+            stream = next
+            last?.cancel()
             onEvent?("Mac connected")
             let order = ["hello", "inventory", "deviceState", "camera"]
-            for kind in order { if let message = standing[kind] { next?.send(message) } }
+            for kind in order { if let message = standing[kind] { next.send(message) } }
         }
         next.onMessage = { [self, weak next] message in
             if case let .clock(macSentMs) = message {
@@ -235,10 +245,14 @@ public final class DeviceLink: @unchecked Sendable {
                 onCommand(.pictures(false))
                 onCommand(.watch(nil))
             }
+            callers.removeAll { $0 === next }
             onEvent?("Mac disconnected: \(reason)")
         }
-        stream = next
+        callers.append(next)
         next.start(on: queue)
+        queue.asyncAfter(deadline: .now() + MacLink.giveUpAfter) { [self, weak next] in
+            if let next, callers.contains(where: { $0 === next }) { next.cancel() }
+        }
     }
 }
 

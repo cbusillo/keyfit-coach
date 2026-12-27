@@ -22,7 +22,7 @@ extension Station {
             setupFix = nil
             cameraMoved = nil
         }
-        var setup = SetupCheck(camera: role), placeChecked = false
+        var setup = SetupCheck(camera: role), placeChecked = false, seenMs = 0.0
         while !Task.isCancelled {
             // While a lesson waits for its first tap: one thing to put right, gone as soon as it is.
             if introPrompt != nil {
@@ -33,6 +33,7 @@ extension Station {
                         placeChecked = true
                         if let before = cameraPlaces[row.id] {
                             let shift = await Task.detached { CameraPlace.shift(from: before, to: now) }.value
+                            if Task.isCancelled { return }
                             cameraMoved = shift.map { $0 > CameraPlace.noticeable } == true ? row.key.name : nil
                             recorder?.note("cameraPlace", ["device": row.key.name, "shift": shift ?? NSNull()])
                         }
@@ -40,6 +41,9 @@ extension Station {
                     }
                     if let body = row.body { setup.add(body, wristUp: body.wristUpDegrees(hands: row.pictureHands.map(\.landmarks), camera: role)) }
                 }
+                if row.body != nil, lastPictureMs > 0, Self.nowMs - lastPictureMs < 4000 { seenMs = Self.nowMs }
+                // Out of its sight for a while: what it saw before says nothing of now.
+                if Self.nowMs - seenMs > LeanCue.gapMs { setup = SetupCheck(camera: role) }
                 if setupFix != setup.fix {
                     setupFix = setup.fix
                     recorder?.note("setup", ["fix": setupFix?.rawValue ?? NSNull()])
@@ -52,6 +56,7 @@ extension Station {
             if introPrompt == nil, !preparing, let taken = row.pictureMacMs, taken > lastPictureMs, Self.nowMs - taken < 2000 {
                 lastPictureMs = taken
                 if let view = row.body.flatMap(SideView.init) {
+                    seenMs = taken
                     let was = cue.leaning
                     cue.add(view, ms: taken)
                     leaning = cue.leaning
@@ -60,6 +65,11 @@ extension Station {
                     // Sitting back clears it at once; it comes on between tries.
                     if showsPostureCue, !cue.leaning || (!was && lessonRun == nil) { showLean() }
                 }
+            }
+            if leaning, Self.nowMs - seenMs > LeanCue.gapMs {
+                cue.lost()
+                leaning = false
+                if showsPostureCue { showLean() }
             }
             try? await Task.sleep(for: .seconds(2))
         }

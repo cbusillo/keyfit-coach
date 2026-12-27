@@ -37,6 +37,7 @@ extension Station {
         var random = SystemRandomNumberGenerator()
         holdRun = HoldTest.Run(question: question, using: &random)
         holdWrists = [:]
+        holdRunID += 1
         recorder?.note("holdStart", ["question": name])
         showHoldStep()
     }
@@ -51,10 +52,11 @@ extension Station {
     func holdKey(_ key: String, pressed: Bool, at: Double) {
         guard holdRun != nil else { return }
         if holdRun!.key(key, pressed: pressed, at: at), let trial = holdRun!.trials.last {
-            let index = holdRun!.trials.count - 1, question = holdRun!.question
+            let index = holdRun!.trials.count - 1, question = holdRun!.question, run = holdRunID
             Task { [weak self] in
                 // The press shows in the headset's hands a little later.
                 try? await Task.sleep(for: .milliseconds(KeyboardPlacement.handLagMs + 400))
+                guard self?.holdRunID == run else { return }
                 self?.measureHoldWrist(trial, index: index, question: question)
             }
             if holdRun!.current == nil, let run = holdRun {

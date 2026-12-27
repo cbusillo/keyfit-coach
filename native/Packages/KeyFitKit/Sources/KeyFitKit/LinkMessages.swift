@@ -33,10 +33,13 @@ public struct ClockReply: Codable, Equatable, Sendable {
 public struct CameraStatus: Codable, Equatable, Sendable {
     public var settings: CaptureSettings
     public var running: Bool
+    /// Someone started it on the device itself, so it is theirs to stop.
+    public var startedHere: Bool?
 
-    public init(settings: CaptureSettings, running: Bool) {
+    public init(settings: CaptureSettings, running: Bool, startedHere: Bool? = nil) {
         self.settings = settings
         self.running = running
+        self.startedHere = startedHere
     }
 }
 

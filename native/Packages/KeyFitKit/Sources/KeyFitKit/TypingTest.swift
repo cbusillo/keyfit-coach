@@ -136,13 +136,18 @@ public enum TypingTest {
             early = false
         }
 
+        /// The short test's last word is typed, whatever spaces went missing or came twice on the way.
+        private var atEnd: Bool {
+            let text = String(typed.map(\.character)), words = text.split(separator: " "), wanted = target.split(separator: " ")
+            guard !text.hasSuffix(" "), let last = words.last, let end = wanted.last else { return false }
+            return words.count == wanted.count && last.count >= end.count && text.count > target.count - end.count
+                || last.hasSuffix(end) && text.count >= target.count - 2
+        }
+
         public mutating func type(_ character: Character, capsLock: Bool = false, at: Double) {
             guard !ended else { return }
             // Its last word as long as it should be, right or wrong: the space after it is the end.
-            if isShort, character == " ", let word = String(typed.map(\.character)).split(separator: " ", omittingEmptySubsequences: false).last,
-               typed.filter({ $0.character == " " }).count == target.filter({ $0 == " " }).count, word.count >= (target.split(separator: " ").last?.count ?? 0) {
-                return enter()
-            }
+            if isShort, character == " ", atEnd { return enter() }
             touched(at: at)
             self.capsLock = capsLock
             typed.append((character, capsLock))
@@ -166,7 +171,7 @@ public enum TypingTest {
         public mutating func enter() {
             guard !ended else { return }
             let words = { (text: String) in text.split(separator: " ").count }
-            guard let firstAt, words(String(typed.map(\.character))) >= words(target) else {
+            guard let firstAt, words(String(typed.map(\.character))) >= words(target) || isShort && atEnd else {
                 early = true
                 return
             }

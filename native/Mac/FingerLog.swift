@@ -21,17 +21,32 @@ extension Station {
     func clearFingerLog() {
         fingerLog = []
         fingerLogAbove = []
+        fingerLogRun += 1
         for row in rows { row.recent.forget() }
     }
 
     /// One hand's world joints from the headset over the last seconds.
     func headsetFrames(_ side: HandSides.Side) -> [ThumbHands.Frame] { headsets.first?.recent.world(side) ?? [] }
 
+    struct FingerPresses {
+        var headset: [FingerReview.Press]
+        var above: [FingerReview.Press]
+        var session: String?
+    }
+
+    /// What has been logged since the last clear, leaving the log empty for whatever comes next.
+    func takeFingerLog() -> FingerPresses {
+        defer { clearFingerLog() }
+        return FingerPresses(headset: fingerLog, above: fingerLogAbove, session: recorder?.folder.lastPathComponent)
+    }
+
     func logFinger(_ key: String, at: Double) {
+        let run = fingerLogRun
         Task { [weak self] in
             // The press shows in the headset's hands a little later.
             try? await Task.sleep(for: .milliseconds(KeyboardPlacement.handLagMs + 400))
-            guard let self else { return }
+            // One stopped meanwhile must not put its last press in the next one's log.
+            guard let self, fingerLogRun == run else { return }
             let hands = HandSides.Side.allCases.reduce(into: [HandSides.Side: [[Double]]]()) { found, side in
                 found[side] = ThumbHands.frame(in: headsetFrames(side).suffix(200), at: at)?.points
             }
@@ -40,12 +55,10 @@ extension Station {
         }
     }
 
-    /// Reviews the presses logged since the last clear; nil when neither the headset nor the camera above saw a hand. `run` names what was reviewed.
-    func reviewFingers(spots: [String: FingerReview.Spot], halves: Bool, of run: String) async -> FingerReview.Result? {
-        // The headset's when it was worn. Else the camera's, on the split keyboard, which is what it looks down on.
-        let worn = fingerLog.contains { !$0.hands.isEmpty }
-        let seen = worn ? fingerLog : fingerLogAbove, session = recorder?.folder.lastPathComponent
-        clearFingerLog()
+    /// Reviews a run's presses; nil when neither the headset nor the camera above saw a hand. `run` names what was reviewed.
+    func reviewFingers(_ presses: FingerPresses, spots: [String: FingerReview.Spot], halves: Bool, of run: String, lesson: String? = nil) async -> FingerReview.Result? {
+        // The headset's when it was worn. Else, or when it came off early, the camera's, on the split keyboard, which is what it looks down on.
+        let worn = FingerReview.prefers(presses.headset, to: halves ? presses.above : []), seen = worn ? presses.headset : presses.above
         // Named by what the key types, so the result reads as letters.
         let names = Dictionary(uniqueKeysWithValues: spots.keys.map { key -> (String, String) in
             let parts = key.split(separator: ",").compactMap { Int($0) }
@@ -64,7 +77,8 @@ extension Station {
             fields["run"] = run
             fields["by"] = worn ? "headset" : "camera"
             fields["at"] = ISO8601DateFormatter().string(from: Date())
-            fields["session"] = session ?? NSNull()
+            fields["session"] = presses.session ?? NSNull()
+            if let lesson { fields["lesson"] = lesson }
             append(fields, to: "finger-reviews.jsonl")
         }
         return result

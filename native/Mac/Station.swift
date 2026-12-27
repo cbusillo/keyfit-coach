@@ -21,6 +21,7 @@ final class DeviceRow: @MainActor Identifiable {
     var picture: Data?
     /// The person in it, from a camera that watches how they sit.
     var body: BodyPoints?
+    @ObservationIgnored var reading = false
     /// When it was taken, in Mac time.
     var pictureMacMs: Double?
     /// The hands it has just seen, kept off the main thread. Read when something is drawn or judged, never watched.
@@ -141,6 +142,7 @@ final class Station {
     @ObservationIgnored private(set) var recentFingers: [(call: FingerCall, macMs: Double)] = []
     /// The headset's hands over the last few seconds while the test runs, per side, in Mac time (ThumbHands).
     /// The hands at each press of the lesson or typing test under way (FingerLog.swift).
+    @ObservationIgnored var fingerLogRun = 0
     @ObservationIgnored var fingerLog: [FingerReview.Press] = []
     /// The same presses in the camera above's flat picture.
     @ObservationIgnored var fingerLogAbove: [FingerReview.Press] = []
@@ -204,7 +206,8 @@ final class Station {
     var currentActivity: Activity?
     var preparing = false
     @ObservationIgnored var openedForActivity: Set<GettingReady.Device> = []
-    @ObservationIgnored var cameraAskedMs = 0.0
+    @ObservationIgnored var cameraAskedMs: [String: Double] = [:]
+    @ObservationIgnored var scrollKeyUpMs = 0.0
     var introPrompt: String?
     @ObservationIgnored var holdToStop = HoldToStop()
     /// Esc is being held to end the drill.
@@ -214,6 +217,12 @@ final class Station {
     @ObservationIgnored var askedFromHeadset = false
     /// What the last lesson began from, until something else begins.
     var lessonBefore: LessonBefore?
+    /// The lesson under way or just finished: its tries, speed and finger review carry it, since one recording can hold several.
+    @ObservationIgnored var lessonID = ""
+    /// The last lesson's finger review, still being worked out.
+    @ObservationIgnored var lessonReview: Task<Void, Never>?
+    /// Nothing starts while a lesson is being put back.
+    var settingAside = false
     /// The left ball's trial, by day: `scroll-counts.json` in the sessions folder.
     @ObservationIgnored var scrollCounts: [String: StrayScrolls]?
     /// The person has moved in toward the desk; and what is shown of it, nil when nothing is.
@@ -243,13 +252,14 @@ final class Station {
     /// A finished lesson or hold test whose last hands are still on their way: its result is not in yet, and nothing else starts.
     var finishing = false
     var arrowResult = ""
+    @ObservationIgnored var holdRunID = 0
     @ObservationIgnored var holdWrists: [Int: Double] = [:]
     /// A drill has the split keyboard: its keys go only to the tutor.
     var drilling: Bool {
         (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil || holdRun != nil || arrowRun != nil || finishing || introPrompt != nil || typingSetup?.keyboard == .split
     }
     /// Something is running that no other drill or test may interrupt.
-    var busy: Bool { drilling || typingRun != nil || wristTask != nil || introPrompt != nil || preparing }
+    var busy: Bool { drilling || typingRun != nil || wristTask != nil || introPrompt != nil || preparing || settingAside }
     var targetColors: [String: UInt32] = [:] {
         didSet { updateLEDs() }
     }
@@ -431,13 +441,15 @@ final class Station {
                         drillTap = (key, Self.nowMs)
                     }
                 }
-                if pressed { relayPress("\(row),\(col)", macMs: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
+                if pressed, keysStayHere { relayPress("\(row),\(col)", macMs: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                 if pressed {
                     countScrolls { $0.pressed(ms: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                     lastKey = (row, col)
                     pressedKeys.insert("\(row),\(col)")
                 } else {
                     pressedKeys.remove("\(row),\(col)")
+                    // The keyboard sends scrolls gathered over 50 ms, so the last of them come after the key is up.
+                    if "\(row),\(col)" == lessonPosition(";") { scrollKeyUpMs = macTime(boardMs: boardMs, receivedMacMs: macMs) }
                 }
                 updateLEDs()
             case let .layer(highest, _, _):
@@ -445,13 +457,14 @@ final class Station {
                 updateLEDs()
             case let .scroll(_, _, boardMs):
                 // Holding ; scrolls with the right ball: always meant, and not the ball on trial.
-                if let hold = lessonPosition(";"), pressedKeys.contains(hold) { break }
+                if let hold = lessonPosition(";"), pressedKeys.contains(hold) || macTime(boardMs: boardMs, receivedMacMs: macMs) - scrollKeyUpMs < 100 { break }
                 countScrolls { $0.scrolled(ms: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
             case let .move(side, _, _, boardMs):
                 thumbBall(side: side, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
             default:
                 break
             }
+            if case .key = line, !keysStayHere { return }
             recorder?.record(line, receivedMacMs: macMs, offsetMs: boardClock.estimate?.offsetMs)
         }
         keyboard.start()
@@ -513,7 +526,13 @@ final class Station {
                 Task { @MainActor [weak row] in
                     // Set together, so the joints drawn are the ones in this very picture.
                     if let role = row?.role, !role.watchesHands {
-                        row?.body = await Task.detached(priority: .userInitiated) { BodyPoints(jpeg: picture.jpeg, camera: role) }.value
+                        // One at a time: while one is being looked at, the next are left out rather than queued.
+                        guard row?.reading == false else { return }
+                        row?.reading = true
+                        defer { row?.reading = false }
+                        let body = await Task.detached(priority: .userInitiated) { BodyPoints(jpeg: picture.jpeg, camera: role) }.value
+                        guard row?.connected == true else { return }
+                        row?.body = body
                     }
                     row?.picture = picture.jpeg
                     row?.pictureMacMs = delay.map { received - $0 }
@@ -541,6 +560,7 @@ final class Station {
                 if connected { self?.followPictures() }
                 if connected, let row { self?.greet(row) }
                 if !connected { row?.picture = nil }
+                if !connected, row?.role == .headset { self?.followHeadset() }
             }
         }
         row.link.onClock = { [weak row] estimate in

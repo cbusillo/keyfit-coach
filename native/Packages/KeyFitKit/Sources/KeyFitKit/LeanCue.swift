@@ -91,6 +91,8 @@ public struct LeanCue: Sendable {
     /// The start of the lesson is where they sit well.
     public static let startMs = 28_000.0
     static let enoughToStart = 5
+    /// Unseen for this long, nothing is known of how they sit.
+    public static let gapMs = 8000.0
 
     public private(set) var leaning = false
     /// How often it came on.
@@ -101,10 +103,19 @@ public struct LeanCue: Sendable {
     private var firstMs: Double?
     private var home: SideView?
     private var sinceMs: Double?
+    private var lastMs: Double?
 
     public init(camera: CameraRole) { forward = camera == .left ? -1 : 1 }
 
+    /// They went out of sight: a lean has to last anew.
+    public mutating func lost() {
+        leaning = false
+        sinceMs = nil
+    }
+
     public mutating func add(_ view: SideView, ms: Double) {
+        if let lastMs, ms - lastMs > Self.gapMs { lost() }
+        lastMs = ms
         guard let home else {
             firstMs = firstMs ?? ms
             start.append(view)

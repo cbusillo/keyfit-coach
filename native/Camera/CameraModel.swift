@@ -119,6 +119,7 @@ final class CameraModel {
         switch command {
         case let .start(wanted):
             settings = wanted
+            startedHere = false
             start()
         case .stop:
             stop()
@@ -138,7 +139,7 @@ final class CameraModel {
 
     /// Tells the Mac what the camera is set to; called after every change, from either side.
     func reportCamera() {
-        engine.outbox.send(.camera(CameraStatus(settings: settings, running: running)))
+        engine.outbox.send(.camera(CameraStatus(settings: settings, running: running, startedHere: startedHere)))
     }
 
     private func watchDeviceState() {
@@ -216,6 +217,10 @@ final class CameraModel {
         }
     }
 
+    /// Counts starts, so one that waited for a permission knows it is still wanted.
+    private var starts = 0
+    private var startedHere = false
+
     func start() {
         running = true
         if let modelPlacement { reportDeviceState(modelPlacement) }
@@ -223,6 +228,8 @@ final class CameraModel {
         if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
             reportDeviceState("asking for camera access on the device")
         }
+        starts += 1
+        let asked = starts
         Task {
             let granted = await AVCaptureDevice.requestAccess(for: .video)
             reportDeviceState(granted ? "camera access granted" : "camera access refused")
@@ -233,6 +240,8 @@ final class CameraModel {
                 let heard = await AVCaptureDevice.requestAccess(for: .audio)
                 reportDeviceState(heard ? "microphone access granted" : "microphone access refused")
             }
+            // Stopped, or started anew, while a permission was being asked for.
+            guard running, asked == starts else { return }
             let device = UIDevice.current
             engine.start(
                 settings,
@@ -244,8 +253,15 @@ final class CameraModel {
         }
     }
 
+    /// The device's own button.
+    func startHere() {
+        startedHere = true
+        start()
+    }
+
     func stop() {
         engine.stop()
+        startedHere = false
         running = false
         applyScreen()
         reportCamera()

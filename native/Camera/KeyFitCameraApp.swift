@@ -45,7 +45,7 @@ struct ContentView: View {
                     ForEach([30, 60, 120, 240], id: \.self) { Text("\($0) fps").tag($0) }
                 }
                 Spacer()
-                Button(model.running ? "Stop" : "Start") { model.running ? model.stop() : model.start() }
+                Button(model.running ? "Stop" : "Start") { model.running ? model.stop() : model.startHere() }
                     .buttonStyle(.borderedProminent)
             }
             HStack {

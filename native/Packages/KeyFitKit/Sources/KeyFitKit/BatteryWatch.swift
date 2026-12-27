@@ -27,6 +27,8 @@ public struct BatteryWatch: Sendable {
         } else if ms - sinceMs >= Self.gainMs {
             gains = false
         }
+        // A gain is counted from its lowest.
+        fromPercent = min(fromPercent, percent)
         self.percent = percent
         charging = nowCharging
     }

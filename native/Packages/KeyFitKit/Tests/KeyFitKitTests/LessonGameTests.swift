@@ -103,8 +103,8 @@ struct LessonGameTests {
 
 /// Breaks when setting one lesson aside takes another's tries with it, or loses a line.
 @Test func settingALessonAsideMovesOnlyItsOwnTries() {
-    let a = #"{"item":"key f","session":"A"}"#, b = #"{"item":"key j","session":"B"}"#, none = #"{"item":"key k"}"#, broken = #"{"item":"#
-    let split = Lessons.setAside([a, b, none, broken, a].joined(separator: "\n") + "\n", session: "A")
+    let a = #"{"item":"key f","session":"S","lesson":"1"}"#, b = #"{"item":"key j","session":"S","lesson":"2"}"#, none = #"{"item":"key k"}"#, broken = #"{"item":"#
+    let split = Lessons.setAside([a, b, none, broken, a].joined(separator: "\n") + "\n", lesson: "1")
     #expect(split.aside == a + "\n" + a + "\n")
     #expect(split.kept == [b, none, broken].joined(separator: "\n") + "\n")
 }

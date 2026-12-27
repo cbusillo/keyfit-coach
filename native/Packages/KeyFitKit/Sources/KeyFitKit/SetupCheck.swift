@@ -41,7 +41,8 @@ public struct SetupCheck: Sendable {
 
     /// `wristUp` when the hand was seen as well.
     public mutating func add(_ body: BodyPoints, wristUp: Double? = nil) {
-        if let wristUp { wrists = (wrists + [wristUp]).suffix(Self.looks) }
+        // Not seen this time: the oldest look goes, so an old bend is not held against them.
+        if let wristUp { wrists = (wrists + [wristUp]).suffix(Self.looks) } else if !wrists.isEmpty { wrists.removeFirst() }
         guard let ear = body.points[.ear], let shoulder = body.points[.shoulder], let elbow = body.points[.elbow], let wrist = body.points[.wrist],
               let bend = body.elbowDegrees else { return }
         let arm = hypot(shoulder[0] - elbow[0], (shoulder[1] - elbow[1]) * body.tall)

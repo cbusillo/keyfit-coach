@@ -135,4 +135,22 @@ struct TypingTestTests {
         #expect(result.sentences.count == TypingTest.shortScored && result.erased == 0 && result.leftWrong == 0)
         #expect(abs(result.wordsPerMinute - 120) < 0.01)
     }
+
+    /// Breaks when a doubled or missing space leaves the short test's sentence with no way to end, or ends it a word early.
+    @Test func aSpaceTooManyOrTooFewStillEndsAShortSentence() throws {
+        var random = SystemRandomNumberGenerator()
+        for number in TypingTest.pick(earlier: [], short: true, using: &random) {
+            let target = TypingTest.sentence(number), space = try #require(target.firstIndex(of: " "))
+            var double = target, missing = target
+            double.insert(" ", at: space)
+            missing.remove(at: space)
+            for text in [target, double, missing] {
+                var run = TypingTest.Run(numbers: [number, number])
+                type(&run, text)
+                #expect(run.finished.isEmpty)
+                run.type(" ", at: 99_000)
+                #expect(run.finished.count == 1, "\(text)")
+            }
+        }
+    }
 }

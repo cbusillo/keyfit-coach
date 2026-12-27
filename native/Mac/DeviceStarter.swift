@@ -94,7 +94,7 @@ extension Station {
     /// Turns the camera above on with its usual settings, whatever was last tried with it.
     func turnOn(_ row: DeviceRow) {
         camerasOn.insert(row.id)
-        cameraAskedMs = Self.nowMs
+        cameraAskedMs[row.id] = Self.nowMs
         // One that watches the person keeps the lens it was set to, or its pictures would not compare.
         if row.role?.watchesHands ?? true { row.wanted = CaptureSettings() }
         start(row)
@@ -102,18 +102,35 @@ extension Station {
 
     /// A headset that is being worn tells the fingers apart by itself, so the phone can stay cool.
     func usesPhone(_ activity: Activity) -> Bool {
-        activity.need(.phone) == .must || (activity.need(.phone) == .helps && !headsets.contains { $0.camera?.running == true })
+        activity.need(.phone) == .must || (activity.need(.phone) == .helps && !headsets.contains { $0.connected && $0.camera?.running == true })
     }
 
     /// A device has said whether its camera runs: when it connects, and at every change. It joins an activity under way, and a
     /// camera KeyFit turned on that nothing uses any more is turned off.
     func cameraReported(_ row: DeviceRow) {
-        guard let running = row.camera?.running else { return }
+        if row.role == .headset { return followHeadset() }
+        guard let status = row.camera else { return }
+        if status.startedHere == true { camerasOn.remove(row.id) }
         let used = row.role == .above && !preparing && currentActivity.map(usesPhone) ?? false
-        if !running {
+        if !status.running {
+            guard used else {
+                camerasOn.remove(row.id)
+                return
+            }
             // Again after it dropped out, but not at once: a camera that cannot start says so each time it is asked.
-            if used, Self.nowMs - cameraAskedMs > 10_000 { turnOn(row) } else if !used { camerasOn.remove(row.id) }
+            let since = Self.nowMs - cameraAskedMs[row.id, default: 0]
+            if since > 10_000 { return turnOn(row) }
+            Task { [weak self, weak row] in
+                try? await Task.sleep(for: .milliseconds(10_100 - since))
+                guard let self, let row, row.connected, row.camera?.running == false, Self.nowMs - cameraAskedMs[row.id, default: 0] > 10_000 else { return }
+                cameraReported(row)
+            }
         } else if !used, !camerasShown, camerasOn.contains(row.id) { stop(row) }
+    }
+
+    /// The headset came off, was put on or dropped out: the camera above takes over for it, or rests again.
+    func followHeadset() {
+        for row in rows where row.role == .above && row.connected { cameraReported(row) }
     }
 
     /// The Cameras section was opened or closed by hand: opening it is asking to see them. One that was left open starts nothing by itself.

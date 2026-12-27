@@ -30,6 +30,11 @@ extension Station {
         var wordsPerMinute: Double
         var sentences: [TypingTest.Sentence]
         var fingers: FingerReview.Result?
+
+        /// A whole test of that kind: a full one stopped after eight sentences is no short one.
+        func finished(short: Bool) -> Bool {
+            sentences.count == (short ? TypingTest.shortScored : TypingTest.scored) && sentences.allSatisfy { TypingTest.isShort($0.number) == short }
+        }
     }
 
     private static let typingView = "text box"
@@ -41,20 +46,20 @@ extension Station {
     }
 
     /// The old keyboard's latest finished test: the speed to reach.
-    var logiSpeed: Double? { earlierTests.last { $0.keyboard == .logi && $0.view == Self.typingView && $0.sentences.count == TypingTest.scored }?.wordsPerMinute }
+    var logiSpeed: Double? { earlierTests.last { $0.keyboard == .logi && $0.view == Self.typingView && $0.finished(short: false) }?.wordsPerMinute }
 
     /// Letters the old keyboard's tests mostly saw another finger press.
     var oldKeyboardHabits: Set<String> { FingerReview.habits(earlierTests.filter { $0.keyboard == .logi }.compactMap(\.fingers)) }
 
     /// When each finished test in the present view was taken.
     func typingTestDays(_ keyboard: TypingTestSetup.Keyboard) -> [Date] {
-        earlierTests.filter { $0.keyboard == keyboard && $0.view == Self.typingView && $0.sentences.count == TypingTest.scored }
+        earlierTests.filter { $0.keyboard == keyboard && $0.view == Self.typingView && $0.finished(short: false) }
             .compactMap { $0.at.flatMap { ISO8601DateFormatter().date(from: $0) } }
     }
 
     /// When each finished short test was taken.
     func shortTestDays(_ keyboard: TypingTestSetup.Keyboard) -> [Date] {
-        earlierTests.filter { $0.keyboard == keyboard && $0.sentences.count == TypingTest.shortScored }.compactMap { $0.at.flatMap { ISO8601DateFormatter().date(from: $0) } }
+        earlierTests.filter { $0.keyboard == keyboard && $0.finished(short: true) }.compactMap { $0.at.flatMap { ISO8601DateFormatter().date(from: $0) } }
     }
 
     /// keyfit://typing/start?keyboard=logi|split, typing/stop.
@@ -140,7 +145,7 @@ extension Station {
         defer { finishing = false }
         typingRun = nil
         typingSetup = nil
-        let fingers = await reviewFingers(spots: setup.keyboard == .logi ? FingerReview.ordinaryKeyboard : splitSpots, halves: setup.keyboard == .split,
+        let fingers = await reviewFingers(takeFingerLog(), spots: setup.keyboard == .logi ? FingerReview.ordinaryKeyboard : splitSpots, halves: setup.keyboard == .split,
                                     of: "\(setup.keyboard.rawValue) test")
         if var result = run.result {
             result.fingers = fingers
@@ -165,10 +170,10 @@ extension Station {
 
     /// Each keyboard's finished tests: the middle speed, and the range once there are several.
     func refreshTypingHistory() {
-        typingHistory = [TypingTest.scored, TypingTest.shortScored].flatMap { size in TypingTestSetup.Keyboard.allCases.map { (size, $0) } }.compactMap { size, keyboard in
-            let speeds = earlierTests.filter { $0.sentences.count == size && $0.view == Self.typingView && $0.keyboard == keyboard }.map(\.wordsPerMinute).sorted()
+        typingHistory = [false, true].flatMap { short in TypingTestSetup.Keyboard.allCases.map { (short, $0) } }.compactMap { short, keyboard in
+            let speeds = earlierTests.filter { $0.finished(short: short) && $0.view == Self.typingView && $0.keyboard == keyboard }.map(\.wordsPerMinute).sorted()
             guard let first = speeds.first, let last = speeds.last else { return nil }
-            let name = (size == TypingTest.scored ? "" : "Short, ") + keyboard.name
+            let name = (short ? "Short, " : "") + keyboard.name
             return speeds.count == 1 ? String(format: "%@: %.0f WPM (1 test)", name, first)
                 : String(format: "%@: %.0f WPM (middle of %d tests, %.0f to %.0f)", name, speeds[speeds.count / 2], speeds.count, first, last)
         }.joined(separator: ". ")

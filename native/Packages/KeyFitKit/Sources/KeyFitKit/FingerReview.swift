@@ -99,6 +99,12 @@ public enum FingerReview {
 
     static let farApartMetres = 0.030
 
+    /// Whether to judge by the headset's hands rather than the camera's: they are the better measured, so unless they cover clearly fewer presses.
+    public static func prefers(_ headset: [Press], to camera: [Press]) -> Bool {
+        func covered(_ presses: [Press]) -> Int { presses.count { !$0.hands.isEmpty } }
+        return covered(headset) > 0 && covered(headset) * 5 >= covered(camera) * 4
+    }
+
     private static func nearest(_ point: [Double], pose: KeyboardPlacement.Pose, tips: [(Call, [Double])]) -> [(Call, Double)] {
         let spot = pose.apply(point)
         return tips.map { ($0.0, KeyboardPlacement.distance($0.1, spot)) }.sorted { $0.1 < $1.1 }

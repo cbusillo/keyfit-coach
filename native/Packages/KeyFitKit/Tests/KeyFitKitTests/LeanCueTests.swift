@@ -27,6 +27,20 @@ struct LeanCueTests {
         #expect(run(.right, lean: -0.3, seconds: 30).on.isEmpty)
     }
 
+    /// Breaks when two short leans with the person out of sight between them count as one long one.
+    @Test func beingOutOfSightIsNotLeaning() {
+        var cue = LeanCue(camera: .right)
+        func look(_ second: Double, _ x: Double) { cue.add(SideView(ear: x + 0.03, shoulder: x, upperArm: 0.18), ms: second * 1000) }
+        for t in stride(from: 0.0, through: 40, by: 2) { look(t, 0.4) }
+        look(42, 0.44)
+        look(60, 0.44)
+        #expect(!cue.leaning)
+        for t in [62.0, 64, 66] { look(t, 0.44) }
+        #expect(cue.leaning)
+        cue.lost()
+        #expect(!cue.leaning)
+    }
+
     /// Breaks when the elbow's bend ignores that a picture is wider than it is tall.
     @Test func theElbowsBendIsAsItLooks() throws {
         let level = BodyPoints(points: [.shoulder: [0.4, 0.2], .elbow: [0.4, 0.6], .wrist: [0.6, 0.6]], tall: 0.5)
