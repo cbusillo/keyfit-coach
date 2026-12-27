@@ -296,6 +296,8 @@ final class Station {
     var holdResult = ""
     /// The arrow comparison while it runs (ArrowTestRunner.swift), and its last result.
     var arrowRun: ArrowTest.Run?
+    @ObservationIgnored var arrowRunID = 0
+    @ObservationIgnored var arrowSeen: [Int: (wristMm: Double?, finger: String?)] = [:]
     /// A finished lesson or hold test whose last hands are still on their way: its result is not in yet, and nothing else starts.
     var finishing = false
     var arrowResult = ""
