@@ -53,8 +53,9 @@ final class RecentHands: @unchecked Sendable {
             }
             guard now.role == .above, let macMs, let sides = now.sides else { return }
             // In picture heights, as FingerReview.flattened takes them.
+            let aspect = frame.aspect ?? 16 / 9
             let flat = HandSides.Side.allCases.reduce(into: [HandSides.Side: [[Double]]]()) { found, side in
-                if let hand = sides.pick(side, from: hands), hand.landmarks.count == 21 { found[side] = hand.landmarks.map { [$0[0] * 16 / 9, $0[1]] } }
+                if let hand = sides.pick(side, from: hands), hand.landmarks.count == 21 { found[side] = hand.landmarks.map { [$0[0] * aspect, $0[1]] } }
             }
             if !flat.isEmpty { now.above.append((macMs, flat)) }
             if now.above.count > 2 * Self.kept { now.above.removeFirst(Self.kept) }
