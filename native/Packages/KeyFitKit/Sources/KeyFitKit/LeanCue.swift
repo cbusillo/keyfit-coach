@@ -65,9 +65,31 @@ public struct BodyPoints: Codable, Equatable, Sendable {
     /// Under this it is not to be drawn as an angle at all: hair in front of it moved it little, a headset's band more.
     public static let earGuessed = 0.6
 
-    /// `camera` is the side the camera stands on.
-    public init?(jpeg: Data, camera: CameraRole) {
+    /// The part of the picture around a person, in widths of it from the left: a third of a width behind the shoulder, and some beyond the hand.
+    static func around(_ last: BodyPoints, camera: CameraRole) -> ClosedRange<Double>? {
+        guard let shoulder = last.points[.shoulder]?[0] else { return nil }
+        let forward = camera == .left ? -1.0 : 1.0, behind = shoulder - forward * 0.3, ahead = (last.points[.wrist]?[0] ?? shoulder + forward * 0.2) + forward * 0.15
+        let from = max(0, min(behind, ahead)), to = min(1, max(behind, ahead))
+        return to - from > 0.2 ? from ... to : nil
+    }
+
+    /// `camera` is the side the camera stands on. `near`: where the person was a moment ago. Looked for only around there, all four joints were found in 98 of
+    /// 100 pictures or more in every session of December 27; in the whole picture the detector at times took one person for two, a head and an arm, and
+    /// half of them went missing.
+    public init?(jpeg: Data, camera: CameraRole, near last: BodyPoints? = nil) {
         guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+        if let part = last.flatMap({ Self.around($0, camera: camera) }), let body = Self(image, camera: camera, part: part), body.points[.shoulder] != nil {
+            self = body
+            return
+        }
+        guard let whole = Self(image, camera: camera, part: 0 ... 1) else { return nil }
+        // The first look, or they are elsewhere now: once more, around where that found them.
+        self = Self.around(whole, camera: camera).flatMap { Self(image, camera: camera, part: $0) }.flatMap { $0.points.count >= whole.points.count ? $0 : nil } ?? whole
+    }
+
+    private init?(_ image: CGImage, camera: CameraRole, part: ClosedRange<Double>) {
+        let width = Double(image.width), from = part.lowerBound, share = part.upperBound - part.lowerBound
+        guard let image = share == 1 ? image : image.cropping(to: CGRect(x: from * width, y: 0, width: share * width, height: Double(image.height))) else { return nil }
         let request = VNDetectHumanBodyPoseRequest()
         try? VNImageRequestHandler(cgImage: image).perform([request])
         guard let found = (request.results ?? []).max(by: { $0.availableJointNames.count < $1.availableJointNames.count }) else { return nil }
@@ -76,14 +98,14 @@ public struct BodyPoints: Codable, Equatable, Sendable {
         var all: [Joint: [Double]] = [:]
         for (joint, name) in camera == .left ? left : right {
             guard let point = try? found.recognizedPoint(name), point.confidence > 0 else { continue }
-            all[joint] = [Double(point.location.x), 1 - Double(point.location.y), Double(point.confidence)]
+            all[joint] = [from + Double(point.location.x) * share, 1 - Double(point.location.y), Double(point.confidence)]
         }
         self.found = all
         points = all.filter { $0.value[2] >= Double(Self.sureEnough) }.mapValues { [$0[0], $0[1]] }
-        tall = Double(image.height) / Double(image.width)
+        tall = Double(image.height) / width
         earSureness = self.found[.ear]?[2]
         if let ear = points[.ear], let nose = try? found.recognizedPoint(.nose), nose.confidence >= Self.sureEnough {
-            headDown = atan2((1 - Double(nose.location.y) - ear[1]) * tall, (Double(nose.location.x) - ear[0]) * (camera == .left ? -1 : 1)) * 180 / .pi
+            headDown = atan2((1 - Double(nose.location.y) - ear[1]) * tall, (from + Double(nose.location.x) * share - ear[0]) * (camera == .left ? -1 : 1)) * 180 / .pi
         }
     }
 

@@ -615,10 +615,11 @@ final class Station {
                         guard row?.reading == false else { return }
                         row?.reading = true
                         defer { row?.reading = false }
-                        let body = await Task.detached(priority: .userInitiated) { BodyPoints(jpeg: picture.jpeg, camera: role) }.value
+                        let last = row?.body
+                        let body = await Task.detached(priority: .userInitiated) { BodyPoints(jpeg: picture.jpeg, camera: role, near: last) }.value
                         guard row?.connected == true else { return }
                         row?.body = body
-                        row?.marks.add(body, camera: role)
+                        row?.marks.add(body, camera: role, ms: Self.nowMs)
                         // A headset hides the ear.
                         if let self, lessonRun != nil, introPrompt == nil, !wearsHeadset, let down = body?.headDown { looksDown.add(down) }
                     }

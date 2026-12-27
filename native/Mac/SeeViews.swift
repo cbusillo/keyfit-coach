@@ -99,12 +99,12 @@ struct CameraPictureView: View {
                             Canvas { context, _ in
                                 if row.role?.watchesHands ?? true {
                                     for tracked in row.pictureHands { draw(tracked, in: fit, context: &context) }
-                                } else if let body = row.body, station.seatOff(for: row) == nil {
+                                } else if let body = row.body, !station.marksPosture(row) {
                                     drawBody(body, in: fit, context: &context)
                                 }
                             }
-                            if let body = row.body, let off = station.seatOff(for: row) {
-                                SeatOverlay(body: body, camera: row.role ?? .right, marks: row.marks, off: off).frame(width: fit.width, height: fit.height).offset(x: fit.x, y: fit.y)
+                            if station.marksPosture(row) {
+                                SeatOverlay(camera: row.role ?? .right, marks: row.marks, off: station.seatOff(for: row)).frame(width: fit.width, height: fit.height).offset(x: fit.x, y: fit.y)
                             }
                         }
                     }

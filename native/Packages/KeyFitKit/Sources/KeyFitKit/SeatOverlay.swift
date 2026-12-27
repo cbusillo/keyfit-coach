@@ -4,13 +4,12 @@ import SwiftUI
 /// arrow for the first thing to move. A line stands for its own angle and nothing else. The dot at the shoulder stands for how high they sit and whether
 /// the shoulders are raised, and is grey while that is not known.
 public struct SeatOverlay: View {
-    let body_: BodyPoints
     let camera: CameraRole
     let marks: SeatMarks
     let off: [SeatFix: Double]
 
-    public init(body: BodyPoints, camera: CameraRole, marks: SeatMarks, off: [SeatFix: Double] = [:]) {
-        (body_, self.camera, self.marks, self.off) = (body, camera, marks, off)
+    public init(camera: CameraRole, marks: SeatMarks, off: [SeatFix: Double] = [:]) {
+        (self.camera, self.marks, self.off) = (camera, marks, off)
     }
 
     private func color(_ part: SeatMarks.Part) -> Color { marks.sides[part].map { $0 == .right ? .green : .orange } ?? .gray }
@@ -18,7 +17,7 @@ public struct SeatOverlay: View {
 
     public var body: some View {
         Canvas { context, area in
-            let at = body_.points.mapValues { CGPoint(x: $0[0] * area.width, y: $0[1] * area.height) }, forward = camera == .left ? -1.0 : 1.0
+            let at = marks.joints.mapValues { CGPoint(x: $0[0] * area.width, y: $0[1] * area.height) }, forward = camera == .left ? -1.0 : 1.0
             // On a small picture the numbers have to stay readable.
             let size = max(13, area.width / 42)
             func line(_ a: CGPoint?, _ b: CGPoint?, _ color: Color) {
@@ -53,7 +52,7 @@ public struct SeatOverlay: View {
             line(at[.shoulder], at[.elbow], color(.upperArm))
             line(at[.elbow], at[.wrist], color(.forearm))
             dot(at[.ear], color(.head))
-            dot(at[.shoulder], height != nil ? .orange : off[.sitTaller] == nil || off[.shouldersDown] == nil ? .gray : .green)
+            dot(at[.shoulder], marks.held.contains(.shoulder) ? .gray : height != nil ? .orange : off[.sitTaller] == nil || off[.shouldersDown] == nil ? .gray : .green)
             dot(at[.elbow], color(.elbow))
             dot(at[.wrist], color(.forearm))
             // Behind the back and under the arm, clear of the body's own lines.

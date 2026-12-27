@@ -31,11 +31,15 @@ extension Station {
         seats[headset] = seat
     }
 
-    /// How far off each part is, for the live side picture; nil when it is not to be marked.
-    func seatOff(for row: DeviceRow) -> [SeatFix: Double]? {
-        guard showsZones, seatPrompt == nil, canJudgeSeat, let role = row.role, !role.watchesHands, let look = row.body.flatMap({ SeatLook($0, camera: role) }) else { return nil }
+    /// Whether the live side picture shows the angles. Decided by what is switched on and never by one picture, or the drawing would change with it.
+    func marksPosture(_ row: DeviceRow) -> Bool { showsZones && seatPrompt == nil && row.role?.watchesHands == false && row.role != .headset }
+
+    /// How high they sit and whether the shoulders are up, for the dot at the shoulder; empty when it is not known.
+    func seatOff(for row: DeviceRow) -> [SeatFix: Double] {
+        guard canJudgeSeat, let role = row.role else { return [:] }
         // While the figure is on, exactly what it goes by.
-        return seatMarks ?? (row.moved ? nil : seatJudge)?.off(look) ?? [:]
+        if let seatMarks { return seatMarks }
+        return row.moved ? [:] : row.body.flatMap { SeatLook($0, camera: role) }.flatMap { seatJudge?.off($0) } ?? [:]
     }
 
     private static let seatLessonsFile = "posture-lessons.jsonl"

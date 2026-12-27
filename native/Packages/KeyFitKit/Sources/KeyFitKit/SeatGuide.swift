@@ -157,6 +157,7 @@ public struct SeatGuide: Codable, Equatable, Sendable {
 
     public static func measure(_ target: Target, _ body: BodyPoints, camera: CameraRole) -> Double? {
         let forward = camera == .left ? -1.0 : 1.0
+        if target == .forearm { return body.forearmDegrees(camera: camera) }
         guard let shoulder = body.points[.shoulder] else { return nil }
         switch target {
         case .back: return nil
