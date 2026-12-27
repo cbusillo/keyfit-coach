@@ -143,6 +143,10 @@ final class Station {
     private(set) var currentLayer = 0
     /// Keys held right now, as "row,col".
     private(set) var pressedKeys: Set<String> = []
+    /// Those of them this window's own picture lights: also while another app is typed into, but none that may be part of a password. Shown and
+    /// forgotten; never sent or written (`shownPressed` is what is).
+    private(set) var windowPressed: Set<String> = []
+    @ObservationIgnored var passwordPrompts = TerminalPrompts()
     /// The keys an instruction points at, as "row,col"; usually one, two for a hold-and-press. Lit orange.
     private(set) var targets: Set<String> = [] {
         didSet { updateLEDs() }
@@ -492,6 +496,7 @@ final class Station {
             keyboardConnected = connected
             // A key held as the keyboard went away never says it came up.
             pressedKeys = []
+            windowPressed = []
             holdToStop.forget()
             stopping = false
             typingShifts = []
@@ -531,8 +536,10 @@ final class Station {
                     countScrolls { $0.pressed(ms: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                     if keysStayHere { lastKey = (row, col) }
                     pressedKeys.insert("\(row),\(col)")
+                    if keysStayHere || !mayBePassword() { windowPressed.insert("\(row),\(col)") }
                 } else {
                     pressedKeys.remove("\(row),\(col)")
+                    windowPressed.remove("\(row),\(col)")
                     // The keyboard sends scrolls gathered over 50 ms, so the last of them come after the key is up.
                     if "\(row),\(col)" == lessonPosition(";") { scrollKeyUpMs = macTime(boardMs: boardMs, receivedMacMs: macMs) }
                 }
