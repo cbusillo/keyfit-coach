@@ -77,6 +77,7 @@ extension Station {
         rememberBeforeLesson()
         let progress = loadLessonProgress()
         lessonStartProgress = progress
+        looksDown = LooksDown()
         clearFingerLog()
         refreshLessonLevel(progress)
         let open = Lessons.openStages(stages, progress: progress)
@@ -193,10 +194,11 @@ extension Station {
         var result = Lessons.result(run.trials, speeds: Array(speeds.suffix(40)), goal: logiSpeed, newBests: run.newBests, newlyLearned: learned.map(\.id),
                                     levelUp: nowOpen > wasOpen ? stages[nowOpen - 1].name : nil, prompt: prompt)
         if showsPostureCue, let most = seatTimes.max(by: { $0.value < $1.value }) { (result.posture, result.postureTimes) = (most.key, most.value) }
+        result.lookedDown = looksDown.times
         // Said afterward: the keys that have a thumb key of their own, pressed with the other.
         let other = Dictionary(grouping: run.trials.filter { trial in trial.pressed != run.items.first { $0.id == trial.item }?.keys && trial.pressed != nil }, by: \.item)
         if !other.isEmpty { result.details.append("Not the thumb key: " + other.sorted { $0.key < $1.key }.map { "\(prompt($0.key)) \($0.value.count)" }.joined(separator: ", ")) }
-        recorder?.note("lessonSet", ["wpm": speeds.last?.wpm ?? NSNull(), "accuracy": speeds.last?.accuracy ?? NSNull(), "details": result.details, "streak": record.streakDays])
+        recorder?.note("lessonSet", ["wpm": speeds.last?.wpm ?? NSNull(), "accuracy": speeds.last?.accuracy ?? NSNull(), "details": result.details, "lookedDown": result.lookedDown ?? NSNull(), "streak": record.streakDays])
         refreshLessonLevel(run.progress)
         return result
     }

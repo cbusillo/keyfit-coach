@@ -48,6 +48,8 @@ public struct BodyPoints: Codable, Equatable, Sendable {
     public var tall: Double
     /// How sure the ear is, 0 to 1; nil when it was not found.
     public var earSureness: Double?
+    /// How far the nose is below the ear, in degrees, seen from the side: about 10 looking at a screen here and 18 to 31 looking down at the keys.
+    public var headDown: Double?
 
     public init(points: [Joint: [Double]], tall: Double, earSureness: Double? = nil) {
         self.points = points
@@ -75,6 +77,9 @@ public struct BodyPoints: Codable, Equatable, Sendable {
         points = all.filter { $0.value[2] >= Double(Self.sureEnough) }.mapValues { [$0[0], $0[1]] }
         tall = Double(image.height) / Double(image.width)
         earSureness = self.found[.ear]?[2]
+        if let ear = points[.ear], let nose = try? found.recognizedPoint(.nose), nose.confidence >= Self.sureEnough {
+            headDown = atan2((1 - Double(nose.location.y) - ear[1]) * tall, (Double(nose.location.x) - ear[0]) * (camera == .left ? -1 : 1)) * 180 / .pi
+        }
     }
 
     /// How far the near wrist is bent back, in degrees, negative when bent down: the forearm from this picture's elbow against `hands`, the

@@ -122,6 +122,8 @@ extension Lessons {
         /// What the figure asked for most often, and how often; nil for nothing.
         public var posture: SeatFix?
         public var postureTimes: Int?
+        /// How often the head went down to the keys; nil when it could not be told.
+        public var lookedDown: Int?
     }
 
     public static func result(_ trials: [Trial], speeds: [Speed], goal: Double?, newBests: [(id: String, ms: Double)],

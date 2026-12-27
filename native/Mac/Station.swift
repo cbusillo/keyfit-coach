@@ -287,6 +287,7 @@ final class Station {
     /// The device whose camera stands elsewhere than at the last lesson, and each one's last picture.
     @ObservationIgnored var cameraPlaces: [String: Data] = [:]
     @ObservationIgnored var seatTimes: [SeatFix: Int] = [:]
+    @ObservationIgnored var looksDown = LooksDown()
     /// One for each device.
     @ObservationIgnored var stillsTasks: [String: Task<Void, Never>] = [:]
     var activityNote = ""
@@ -594,6 +595,8 @@ final class Station {
                         let body = await Task.detached(priority: .userInitiated) { BodyPoints(jpeg: picture.jpeg, camera: role) }.value
                         guard row?.connected == true else { return }
                         row?.body = body
+                        // A headset hides the ear.
+                        if let self, lessonRun != nil, introPrompt == nil, !wearsHeadset, let down = body?.headDown { looksDown.add(down) }
                     }
                     row?.picture = picture.jpeg
                     row?.pictureMacMs = delay.map { received - $0 }
