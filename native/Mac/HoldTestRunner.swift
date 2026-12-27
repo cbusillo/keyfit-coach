@@ -124,7 +124,11 @@ extension Station {
         guard let (choice, letter) = run.current else { return "" }
         let count = "\(run.trials.count + 1) of \(run.plan.count)"
         guard run.ready else { return "Tap F. \(count)" }
-        return (choice.held ? "Hold \(keyName(choice.key)), press \(letter). " : "Tap \(keyName(choice.key)), then \(letter). ") + count
+        if let slip = run.slipped {
+            // The right letter without its Shift is the likely one.
+            return slip == run.question.letters[letter] ? "\(keyName(choice.key)) first, then \(letter)." : "That was \(keyName(slip))."
+        }
+        return (choice.held ? "Hold \(keyName(choice.key)), press \(letter). " : "Tap \(keyName(choice.key)) as Shift, then \(letter). ") + count
     }
 
     var holdPrompt: String? {

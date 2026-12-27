@@ -113,7 +113,7 @@ public struct SeatGuide: Sendable {
         return wasUp && shorter <= 0.015
     }
 
-    static func measure(_ target: Target, _ body: BodyPoints, wristUp: Double?, camera: CameraRole) -> Double? {
+    public static func measure(_ target: Target, _ body: BodyPoints, wristUp: Double?, camera: CameraRole) -> Double? {
         let forward = camera == .left ? -1.0 : 1.0
         guard let shoulder = body.points[.shoulder] else { return nil }
         switch target {

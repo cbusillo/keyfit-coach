@@ -62,6 +62,8 @@ public enum HoldTest {
         private var slips = 0
         private var started = false
         private var tapped = false
+        /// The wrong key just pressed, until the next one.
+        public private(set) var slipped: String?
 
         /// Turns go first, second, second, first, so getting quicker or tired helps neither key.
         public init(question: Question, using random: inout some RandomNumberGenerator) {
@@ -91,12 +93,16 @@ public enum HoldTest {
                 return false
             }
             guard pressed else { return false }
+            slipped = nil
             if key == current.choice.key {
                 tapped = true
                 return false
             }
-            guard key == question.letters[current.letter], current.choice.held ? down.contains(current.choice.key) : tapped && !down.contains(current.choice.key) else {
+            // A tap still counts when the letter comes before it is quite up, as a Shift tapped first would: typing overlaps. Refused at first,
+            // it left someone tapping Tab for a minute, once 2 ms too soon.
+            guard key == question.letters[current.letter], current.choice.held ? down.contains(current.choice.key) : tapped else {
                 slips += 1
+                slipped = key
                 return false
             }
             trials.append(Trial(choice: plan[trials.count].choice, letter: current.letter, shownMacMs: shown, doneMacMs: at,

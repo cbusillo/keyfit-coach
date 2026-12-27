@@ -26,11 +26,17 @@ extension Station {
         seatGuide = nil
         if row.connected, row.camera?.running != true { turnOn(row) }
         askPictures(of: row, true)
+        // Somewhere to keep them.
+        let ownsSession = savesPictures && recorder == nil
+        if ownsSession { startSession() }
         seatTask = Task { [weak self] in
+            let pictures = Task { await self?.keepPictures() }
             // It starts as it connects.
             if !row.connected { await self?.bringUp(row, byHand: false) }
             if await self?.guideSeat(row, role: role) == true { await self?.watchShowing(row, role: role) }
+            pictures.cancel()
             guard let self else { return }
+            if ownsSession { stopSession() }
             seatPrompt = nil
             seatGuide = nil
             seatTask = nil
@@ -66,9 +72,11 @@ extension Station {
                 continue
             }
             lastMs = taken
+            let seatValue = SeatGuide.measure(target, body, wristUp: body.wristUpDegrees(hands: row.pictureHands.map(\.landmarks), camera: role), camera: role)
             let reached = seatGuide?.add(body, wristUp: body.wristUpDegrees(hands: row.pictureHands.map(\.landmarks), camera: role), ms: taken) == true
             seatStep = target == .back ? "" : seatGuide?.target == target ? seatGuide?.hint ?? "" : ""
             if reached {
+                keepPicture(row, why: "matched", numbers: seatValue.map { ["value": $0] } ?? [:], says: target.rawValue)
                 seatHeld = true
                 seatSound()
                 try? await Task.sleep(for: .milliseconds(900))
@@ -101,6 +109,7 @@ extension Station {
                       let view = SideView(body), let hand = Self.hand(body) else { continue }
                 lastMs = taken
                 looks.append((step.seat, view, hand))
+                keepPicture(row, why: "shown", every: 900, says: step.seat?.rawValue ?? "sitting well")
                 append(["run": run, "step": i, "seat": step.seat?.rawValue ?? "tall", "takenMs": taken, "hand": hand, "ear": view.ear, "shoulder": view.shoulder, "upperArm": view.upperArm,
                         "earDown": view.earDown, "shoulderDown": view.shoulderDown, "elbow": body.elbowDegrees ?? NSNull(), "forearm": body.forearmDegrees(camera: role) ?? NSNull()],
                        to: "seat-examples.jsonl")

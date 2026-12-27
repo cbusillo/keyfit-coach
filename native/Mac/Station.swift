@@ -18,6 +18,9 @@ final class DeviceRow: @MainActor Identifiable {
     /// Its view is not the one it had when it was last used.
     var moved = false
     @ObservationIgnored var viewChecked = false
+    /// The last picture kept for checking, and whether the tracker was unsure of the last one (PictureCheck.swift).
+    @ObservationIgnored var keptMs = 0.0
+    @ObservationIgnored var wasUnsure = false
     var state: DeviceStateRecord?
     var battery = BatteryWatch()
     var camera: CameraStatus?
@@ -239,6 +242,13 @@ final class Station {
     var settingAside = false
     /// The last lesson was stopped before it was long enough to measure, and nobody has said yet whether it counts.
     var stoppedEarly = false
+    /// Save pictures for checking (PictureCheck.swift), kept across restarts.
+    var savesPictures = UserDefaults.standard.bool(forKey: "savesPictures") {
+        didSet {
+            UserDefaults.standard.set(savesPictures, forKey: "savesPictures")
+            followPictures()
+        }
+    }
     /// The lights being tried by hand (LightTest.swift); nil when the test is closed.
     var lightTest: LightTest?
     /// The left ball's trial, by day: `scroll-counts.json` in the sessions folder.
@@ -383,6 +393,7 @@ final class Station {
         watchKeyboard()
         loadDrawing()
         mirrorScreen()
+        dropOldPictures()
         followPracticeMode()
         loadLEDMap()
         Task { await compareKeymap() }
@@ -554,7 +565,7 @@ final class Station {
                 }
             case let .picture(picture):
                 let delay = clock.map { received - (picture.wallMs - $0.offsetMs) }
-                Task { @MainActor [weak row] in
+                Task { @MainActor [weak row, weak self] in
                     // Set together, so the joints drawn are the ones in this very picture.
                     if let role = row?.role, !role.watchesHands {
                         // One at a time: while one is being looked at, the next are left out rather than queued.
@@ -569,6 +580,7 @@ final class Station {
                     row?.pictureMacMs = delay.map { received - $0 }
                     row?.pictureHands = picture.hands ?? []
                     row?.pictureDelayMs = delay
+                    if let row { self?.lookForDoubt(row) }
                 }
             case let .finger(call):
                 let macMs = clock.map { call.wallMs - $0.offsetMs } ?? received
@@ -865,6 +877,8 @@ final class Station {
                 await measureLights(device: query["device"] ?? "iPhone", spots: Station.parseIndices(query["spots"] ?? ""),
                                     cases: (query["cases"] ?? "").split(separator: ";").map(String.init))
             }
+        case "pictures/sheet":
+            makeSheets(query["session"], show: false)
         case "posture/show":
             showSeat()
         case "posture/wait":
@@ -1027,7 +1041,7 @@ final class Station {
         }
         let status: [String: Any] = [
             "macMs": Date().timeIntervalSince1970 * 1000, "devices": devices,
-            "session": recorder?.folder.path ?? NSNull(), "busy": busy || activityTask != nil || recorder != nil || ledWatch != nil || lightTest != nil, "notice": notice,
+            "session": recorder?.folder.path ?? NSNull(), "busy": busy || activityTask != nil || recorder != nil || ledWatch != nil || lightTest != nil, "notice": notice, "savingPictures": savesPictures,
             "says": [screen.prompt, screen.result.map { result in "\(result.speeds.last?.wpm.map { "\(Int($0.rounded())) WPM, " } ?? "")\(Int(((result.speeds.last?.accuracy ?? 0) * 100).rounded()))%" }, screen.instruction].compactMap { $0 }.joined(separator: " | "), "next": "\(nextStep.title): \(nextStep.reason)",
             "keyboard": ["status": keyboardStatus, "clockErrorMs": boardClock.estimate?.errorMs ?? NSNull()] as [String: Any],
             "keyboard view": [

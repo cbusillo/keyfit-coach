@@ -87,8 +87,9 @@ struct HoldTestTests {
         #expect(try #require(HoldTest.verdict(trials({ choice, _ in choice == 1 ? 400 : 600 }, wrist: { _, _ in 5 }))).winner == 1)
     }
 
-    /// Breaks when a key still held counts as tapped first.
-    @Test func aTapHasToComeUp() {
+    /// Breaks when a tap that overlaps the letter is refused, as it was once 2 ms short of coming up, or a letter without its tap is let through or not
+    /// named.
+    @Test func aTapMayOverlapItsLetter() {
         var random = SystemRandomNumberGenerator()
         var run = HoldTest.Run(question: question, using: &random)
         while run.current?.choice.key != "other", let now = run.current {
@@ -99,12 +100,11 @@ struct HoldTestTests {
         }
         _ = tap(&run, ["home"], from: 0)
         let letter = question.letters[run.current!.letter]!, before = run.trials.count
+        #expect(!run.key(letter, pressed: true, at: 150) && run.trials.count == before && run.slipped == letter)
+        _ = run.key(letter, pressed: false, at: 180)
         _ = run.key("other", pressed: true, at: 200)
-        _ = run.key(letter, pressed: true, at: 250)
-        #expect(run.trials.count == before)
-        _ = run.key(letter, pressed: false, at: 260)
-        _ = run.key("other", pressed: false, at: 270)
-        _ = run.key(letter, pressed: true, at: 280)
-        #expect(run.trials.count == before + 1)
+        #expect(run.slipped == nil)
+        #expect(run.key(letter, pressed: true, at: 250) && run.trials.count == before + 1)
+        #expect(run.trials.last?.slips == 1)
     }
 }

@@ -96,6 +96,8 @@ extension Station {
                         if let wrist = body.wristUpDegrees(hands: row.pictureHands.map(\.landmarks), camera: role) { fields["wristUp"] = wrist }
                     }
                     recorder?.note("posture", fields)
+                    let numbers = cue.off.map { off in Dictionary(uniqueKeysWithValues: Seat.allCases.map { ($0.rawValue, off[$0]) }) } ?? [:]
+                    keepPicture(row, why: was == cue.now ? "look" : cue.now == nil ? "cue off" : "cue on", numbers: numbers, says: cue.now?.rawValue)
                     // Sitting back clears it at once; it comes on between tries.
                     if showsPostureCue, cue.now == nil || (was == nil && lessonRun == nil) { showLean() }
                 }

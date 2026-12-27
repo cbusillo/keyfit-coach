@@ -36,12 +36,14 @@ public struct SideView: Codable, Equatable, Sendable {
 
 /// Apple's 2D body points on the side of a person that a camera sees, as shares of the picture from its top left. Only those clearly seen.
 public struct BodyPoints: Equatable, Sendable {
-    public enum Joint: CaseIterable, Sendable { case ear, shoulder, elbow, wrist, hip }
+    public enum Joint: String, CaseIterable, Sendable { case ear, shoulder, elbow, wrist, hip }
 
     public static let bones: [(Joint, Joint)] = [(.ear, .shoulder), (.shoulder, .elbow), (.elbow, .wrist), (.shoulder, .hip)]
     static let sureEnough: Float = 0.3
 
     public var points: [Joint: [Double]]
+    /// Every point the tracker gave, unsure ones too: across, down and how sure, 0 to 1. For checking it, not for judging by.
+    public var found: [Joint: [Double]] = [:]
     /// The picture's height over its width.
     public var tall: Double
     /// How sure the ear is, 0 to 1; nil when it was not found.
@@ -64,11 +66,15 @@ public struct BodyPoints: Equatable, Sendable {
         guard let found = (request.results ?? []).max(by: { $0.availableJointNames.count < $1.availableJointNames.count }) else { return nil }
         let left: [Joint: VNHumanBodyPoseObservation.JointName] = [.ear: .leftEar, .shoulder: .leftShoulder, .elbow: .leftElbow, .wrist: .leftWrist, .hip: .leftHip]
         let right: [Joint: VNHumanBodyPoseObservation.JointName] = [.ear: .rightEar, .shoulder: .rightShoulder, .elbow: .rightElbow, .wrist: .rightWrist, .hip: .rightHip]
-        points = (camera == .left ? left : right).compactMapValues { name in
-            (try? found.recognizedPoint(name)).flatMap { $0.confidence >= Self.sureEnough ? [Double($0.location.x), 1.0 - Double($0.location.y)] : nil }
+        var all: [Joint: [Double]] = [:]
+        for (joint, name) in camera == .left ? left : right {
+            guard let point = try? found.recognizedPoint(name), point.confidence > 0 else { continue }
+            all[joint] = [Double(point.location.x), 1 - Double(point.location.y), Double(point.confidence)]
         }
+        self.found = all
+        points = all.filter { $0.value[2] >= Double(Self.sureEnough) }.mapValues { [$0[0], $0[1]] }
         tall = Double(image.height) / Double(image.width)
-        earSureness = (try? found.recognizedPoint(camera == .left ? .leftEar : .rightEar)).flatMap { $0.confidence > 0 ? Double($0.confidence) : nil }
+        earSureness = self.found[.ear]?[2]
     }
 
     /// How far the near wrist is bent back, in degrees, negative when bent down: the forearm from this picture's elbow against `hands`, the

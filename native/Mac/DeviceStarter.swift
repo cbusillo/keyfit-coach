@@ -259,7 +259,7 @@ extension Station {
     /// Pictures only while something looks at them: making and sending 14 a second all day helped run an iPhone flat on its charger.
     func followPictures() {
         for row in rows where row.connected && row.role != .headset {
-            let watched = currentActivity == .wristCheck || (currentActivity != nil && row.role?.watchesHands == false)
+            let watched = currentActivity == .wristCheck || (currentActivity != nil && (savesPictures || row.role?.watchesHands == false))
             row.link.send(.pictures(camerasShown || watched || picturesAsked[row.id, default: 0] > 0))
         }
     }

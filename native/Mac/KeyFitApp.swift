@@ -74,9 +74,14 @@ struct StationView: View {
                 get: { showsKeyboardSettings || station.keymapDifferences?.isEmpty == false }, set: { showsKeyboardSettings = $0 }
             )) { keyboardSettings.padding(.top, 8) }
             .font(.headline)
-            DisclosureGroup("Progress and tests", isExpanded: Binding(
+            DisclosureGroup(isExpanded: Binding(
                 get: { showsTools || station.thumbRun != nil }, set: { showsTools = $0 }
-            )) { tools.padding(.top, 8) }
+            )) { tools.padding(.top, 8) } label: {
+                HStack(spacing: 16) {
+                    Text("Progress and tests")
+                    if station.savesPictures { Label("Saving pictures", systemImage: "camera.fill").font(.body).foregroundStyle(.secondary) }
+                }
+            }
             .font(.headline)
             if !station.notice.isEmpty { Text(station.notice).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled) }
         }
@@ -123,6 +128,7 @@ struct StationView: View {
             TypingHistoryView(station: station)
             ThumbTestView(station: station)
             LightTestView(station: station)
+            PictureCheckView(station: station)
             if let report = station.report { ReportView(report: report) }
         }
         .font(.body)

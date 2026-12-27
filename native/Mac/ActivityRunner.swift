@@ -41,10 +41,12 @@ extension Station {
         openedForActivity = []
         activityTask = Task { [weak self] in
             let posture = Task { await self?.watchPosture() }
+            let pictures = Task { await self?.keepPictures() }
             let cameras = Task { await self?.bringUpCameras(for: activity) }
             await self?.carryOut(activity)
             posture.cancel()
             cameras.cancel()
+            pictures.cancel()
             guard let self else { return }
             introPrompt = nil
             currentActivity = nil
