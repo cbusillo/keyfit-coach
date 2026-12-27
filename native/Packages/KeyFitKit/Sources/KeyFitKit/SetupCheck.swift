@@ -20,7 +20,7 @@ public struct SetupCheck: Sendable {
     }
 
     /// How far the elbow is ahead of the shoulder, seen from it: under what counts as hanging (SeatGuide), with room for how far the points wander. At 0
-    /// it told someone sitting upright on December 27 to sit back.
+    /// it told someone sitting upright to sit back.
     public static let elbowAheadDegrees = SeatGuide.Target.upperArm.range!.lowerBound - SeatJudge.slackDegrees
     public static let elbowDegrees = 75.0 ... 120.0
     /// From the elbow to the hand, up being positive.

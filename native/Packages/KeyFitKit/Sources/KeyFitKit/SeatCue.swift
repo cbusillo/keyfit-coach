@@ -12,26 +12,15 @@ public enum Seat: String, Codable, CaseIterable, Sendable {
 /// How far each is off against a good position, in upper arms.
 public struct SeatOff: Equatable, Sendable {
     public var leaning, slouching, shouldersUp: Double
-    /// The shoulder alone, toward the desk.
-    public var shoulderIn: Double
-    /// How far the shoulder came down.
-    public var shoulderDrop: Double
-    /// How far the ear went up: taller than when the position was shown, which is never a fault.
-    public var taller: Double
-    /// Slouching brings someone forward too. Shown both ways, the shoulder dropped 0.41 to 0.75 of the way forward in a slouch and 0.16 to 0.22 in a lean.
-    static let slouchDrop = 0.3
 
     public init(_ view: SideView, from good: SideView, camera: CameraRole) {
         let forward = camera == .left ? -1.0 : 1.0
         leaning = min(view.shoulder - good.shoulder, view.ear - good.ear) * forward / good.upperArm
-        shoulderIn = (view.shoulder - good.shoulder) * forward / good.upperArm
         // The ear goes down in both, and in neither of the others: leaning in lifted it a little in the picture.
         slouching = (view.earDown - good.earDown) / good.upperArm
         // The shoulder comes up and the ear does not come with it.
         let shoulderUp = (good.shoulderDown - view.shoulderDown) / good.upperArm, earUp = (good.earDown - view.earDown) / good.upperArm
         shouldersUp = min(shoulderUp, shoulderUp - earUp)
-        shoulderDrop = -shoulderUp
-        taller = earUp
     }
 
     public subscript(_ seat: Seat) -> Double {
@@ -55,8 +44,7 @@ public struct GoodSeat: Codable, Equatable, Sendable {
     public var lens: CaptureSettings.Lens?
     public var zoom: Double?
 
-    /// Before anyone has shown anything. Leaning is from labelled pictures of two lessons; the others lie well outside how far someone sitting
-    /// well strayed in them, 3 of 100 upper arms.
+    /// Before anyone has shown anything. From pictures labelled by eye.
     public static let usual: [Seat: Double] = [.leaning: 0.084, .slouching: 0.06, .shouldersUp: 0.05]
     /// Never tighter than this: it would answer to the picture's own unrest.
     static let tightest = 0.04

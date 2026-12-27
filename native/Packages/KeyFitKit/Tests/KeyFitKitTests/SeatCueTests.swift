@@ -32,7 +32,7 @@ struct SeatCueTests {
         for (fix, view) in ways { #expect(says(Array(repeating: view, count: 6), camera: camera, known: look(camera)) == fix) }
     }
 
-    /// Breaks when a place in the picture, a rolled chair or a back that leans back is called wrong: all three were on December 27, to someone sitting well.
+    /// Breaks when a place in the picture, a rolled chair or a back that leans back is called wrong.
     @Test func whereSomeoneIsIsNoFault() {
         for inward in [-0.6, -0.25, 0.25, 0.6] { #expect(says(Array(repeating: look(inward: inward), count: 20), known: look()) == nil) }
         #expect(says(Array(repeating: look(head: -0.4, upperArm: 18), count: 20), known: look()) == nil)

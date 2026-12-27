@@ -26,8 +26,7 @@ public enum HoldTest {
         public var choices: [Choice]
         /// Letter to its key.
         public var letters: [String: String]
-        /// Pressed together to start each try, a finger's home key and the thumb's: a thumb left waiting beside its key had a head start in 12 of
-        /// 20 tries on December 27.
+        /// Pressed together to start each try, a finger's home key and the thumb's: a thumb left waiting beside its key had a head start.
         public var home: String
         public var thumb: String?
 

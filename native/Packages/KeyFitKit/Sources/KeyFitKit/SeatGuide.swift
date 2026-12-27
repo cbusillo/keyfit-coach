@@ -26,13 +26,12 @@ public struct SeatGuide: Codable, Equatable, Sendable {
             // "Back is fully supported", sitting "vertical or leaning back slightly". The hip is hidden behind an armrest, so the person says so. Hips back
             // and tall, not against the whole back: one that only leans well back would tip them away from the desk.
             case .back: nil
-            // The head generally in line with the torso, no number. The ear ahead of the shoulder, in degrees from straight above it. Asked to put it in line,
-            // someone had -1 to 1; typing well 4 to 9, and 0 to 11 when showing how they sit tall (December 27). RULA's 0 to 10 is the neck against the
-            // back, which needs the hip, so it is not what this is.
+            // The head generally in line with the torso, no number. The ear ahead of the shoulder, in degrees from straight above it.
+            // RULA's 0 to 10 is the neck against the back, which needs the hip, so it is not what this is.
             case .head: -5 ... 10
             // Relaxed, no number: found by lifting them and letting go.
             case .shoulders: nil
-            // Hanging at the side of the body, no number. The elbow ahead of the shoulder, in degrees. Someone upright typed a lesson at -8 to 3.
+            // Hanging at the side of the body, no number. The elbow ahead of the shoulder, in degrees.
             case .upperArm: -10 ... 20
             // Bent between 90 and 120 degrees: OSHA's own.
             case .elbow: 90 ... 120

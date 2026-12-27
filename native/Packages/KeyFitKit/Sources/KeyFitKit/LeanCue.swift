@@ -51,7 +51,7 @@ public struct BodyPoints: Codable, Equatable, Sendable {
     public var tall: Double
     /// How sure the ear is, 0 to 1; nil when it was not found.
     public var earSureness: Double?
-    /// How far the nose is below the ear, in degrees, seen from the side: about 10 looking at a screen here and 18 to 31 looking down at the keys.
+    /// How far the nose is below the ear, in degrees, seen from the side: more when looking down at the keys.
     public var headDown: Double?
 
     public init(points: [Joint: [Double]], tall: Double, earSureness: Double? = nil) {

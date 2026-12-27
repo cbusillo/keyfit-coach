@@ -15,7 +15,7 @@ public struct SeatLesson: Codable, Equatable, Sendable {
 /// longer with each step; its limit never widens, or going back would show less just when more is needed. All of it follows from the lessons saved, so one
 /// that is taken back leaves no trace. The live picture does not fade.
 public struct SeatSteps: Equatable, Sendable {
-    /// Degrees ahead of the shoulder. At 18, as before, the one lesson with full readings (December 27) would never have shown it; at 8, a quarter of the time.
+    /// Degrees ahead of the shoulder. Much wider, it would hardly ever show, and teach nothing.
     public static let headLimit = 8.0
     static let waits = [3000.0, 10_000, 30_000]
     /// Judgement: this little off, in so many lessons running, is a step forward; this much, one back.

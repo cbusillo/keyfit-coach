@@ -116,7 +116,7 @@ extension Station {
             }
             if !cueReady, introPrompt == nil, !preparing {
                 cueReady = true
-                // Learned anew each time: carried from one session to the next, it called the shoulders raised for half a lesson (December 27).
+                // Learned anew each time: carried from one session to the next, it called level shoulders raised.
                 acceptView(row)
                 // A headset hides the ear: such a lesson teaches nothing here and is not counted.
                 if currentActivity == .lesson, !wearsHeadset {

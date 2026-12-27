@@ -100,7 +100,7 @@ struct HoldTestTests {
         #expect(try #require(HoldTest.verdict(trials({ choice, _ in choice == 1 ? 400 : 600 }, wrist: { _, _ in 5 }))).winner == 1)
     }
 
-    /// Breaks when a key held down passes for a tap, as it did in all 20 tries on December 27.
+    /// Breaks when a key held down passes for a tap.
     @Test func aTapHasToComeUp() {
         var random = SystemRandomNumberGenerator()
         var run = HoldTest.Run(question: question, using: &random)

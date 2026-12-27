@@ -1,7 +1,7 @@
-/// How often someone tipped their head down to the keys, from a camera at their side. In a lesson with pictures (December 27) every one of nine such
-/// moments was a look at the keyboard, and 32 other pictures all showed eyes on the screen. A glance with the eyes alone is not seen.
+/// How often someone tipped their head down to the keys, from a camera at their side. Checked by eye on saved
+/// pictures, those tipped were looks at the keyboard and the others were not. A glance with the eyes alone is not seen.
 public struct LooksDown: Sendable {
-    /// Below how the head is held for the screen. Those pictures had nothing between 5 and 9.
+    /// Below how the head is held for the screen.
     static let tipped = 6.5, back = 3.5
     /// One look alone may be a point gone astray. Fewer than these in all say nothing of a whole lesson.
     static let atLeast = 2, enough = 100
