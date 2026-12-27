@@ -33,6 +33,29 @@ Every activity tests one thing, named in its code, and its screen follows from t
 - Nothing changes silently. If something has to change, the activity ends first.
 - Showing a new key for the first time is teaching, not testing. It lights at once, and those tries are not counted.
 
+## How practice is chosen
+
+The Director's rule, December 27, 2026: how to train is settled from published work, not by asking the person, and then checked on their own results. What would count as better is written down before the first lesson with it.
+
+**Two keys taken for each other**, such as I and O:
+
+- Both come up at random moments, among other keys and in many different words. Which comes next cannot be guessed. The piece and the word they were missed in come a few times, not over and over.
+- No hurry: those tries are left out of WPM, best times and the choice of what is slow, and the key is not lit until three seconds have passed or it goes wrong.
+- It is judged by the first tries of later days, not by the end of the same lesson.
+
+What that rests on, and how far it reaches:
+
+| Study | What it found | What it does not say |
+| --- | --- | --- |
+| [Schorn and Knowlton 2021](https://pmc.ncbi.nlm.nih.gov/articles/PMC8476370/) | 83 people pressed U, I, O and P in repeating orders. Orders mixed together went slower at first and held better a day later than one order at a time | It measured speed. Mistakes a day later were no fewer either way |
+| [Czyż and others 2024](https://pmc.ncbi.nlm.nih.gov/articles/PMC11237090/) | 54 studies together: mixing helps what is kept, clearly in the laboratory | Outside it the gain was small and may be none. The studies differ widely |
+| [Verwey and others 2022](https://pmc.ncbi.nlm.nih.gov/articles/PMC9090686/) | The gain came with short orders of keys and little practice | With much practice it was gone |
+| [Hardwick and others 2019](https://doi.org/10.1038/s41562-019-0725-0), read in the abstract only | A practised response comes out when an answer is forced within about 0.3 to 0.6 seconds, before the right one is ready | Whether practising without hurry mends it |
+
+None of them is about two neighboring fingers mixed up on a keyboard. This is the best guess from nearby work.
+
+**A letter right alone and missed after the same letter in a word** is practised in pieces that grow, spread through the lesson. No clear answer from studies was found for that; it is kept for as long as it helps.
+
 ## How sitting is judged
 
 Against published guidance, never against a place in the picture. A place in the picture once called a moved chair a slouch, and a figure all in one color was read as the wrong part.

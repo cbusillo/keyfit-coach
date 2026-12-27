@@ -180,6 +180,8 @@ public enum Lessons {
         public var missedAt: [Int]?
         /// Its key was lit from the start: shown, not asked. Such a try counts for nothing but having been shown.
         public var taught: Bool?
+        /// Asked for a mix-up, with time left out of everything: rushed, the practised wrong finger is there before the right one.
+        public var unhurried: Bool?
     }
 
     /// A set: warm-up, a measured block (open items once each, shuffled), then practice weighted toward items that
@@ -215,6 +217,10 @@ public enum Lessons {
         private var ladders: [Ladder] = []
         /// Single keys still to be asked, each a few times.
         private var singles: [Item] = []
+        /// For two mixed-up letters: what is still to be asked, drawn at random.
+        private var deck: [Item] = []
+        private var fromDeck = false
+        private let deckItems: [Item]
         /// The ladder the current item is from.
         private var climbing: Int?
         private var practised = 0
@@ -232,6 +238,8 @@ public enum Lessons {
         public init(items: [Item], progress: [String: Progress], at: Double, today: String, sameAs: [String: Set<String>] = [:],
                     eraseKey: String? = nil, habits: Set<String> = [], light: LightRule = .growing, focus: Focus = Focus()) {
             ladders = focus.moves.compactMap { Ladder($0, items: items) }
+            deckItems = focus.mixup.map { Lessons.deck($0, items: items) } ?? []
+            deck = deckItems
             singles = items.filter { focus.keys.contains($0.id) }.flatMap { Array(repeating: $0, count: Self.singleTries) }
             self.light = light
             self.eraseKey = eraseKey
@@ -247,6 +255,7 @@ public enum Lessons {
         /// Shows the next item. Call at the start and after each item is done.
         public mutating func next(at: Double, using random: inout some RandomNumberGenerator) {
             guard !done else { return }
+            fromDeck = false
             let elapsed = (at - startedAt) / 1000
             if elapsed >= setSeconds { done = true; current = nil; return }
             // Never the same item twice in a row: the screen would not change, so nobody could tell it was asked again.
@@ -277,7 +286,10 @@ public enum Lessons {
             shownAt = at
             let p = progress[item.id] ?? Progress()
             cold = p.lastDay != today
-            if light == .own {
+            if fromDeck {
+                // From memory every time, also after a slip: a key lit at once would say which of the two it is.
+                (cold, wait) = (false, coldGlowMs)
+            } else if light == .own {
                 // Anything tried before this was kept has been shown long since.
                 let met = p.met ?? (p.lastDay == nil ? 0 : showings)
                 let show = item.word == nil && (met < showings || p.slippedLast == true)
@@ -362,17 +374,17 @@ public enum Lessons {
             let beforeGlow = !aided && wrong.isEmpty
             trials.append(Trial(item: item.id, shownMacMs: shownAt, doneMacMs: at, ms: at - shownAt, beforeGlow: beforeGlow,
                                 wrong: wrong, cold: cold, block: block, pressed: pressed, waitMs: wait, light: light,
-                                firstMacMs: firstAt, missed: missed, missedAt: missedAt, taught: wait == 0))
+                                firstMacMs: firstAt, missed: missed, missedAt: missedAt, taught: wait == 0, unhurried: fromDeck ? true : nil))
             if let climbing { ladders[climbing].done(clean: wrong.isEmpty) }
             var p = progress[item.id] ?? Progress()
             if meant, wait > 0, wait >= chanceMs || !wrong.isEmpty { p.recent = (p.recent + [beforeGlow]).suffix(learnedOf.latest) }
             // His own pace: from memory, or with the light there from the start. A try that waited for the light says how long the light took.
-            if wrong.isEmpty, beforeGlow || wait == 0 { p.ownMs = ((p.ownMs ?? []) + [longestMs]).suffix(ownKept) }
+            if !fromDeck, wrong.isEmpty, beforeGlow || wait == 0 { p.ownMs = ((p.ownMs ?? []) + [longestMs]).suffix(ownKept) }
             p.met = (p.met ?? (p.lastDay == nil ? 0 : showings)) + 1
             p.slippedLast = !wrong.isEmpty
             p.lastDay = today
             p.delayMs = nextDelay(p.delayMs, wrong: !wrong.isEmpty)
-            if wrong.isEmpty, wait > 0 {
+            if wrong.isEmpty, wait > 0, !fromDeck {
                 let ms = at - shownAt
                 if let best = p.bestMs, ms < best { newBests.append((item.id, ms)) }
                 if ms < (p.bestMs ?? .infinity) { p.bestMs = ms }
@@ -382,7 +394,7 @@ public enum Lessons {
             return true
         }
 
-        static let singleTries = 5
+        static let singleTries = 5, deckShare = 0.3
 
         /// Of every five, one from the moves being worked on, one of the single keys, and the rest of all that is open. So a piece has to be
         /// recalled each time, and is spread over the lesson.
@@ -390,6 +402,11 @@ public enum Lessons {
             defer { practised += 1 }
             climbing = nil
             let last = trials.last?.item, turn = practised % 5
+            // By chance and not in turn, so neither when nor which can be guessed.
+            if !deck.isEmpty, Double.random(in: 0 ..< 1, using: &random) < Self.deckShare, let at = deck.indices.filter({ deck[$0].id != last }).randomElement(using: &random) {
+                fromDeck = true
+                return deck.remove(at: at)
+            }
             if turn == 0 {
                 let ready = ladders.indices.filter { ladders[$0].current.map { $0.id != last } ?? false }
                 // The one that has come less far, so they take turns.
@@ -400,12 +417,12 @@ public enum Lessons {
             } else if turn == 2, let at = singles.indices.filter({ singles[$0].id != last }).randomElement(using: &random) {
                 return singles.remove(at: at)
             }
-            let own = ladders.reduce(into: Set<String>()) { $0.formUnion($1.words) }, rest = fresh.filter { !own.contains($0.id) }
+            let own = ladders.reduce(into: Set<String>()) { $0.formUnion($1.words) }.union(deckItems.map(\.id)), rest = fresh.filter { !own.contains($0.id) }
             return Self.weighted(rest.isEmpty ? fresh : rest, trials: trials, progress: progress, habits: habits, using: &random)
         }
 
         /// What an id in `trials` stands for: an open item, or a piece or word asked for a move's sake.
-        public func item(_ id: String) -> Item? { items.first { $0.id == id } ?? ladders.lazy.flatMap(\.pieces).first { $0.id == id } }
+        public func item(_ id: String) -> Item? { items.first { $0.id == id } ?? ladders.lazy.flatMap(\.pieces).first { $0.id == id } ?? deckItems.first { $0.id == id } }
 
         /// Practice picks slow or wrong items more often: weight is the item's median time per key over the set's, doubled
         /// while one of its latest two tries had a wrong key and again where another finger is used to the key, and at least 1. A learned item comes up a quarter as often, so new ones get the time.
@@ -413,9 +430,9 @@ public enum Lessons {
                              using random: inout some RandomNumberGenerator) -> Item {
             func median(_ values: [Double]) -> Double? { values.isEmpty ? nil : values.sorted()[values.count / 2] }
             let length = Dictionary(items.map { ($0.id, Double(max(1, $0.keys.count))) }, uniquingKeysWith: { $1 })
-            let overall = median(trials.compactMap { trial in length[trial.item].map { trial.ms / $0 } }) ?? 1
+            let overall = median(trials.filter { $0.unhurried != true }.compactMap { trial in length[trial.item].map { trial.ms / $0 } }) ?? 1
             let weights = items.map { item -> Double in
-                let mine = trials.filter { $0.item == item.id }
+                let mine = trials.filter { $0.item == item.id && $0.unhurried != true }
                 var weight = max(1, (median(mine.map { $0.ms / (length[$0.item] ?? 1) }) ?? overall) / overall)
                 if mine.suffix(2).contains(where: { !$0.wrong.isEmpty }) { weight *= 2 }
                 if habits.contains(item.id) { weight *= 2 }

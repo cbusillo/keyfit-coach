@@ -22,9 +22,9 @@ extension Lessons {
     /// Fewer words than this give no speed.
     static let enoughWords = 10
 
-    /// Words a minute over the words of a lesson, time spent fixing included: five characters to a word, pieces of words left out, each from its first key to its last.
+    /// Words a minute over the words of a lesson, time spent fixing included: five characters to a word, pieces of words left out, and those with no hurry, each from its first key to its last.
     public static func wordsPerMinute(_ trials: [Trial]) -> Double? {
-        let words = trials.filter { $0.taught != true && !$0.item.hasPrefix(piecePrefix) }.compactMap { trial -> (characters: Int, ms: Double)? in
+        let words = trials.filter { $0.taught != true && !$0.item.hasPrefix(piecePrefix) && $0.unhurried != true }.compactMap { trial -> (characters: Int, ms: Double)? in
             guard let first = trial.firstMacMs, let keys = trial.pressed?.count, keys > 1 else { return nil }
             return (keys - 1, trial.doneMacMs - first)
         }
