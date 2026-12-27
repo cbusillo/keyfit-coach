@@ -19,6 +19,9 @@ public struct SideView: Codable, Equatable, Sendable {
         self.shoulderDown = shoulderDown
     }
 
+    /// How far the ear is ahead of the shoulder, in degrees from straight above it; negative behind. `forward` is 1 when the desk is to the right.
+    public func headDegrees(forward: Double) -> Double { atan2((ear - shoulder) * forward, shoulderDown - earDown) * 180 / .pi }
+
     /// The middle of several looks; nil for none.
     public static func middle(_ views: [SideView]) -> SideView? {
         guard !views.isEmpty else { return nil }
@@ -59,6 +62,8 @@ public struct BodyPoints: Codable, Equatable, Sendable {
 
     /// Under this the ear is behind hair and only guessed at: on saved pictures a covered ear had 0.61 to 0.74 and one in sight 0.77 to 0.89.
     public static let earInSight = 0.75
+    /// Under this it is not to be drawn as an angle at all: hair in front of it moved it little, a headset's band more.
+    public static let earGuessed = 0.6
 
     /// `camera` is the side the camera stands on.
     public init?(jpeg: Data, camera: CameraRole) {

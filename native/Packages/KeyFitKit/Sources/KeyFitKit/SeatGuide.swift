@@ -26,8 +26,10 @@ public struct SeatGuide: Codable, Equatable, Sendable {
             // "Back is fully supported", sitting "vertical or leaning back slightly". The hip is hidden behind an armrest, so the person says so. Hips back
             // and tall, not against the whole back: one that only leans well back would tip them away from the desk.
             case .back: nil
-            // The head generally in line with the torso, no number. The ear ahead of the shoulder, in upper arms.
-            case .head: -0.05 ... 0.15
+            // The head generally in line with the torso, no number. The ear ahead of the shoulder, in degrees from straight above it. Asked to put it in line,
+            // someone had -1 to 1; typing well 4 to 9, and 0 to 11 when showing how they sit tall (December 27). RULA's 0 to 10 is the neck against the
+            // back, which needs the hip, so it is not what this is.
+            case .head: -5 ... 10
             // Relaxed, no number: found by lifting them and letting go.
             case .shoulders: nil
             // Hanging at the side of the body, no number. The elbow ahead of the shoulder, in degrees. Someone upright typed a lesson at -8 to 3.
@@ -161,7 +163,7 @@ public struct SeatGuide: Codable, Equatable, Sendable {
         guard let shoulder = body.points[.shoulder] else { return nil }
         switch target {
         case .back: return nil
-        case .head: return SideView(body).map { ($0.ear - $0.shoulder) * forward / $0.upperArm }
+        case .head: return SideView(body)?.headDegrees(forward: forward)
         case .shoulders: return SideView(body).map { ($0.shoulderDown - $0.earDown) / $0.upperArm }
         case .upperArm: return body.points[.elbow].map { atan2(($0[0] - shoulder[0]) * forward, ($0[1] - shoulder[1]) * body.tall) * 180 / .pi }
         case .elbow: return body.elbowDegrees

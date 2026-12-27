@@ -29,7 +29,7 @@ final class DeviceRow: @MainActor Identifiable {
     var picture: Data?
     /// The person in it, from a camera that watches how they sit.
     var body: BodyPoints?
-    var wristMark = WristMark()
+    var marks = SeatMarks()
     @ObservationIgnored var reading = false
     @ObservationIgnored var askingLock = false
     /// When it was taken, in Mac time.
@@ -596,7 +596,7 @@ final class Station {
                         let body = await Task.detached(priority: .userInitiated) { BodyPoints(jpeg: picture.jpeg, camera: role) }.value
                         guard row?.connected == true else { return }
                         row?.body = body
-                        row?.wristMark.add(body?.wristUpDegrees(hands: (picture.hands ?? []).map(\.landmarks), camera: role))
+                        row?.marks.add(body, wristUp: body?.wristUpDegrees(hands: (picture.hands ?? []).map(\.landmarks), camera: role), camera: role)
                         // A headset hides the ear.
                         if let self, lessonRun != nil, introPrompt == nil, !wearsHeadset, let down = body?.headDown { looksDown.add(down) }
                     }

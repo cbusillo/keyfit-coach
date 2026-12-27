@@ -106,8 +106,8 @@ public enum SeatFix: String, Codable, CaseIterable, Sendable {
     /// `moveBack` is the shoulders ahead of the elbows: with the hands on the keys it is the body that moves, not the arms.
     case headBack, sitTaller, shouldersDown, moveBack, upperArmBack, forearmDown, forearmUp
 
-    /// Put right before the arms, which mostly follow from it.
-    var isBody: Bool { self == .headBack || self == .sitTaller || self == .shouldersDown || self == .moveBack }
+    /// What is put right first: the whole body, which takes the head along; then the rest of it; then the arms, which mostly follow.
+    var order: Int { self == .moveBack ? 2 : self == .headBack || self == .sitTaller || self == .shouldersDown ? 1 : 0 }
 }
 
 /// One look at how someone sits: the angles of their body, the same wherever they, the chair or the camera are, and where they are against the keys.
@@ -140,7 +140,9 @@ public struct SeatLook: Equatable, Sendable {
 /// The back's angle needs the hip, which is not known well enough yet: it is not judged at all.
 public struct SeatJudge: Sendable {
     /// Past a range by this much before anything is said: the points themselves wander about this far.
-    static let slackDegrees = 3.0, slackHead = 0.03
+    static let slackDegrees = 3.0
+    /// The head, in degrees ahead of the shoulder: while someone types only a clear miss is worth saying, so it is later here than on the live picture.
+    static let clearlyAhead = 15.0
     /// Within this share of its limit, something judged against the person's own position is right again.
     static let back = 0.85
     /// Rising this far with the head is sitting taller, not raising the shoulders.
@@ -177,7 +179,7 @@ public struct SeatJudge: Sendable {
         var off: [SeatFix: Double] = [:]
         let ear = Self.middle(latest.suffix(Self.earLooks).map(\.ear))!, seesEar = good?.trusts(ear: ear) ?? (ear >= BodyPoints.earInSight)
         // Behind the shoulder is how a head sits on a back that leans back a little, which is as good as upright.
-        if seesEar { off[.headBack] = ((look.view.ear - look.view.shoulder) * forward / look.view.upperArm - SeatGuide.Target.head.range!.upperBound) / Self.slackHead }
+        if seesEar { off[.headBack] = (look.view.headDegrees(forward: forward) - Self.clearlyAhead) / Self.slackDegrees }
         // A hand lifted this far is not on the keys: at the face, it was told to come down.
         if let elbow = look.elbow, let forearm = look.forearm, let upper = look.upperArm, abs(forearm) < 30 {
             func past(_ value: Double, _ range: ClosedRange<Double>) -> (over: Double, under: Double) {
@@ -238,32 +240,9 @@ public struct SeatCue: Sendable {
         if let now, (off[now] ?? 0) <= 0 { self.now = nil }
         guard now == nil else { return }
         let lasting = since.filter { ms - $0.value >= lastsMs - 100 }.keys
-        if let worst = lasting.max(by: { ($0.isBody ? 1 : 0, off[$0]!) < ($1.isBody ? 1 : 0, off[$1]!) }) {
+        if let worst = lasting.max(by: { ($0.order, off[$0]!) < ($1.order, off[$1]!) }) {
             now = worst
             times[worst, default: 0] += 1
         }
-    }
-}
-
-/// Whether the near wrist is straight, for the live side picture: over a second or so, since a single look has jumped by 40 degrees with nobody moving.
-/// Against a worn headset at 226 moments of one day (December 27) the camera was mostly within 7 degrees, and rather low than high.
-public struct WristMark: Equatable, Sendable {
-    public enum Way: Equatable, Sendable { case straight, up, down }
-
-    static let looks = 15, atLeast = 5
-    /// Past the range by this much before it is called bent; back inside it is straight again.
-    static let slack = 5.0
-
-    public private(set) var way: Way?
-    private var latest: [Double] = []
-
-    public init() {}
-
-    public mutating func add(_ wristUp: Double?) {
-        // Not seen: the oldest look goes, until too few are left to say anything.
-        if let wristUp { latest = (latest + [wristUp]).suffix(Self.looks) } else if !latest.isEmpty { latest.removeFirst() }
-        guard latest.count >= Self.atLeast else { return way = nil }
-        let bend = latest.sorted()[latest.count / 2], range = SeatGuide.Target.wrist.range!
-        if range.contains(bend) { way = .straight } else if bend > range.upperBound + Self.slack { way = .up } else if bend < range.lowerBound - Self.slack { way = .down } else { way = way ?? .straight }
     }
 }
