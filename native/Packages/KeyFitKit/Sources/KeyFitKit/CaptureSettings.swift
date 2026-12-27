@@ -13,6 +13,8 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
     public var zoom = 1.0
     /// A 4:3 picture instead of 16:9: as wide, a third taller. From above the keys it is what brings the forearms in.
     public var tall = false
+    /// Mounted the other way round: the picture is turned by half a turn before anything looks at it.
+    public var turned = false
     /// Focus locked at this lens position (0 near to 1 far); nil leaves autofocus running. Autofocus follows what is
     /// nearest or largest, such as hands coming and going over the keys, so a fixtured camera locks it.
     public var focus: Double?
@@ -103,7 +105,7 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case lens, framesPerSecond, shutter, iso, zoom, tall, focus, pickUp, autostart, previewWidth, previewQuality, trackCrop, dimScreen, track, trackRate, pressWindow, bufferWidth, sound, measureSharpness, trackWidth, engine
+        case lens, framesPerSecond, shutter, iso, zoom, tall, turned, focus, pickUp, autostart, previewWidth, previewQuality, trackCrop, dimScreen, track, trackRate, pressWindow, bufferWidth, sound, measureSharpness, trackWidth, engine
     }
 
     /// Every field is optional on the wire and falls back to its default, so a Mac and a device built from different
@@ -117,6 +119,7 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
         if let value = try container.decodeIfPresent(Double.self, forKey: .iso) { iso = value }
         if let value = try container.decodeIfPresent(Double.self, forKey: .zoom) { zoom = value }
         if let value = try container.decodeIfPresent(Bool.self, forKey: .tall) { tall = value }
+        if let value = try container.decodeIfPresent(Bool.self, forKey: .turned) { turned = value }
         if let value = try container.decodeIfPresent(Double.self, forKey: .focus) { focus = value }
         if let value = try container.decodeIfPresent(Double.self, forKey: .pickUp) { pickUp = value }
         if let value = try container.decodeIfPresent(Bool.self, forKey: .autostart) { autostart = value }
@@ -145,6 +148,7 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
         iso = value("-iso").flatMap(Double.init)
         if let zoom = value("-zoom").flatMap(Double.init) { self.zoom = zoom }
         if let tall = value("-tall") { self.tall = tall == "true" }
+        if let turned = value("-turned") { self.turned = turned == "true" }
         focus = value("-focus").flatMap(Double.init)
         if let width = value("-previewWidth").flatMap(Double.init) { previewWidth = width }
         if let quality = value("-previewQuality").flatMap(Double.init) { previewQuality = quality }

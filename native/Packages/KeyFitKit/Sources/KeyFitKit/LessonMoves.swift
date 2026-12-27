@@ -2,7 +2,8 @@ import Foundation
 
 /// What practice works on, from the slips of the latest lessons. A letter that comes right alone and goes wrong in a word is a missed move from the letter
 /// before it, not a missed key: it is practised as pieces that grow, "ai", "aid", "said", then another word with the same move. A letter
-/// missed or slow alone gets more single tries.
+/// missed or slow alone gets more single tries. Two keys taken for each other are neither: smaller pieces did not mend "said" while I and O were mixed
+/// up, so those come in an order that cannot be guessed (Mixup).
 extension Lessons {
     /// The step from one letter to the next, as it is met in `word` at `at`, the place of the second letter.
     public struct Move: Equatable, Sendable {
@@ -20,8 +21,44 @@ extension Lessons {
         public var moves: [Move]
         /// Ids of single keys.
         public var keys: [String]
+        public var mixup: Mixup?
 
-        public init(moves: [Move] = [], keys: [String] = []) { (self.moves, self.keys) = (moves, keys) }
+        public init(moves: [Move] = [], keys: [String] = [], mixup: Mixup? = nil) { (self.moves, self.keys, self.mixup) = (moves, keys, mixup) }
+    }
+
+    /// Two letters taken for each other, such as I and O: how often one was hit for the other, of the times either was wanted.
+    public struct Mixup: Equatable, Sendable {
+        /// The letters, the one more often missed first.
+        public var letters: [String]
+        /// The piece and the word it was met in most; nil where it was only met alone.
+        public var piece: String?
+        public var word: String?
+
+        public init(letters: [String], piece: String? = nil, word: String? = nil) { (self.letters, self.piece, self.word) = (letters, piece, word) }
+    }
+
+    /// Judgement: this often between the two, and this share of the times the first was wanted.
+    static let mixedUp = (times: 5, share: 0.15)
+
+    static func mixup(_ tries: [Trial], items: [Item]) -> Mixup? {
+        let letters = Dictionary(items.filter { $0.word == nil && $0.prompt.count == 1 && $0.prompt.first!.isLetter }.map { ($0.keys[0], $0.prompt.lowercased()) }, uniquingKeysWith: { first, _ in first })
+        var wanted: [String: Int] = [:], hit: [String: [String: Int]] = [:]
+        for trial in tries {
+            for key in trial.pressed ?? [] { if let letter = letters[key] { wanted[letter, default: 0] += 1 } }
+            // A slip typed on after has more wrong keys than missed ones: which belongs to which is known for the first only.
+            let missed = trial.missed ?? [], pairs = missed.count == trial.wrong.count ? Array(zip(missed, trial.wrong)) : Array(zip(missed, trial.wrong).prefix(1))
+            for (key, wrong) in pairs { if let a = letters[key], let b = letters[wrong], a != b { hit[a, default: [:]][b, default: 0] += 1 } }
+        }
+        var worst: (a: String, b: String, times: Int)?
+        for (a, others) in hit {
+            for (b, times) in others {
+                let back = hit[b]?[a] ?? 0, share = Double(times) / Double(max(wanted[a] ?? 0, times))
+                guard times >= back, times + back >= mixedUp.times, share >= mixedUp.share else { continue }
+                if let now = worst, (now.times, b + a) >= (times + back, now.b + now.a) { continue }
+                worst = (a, b, times + back)
+            }
+        }
+        return worst.map { Mixup(letters: [$0.a, $0.b]) }
     }
 
     /// Judgement: a move is worked on once missed this often and at least this share of the time; a single letter once missed twice, or this much slower than most.
@@ -37,7 +74,7 @@ extension Lessons {
             guard let item = byID[trial.item], item.word == nil, item.prompt.count == 1, item.prompt.first!.isLetter else { continue }
             var one = keys[item.id] ?? (0, 0, [])
             one.tries += 1
-            if trial.wrong.isEmpty { one.ms.append(trial.ms) } else { one.missed += 1 }
+            if !trial.wrong.isEmpty { one.missed += 1 } else if trial.unhurried != true { one.ms.append(trial.ms) }
             keys[item.id] = one
         }
         func median(_ values: [Double]) -> Double? { values.isEmpty ? nil : values.sorted()[values.count / 2] }
@@ -49,12 +86,17 @@ extension Lessons {
         // Per move: how often it was met and missed, and in which words.
         var seen: [String: Int] = [:], missed: [String: [(word: String, at: Int)]] = [:]
         for trial in tries {
-            guard let (word, keys) = typed(trial.item, items: byID, trials: trial) else { continue }
-            let letters = Array(word)
-            for at in letters.indices.dropFirst() { seen[String(letters[at - 1 ... at]), default: 0] += 1 }
-            for (i, key) in (trial.missed ?? []).enumerated() {
-                guard let at = trial.missedAt.flatMap({ i < $0.count ? $0[i] : nil }) ?? keys.firstIndex(of: key), at > 0, at < letters.count else { continue }
-                missed[String(letters[at - 1 ... at]), default: []].append((word, at))
+            guard let (text, keys) = typed(trial.item, items: byID, trials: trial) else { continue }
+            // A sentence is its words, each where it stands.
+            var start = 0
+            for word in text.lowercased().split(separator: " ", omittingEmptySubsequences: false) {
+                defer { start += word.count + 1 }
+                let letters = Array(word)
+                for at in letters.indices.dropFirst() { seen[String(letters[at - 1 ... at]), default: 0] += 1 }
+                for (i, key) in (trial.missed ?? []).enumerated() {
+                    guard let place = trial.missedAt.flatMap({ i < $0.count ? $0[i] : nil }) ?? keys.firstIndex(of: key), place - start > 0, place - start < letters.count else { continue }
+                    missed[String(letters[place - start - 1 ... place - start]), default: []].append((String(word), place - start))
+                }
             }
         }
         let moves = missed.compactMap { pair, places -> Move? in
@@ -73,17 +115,42 @@ extension Lessons {
         }
         need.sort { $0.much == $1.much ? $0.id < $1.id : $0.much > $1.much }
         let worst = moves.sorted { $0.missed == $1.missed ? $0.pair < $1.pair : $0.missed > $1.missed }
-        return Focus(moves: Array(worst.prefix(movesAtOnce)), keys: need.prefix(keysAtOnce).map(\.id))
+        guard var mixup = mixup(tries, items: items) else { return Focus(moves: Array(worst.prefix(movesAtOnce)), keys: need.prefix(keysAtOnce).map(\.id)) }
+        // What is missed on the way to either letter is the mix-up again.
+        let own = worst.filter { mixup.letters.contains(String($0.pair.suffix(1))) }
+        (mixup.piece, mixup.word) = (own.first?.pair, own.first?.word)
+        return Focus(moves: Array(worst.filter { move in !own.contains(move) }.prefix(movesAtOnce)),
+                     keys: need.map(\.id).filter { id in !mixup.letters.contains(String(id.suffix(1)).lowercased()) }.prefix(keysAtOnce).map { $0 }, mixup: mixup)
     }
 
     /// The letters of a word or piece and their keys, without the Space that ends a word.
     private static func typed(_ id: String, items: [String: Item], trials trial: Trial) -> (word: String, keys: [String])? {
         if let item = items[id] { return item.word.map { ($0, item.keys) } }
-        guard let word = [piecePrefix, "word "].first(where: id.hasPrefix).map({ String(id.dropFirst($0.count)) }), let keys = trial.pressed, keys.count >= word.count else { return nil }
+        guard let word = [piecePrefix, "word ", "sentence "].first(where: id.hasPrefix).map({ String(id.dropFirst($0.count)) }), let keys = trial.pressed, keys.count >= word.count else { return nil }
         return (word, keys)
     }
 
     static let piecePrefix = "piece "
+
+    /// What is asked for two mixed-up letters over a lesson, to be drawn from at random: each alone, many different words with either, and a little of
+    /// the piece and word they were missed in.
+    static func deck(_ mixup: Mixup, items: [Item]) -> [Item] {
+        let keys = Dictionary(items.filter { $0.word == nil && $0.prompt.count == 1 }.map { (Character($0.prompt.lowercased()), $0.keys[0]) }, uniquingKeysWith: { first, _ in first })
+        let space = items.first { $0.prompt == "Space" }?.keys ?? []
+        func item(_ text: String, whole: Bool) -> Item? {
+            let places = text.compactMap { keys[$0] }
+            return places.count == text.count ? Item(id: (whole ? "word " : piecePrefix) + text, prompt: text, keys: places + (whole ? space : []), word: text) : nil
+        }
+        let alone = items.filter { $0.word == nil && mixup.letters.contains($0.prompt.lowercased()) }.flatMap { Array(repeating: $0, count: 9) }
+        // As many words for the one as for the other, and those with both.
+        let words = commonWords.filter { $0 != mixup.word }.compactMap { item($0, whole: true) }, first = Character(mixup.letters[0]), second = Character(mixup.letters[1])
+        let mixed = words.filter { $0.prompt.contains(first) && $0.prompt.contains(second) }
+        let ones = words.filter { $0.prompt.contains(first) && !$0.prompt.contains(second) }, others = words.filter { $0.prompt.contains(second) && !$0.prompt.contains(first) }
+        let each = min(12, ones.count, others.count)
+        func spread(_ from: [Item]) -> [Item] { each == 0 ? [] : (0 ..< each).map { from[$0 * from.count / each] } }
+        return alone + mixed.prefix(4) + spread(ones) + spread(others)
+            + (mixup.piece.flatMap { item($0, whole: false) }.map { Array(repeating: $0, count: 3) } ?? []) + (mixup.word.flatMap { item($0, whole: true) }.map { [$0, $0] } ?? [])
+    }
 
     /// The pieces of one move in the order they are asked, and where it has come to. A slip goes back a piece.
     struct Ladder: Equatable, Sendable {
@@ -105,11 +172,11 @@ extension Lessons {
         init?(_ move: Move, items: [Item]) {
             let keys = Dictionary(items.filter { $0.word == nil && $0.prompt.count == 1 }.map { (Character($0.prompt.lowercased()), $0.keys[0]) }, uniquingKeysWith: { first, _ in first })
             let letters = Array(move.word)
-            guard move.at > 0, move.at < letters.count, let space = items.first(where: { $0.word == move.word })?.keys.dropFirst(letters.count) else { return nil }
+            guard move.at > 0, move.at < letters.count, let space = items.first(where: { $0.word == nil && $0.prompt == "Space" })?.keys else { return nil }
             func item(_ text: String, whole: Bool) -> Item? {
                 let places = text.compactMap { keys[$0] }
                 guard places.count == text.count else { return nil }
-                return Item(id: (whole ? "word " : piecePrefix) + text, prompt: text, keys: places + (whole ? Array(space) : []), word: text)
+                return Item(id: (whole ? "word " : piecePrefix) + text, prompt: text, keys: places + (whole ? space : []), word: text)
             }
             // The third letter is the one after, for the move to lead somewhere; at the end of a word the one before.
             let three = move.at + 1 < letters.count ? move.at - 1 ... move.at + 1 : max(0, move.at - 2) ... move.at

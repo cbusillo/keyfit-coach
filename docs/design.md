@@ -33,6 +33,58 @@ Every activity tests one thing, named in its code, and its screen follows from t
 - Nothing changes silently. If something has to change, the activity ends first.
 - Showing a new key for the first time is teaching, not testing. It lights at once, and those tries are not counted.
 
+## How practice is chosen
+
+The Director's rule, December 27, 2026: how to train is settled from published work, not by asking the person, and then checked on their own results. What would count as better is written down before the first lesson with it.
+
+**Two keys taken for each other**, such as I and O:
+
+- Both come up at random moments, among other keys and in many different words. Which comes next cannot be guessed. The piece and the word they were missed in come a few times, not over and over.
+- No hurry: those tries are left out of WPM, best times and the choice of what is slow, and the key is not lit until three seconds have passed or it goes wrong.
+- It is judged by the first tries of later days, not by the end of the same lesson.
+
+What that rests on, and how far it reaches:
+
+| Study | What it found | What it does not say |
+| --- | --- | --- |
+| [Schorn and Knowlton 2021](https://pmc.ncbi.nlm.nih.gov/articles/PMC8476370/) | 83 people pressed U, I, O and P in repeating orders. Orders mixed together went slower at first and held better a day later than one order at a time | It measured speed. Mistakes a day later were no fewer either way |
+| [Czyż and others 2024](https://pmc.ncbi.nlm.nih.gov/articles/PMC11237090/) | 54 studies together: mixing helps what is kept, clearly in the laboratory | Outside it the gain was small and may be none. The studies differ widely |
+| [Verwey and others 2022](https://pmc.ncbi.nlm.nih.gov/articles/PMC9090686/) | The gain came with short orders of keys and little practice | With much practice it was gone |
+| [Hardwick and others 2019](https://doi.org/10.1038/s41562-019-0725-0), read in the abstract only | A practised response comes out when an answer is forced within about 0.3 to 0.6 seconds, before the right one is ready | Whether practising without hurry mends it |
+
+None of them is about two neighboring fingers mixed up on a keyboard. This is the best guess from nearby work.
+
+**Learned** takes two things: three of the last four tries right and before the light, and a right first try on a later day. How well practice goes says little of what is kept ([Soderstrom and Bjork 2015](https://pubmed.ncbi.nlm.nih.gov/25910388/), read in the abstract only). That one later day is enough is KeyFit's own rule. The next stage opens on the first alone, so nobody waits a day.
+
+**A letter right alone and missed after the same letter in a word** is practised in pieces that grow, spread through the lesson. No clear answer from studies was found for that; it is kept for as long as it helps.
+
+## How a key's place is decided
+
+- A new place is practised on a few short days first. Tried cold against one in daily use, it loses for being new.
+- Two test days, each with the two places mixed. A place wins when it wins on both. When the days disagree, or one is within a letter of the line, there is a third, and two of three decide. The reach test always has three.
+- That is written beside the test before the first day. A tie changes nothing.
+- Days are what is counted, not presses: the presses of one day are not independent of each other. The numbers of days are KeyFit's own.
+
+## Anything done with the headset on
+
+- All of it is in the headset: every step shown large, near the hands and never over them, and spoken there. No window in the way of the desk.
+- Nothing needs the Mac's keyboard or screen, and nothing on the Mac takes the focus.
+- It goes on by itself once a hand is held still. Where something has to be set up, there is a large Next to pinch, or "next" said aloud.
+- No number is read or typed. What has to be known is built into a thing he can lay a hand on, checked beforehand with the headset off.
+- As few steps as can still pass or fail.
+
+## Before asking anyone for a run
+
+A run that needs a person is asked for once, and only after it has been gone through without them:
+
+- every screen and every way on, in the simulator, with pictures of each (`native/scripts/pretend.py` plays the person's hands for the headset)
+- saved readings played through it, so each step starts, ends and moves on by itself; and played wrong: a hand out of view, a hand that will not keep still, a step skipped, the link dropping, another app coming to the front
+- the scoring, on made-up readings with known answers, a pass and a fail
+- somebody fresh who plays the person: given only what is seen and heard, step by step, and able only to do what a person there can do. They write down where they guessed, waited without knowing why, or went wrong. That is put right, and another tries it
+- on the real device, whatever can be seen without wearing or holding it
+
+Then it is said what was gone through and what cannot be known without them. "Ready" means that list is done. This came of a run on December 27 that waited two minutes for a key press nobody wearing a headset could give.
+
 ## How sitting is judged
 
 Against published guidance, never against a place in the picture. A place in the picture once called a moved chair a slouch, and a figure all in one color was read as the wrong part.
@@ -50,12 +102,15 @@ The guidance is OSHA's [Good Working Positions](https://www.osha.gov/etools/comp
 | On the live picture | Orange outside | Where the number comes from |
 | --- | --- | --- |
 | Elbow | 90 to 120 degrees | Published: OSHA |
-| Upper arm | 15 degrees forward, 8 back | KeyFit's own, inside the best range in [RULA](http://ergo.human.cornell.edu/Pub/AHquest/RULAworksheet.pdf), 20 either way |
+| Upper arm | 15 degrees forward, 8 back; the aim is 0 or a little forward | KeyFit's own, inside the best range in [RULA](http://ergo.human.cornell.edu/Pub/AHquest/RULAworksheet.pdf), 20 either way. ISO 11226, as others report it, accepts no arm behind the body, so the 8 is room for the camera's error and not a good place |
 | Forearm | 8 degrees from level | KeyFit's own. OSHA says "roughly parallel to the floor" |
 | Wrist | 15 degrees up or down | Published: past it RULA gives its worst wrist score |
-| Head ahead of the shoulder | 5 degrees; the aim is 0 | KeyFit's own, not published |
+| Wrist to the side, not shown yet | 14.5 degrees toward the little finger, 21.8 toward the thumb | Published: [Keir and others 2007](https://stacks.cdc.gov/view/cdc/185869), the angles at which three in four of 37 healthy people stayed under a set pressure in the carpal tunnel. Measured with the fingers relaxed and nobody typing, so an outer edge and not an aim |
+| Head ahead of the shoulder | 5 degrees; the aim is 0 | KeyFit's own. No published number was found for the ear over the shoulder; published head angles are measured from a bone in the neck, which no camera here sees, or are about how far the head tips |
 
 - The wrist is on the live picture only. Its arrow goes up at the wrist when it is bent back: lifted, with the fingers on the keys, it is straight. Checked against marks made blind on pictures, the camera was close with the wrist in clear sight, and well out with a post across it. Where straight is may be a few degrees out.
 - With the shoulders ahead of the elbows and the hands on the keys, it is the body that has to move back, so the figure lights the torso.
 - In a lesson the figure teaches one part at a time, the one that was off most lately, and fades as it holds: after three lessons running with it off at most a tenth of the time it waits 10 seconds, then 30, then moves to the next part. More than a quarter of the time in one lesson, or over two minutes within one, is a step back. The head's limit there is 8 degrees and never widens. These numbers are KeyFit's own. The live picture does not fade.
+- A cue that has gone quiet is checked again: a week or more later, three lessons with that part off clearly more often than when it went quiet bring it back. No study was found that shows such a cue changing a posture for good.
+- What a whole lesson says of the head counts only looks with the ear in sight. With hair over it the result says so and gives no number.
 - In the figure one part is orange, with an arrow the way it has to move. No words while typing.

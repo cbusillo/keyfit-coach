@@ -135,6 +135,7 @@ public struct KeyboardPictureView: View {
                     if let over = result.headOver {
                         Text("Head over shoulder \(Int((over * 100).rounded()))%" + (result.headOverBefore.map { ", was \(Int(($0 * 100).rounded()))%" } ?? ""))
                     }
+                    if result.hidEar == true { Text("Hair was over your ear") }
                     if let times = result.lookedDown { Text("Looked down \(times) time\(times == 1 ? "" : "s")") }
                 }
                 .font(.system(size: 16)).padding(6)
@@ -453,6 +454,7 @@ public struct NextStepBar: View {
                     Button("Count it", action: count).controlSize(.large)
                 } else if let next = screen.next, let activity = next.activity {
                     Button(activity != .lesson ? next.title : screen.result == nil ? "Start" : "Next lesson") { begin(activity) }.buttonStyle(.borderedProminent).controlSize(.large)
+                    if let quiet = next.quiet { Text(quiet).foregroundStyle(.secondary).lineLimit(1) }
                 }
                 if let details = screen.result?.details, !details.isEmpty {
                     Button("Details") { showsDetails = true }.controlSize(.large)
