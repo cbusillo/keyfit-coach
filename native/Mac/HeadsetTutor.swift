@@ -24,11 +24,18 @@ extension Station {
                 .filter { !$0.isEmpty }.joined(separator: " ").ifEmpty(keyboardConnected ? "" : "Plug in the keyboard."),
             layer: layer == 0 ? "" : layers.indices.contains(held) ? layers[held] : "Layer \(layer)",
             targets: targets.sorted(), dimTargets: dimTargets.sorted(), otherTargets: otherTargets.sorted(),
-            pressed: pressedKeys.sorted(), labels: labels, running: lessonResult == nil && (thumbRun != nil || busy || activityTask != nil), keysHeld: keysHeld,
+            pressed: windowPressed.sorted(), labels: labels, running: lessonResult == nil && (thumbRun != nil || busy || activityTask != nil), keysHeld: keysHeld,
             targetColors: targetColors.isEmpty ? nil : targetColors, typing: typingLine,
             wrongKey: lessonRun?.slipped ?? holdRun?.slipped, prompt: introPrompt ?? seatPrompt ?? lessonPrompt ?? arrowPrompt, promptTyped: lessonTyped, bumps: ["F", "J"].compactMap(lessonPosition),
             next: nextStep, wrists: wristPicture, progress: lessonRun?.share ?? arrowRun?.share ?? holdRun?.share ?? thumbRun.map { Double($0.index) / Double(max(1, $0.plan.count)) }, result: lessonResult, leaning: leanCue, seat: seatShown, chair: chairLean, canSetAside: canSetAside, asksToCount: canSetAside && stoppedEarly, promptWrong: lessonWrong, board: arrowBoard, asksComfort: asksComfort != nil
         ).following(tests, urgent: stopping ? "Keep holding Esc to stop." : holdProblemDuringTest ?? [wristRun == nil ? "" : wristStep, thumbStep].first { !$0.isEmpty })
+    }
+
+    /// The same for the headset, which is another device: without the keys typed into another app.
+    private var headsetScreen: TutorScreen {
+        var sent = screen
+        sent.pressed = shownPressed
+        return sent
     }
 
     /// Said in the headset's line while a test runs without practice mode, since the person cannot see the Mac's
@@ -42,7 +49,7 @@ extension Station {
 
     /// Sends the screen to every headset now, and again each time anything it shows changes.
     func mirrorScreen() {
-        let current = withObservationTracking { screen } onChange: { [weak self] in
+        let current = withObservationTracking { headsetScreen } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.mirrorScreen() }
         }
         guard current != mirroredScreen else { return }
@@ -54,7 +61,7 @@ extension Station {
     func greet(_ row: DeviceRow) {
         guard row.role == .headset else { return }
         if let drawing { row.link.send(.keyboard(drawing)) }
-        row.link.send(.screen(screen))
+        row.link.send(.screen(headsetScreen))
     }
 
     /// Each press on the headset's own clock, so it can match the fingertip that made it.

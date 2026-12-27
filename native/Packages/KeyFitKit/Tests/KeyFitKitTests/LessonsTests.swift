@@ -142,6 +142,16 @@ struct LessonsTests {
         #expect(share(["key o": known]) < 0.2)
     }
 
+    /// Breaks when a letter typed too early, or what is typed on after a slip, is put down to a finger.
+    @Test func onlyARealSlipAsksAboutTheFinger() {
+        var random = Fixed()
+        var run = Lessons.Run(items: [Lessons.Item(id: "word as", prompt: "as", keys: ["a", "s", "_"], word: "as")], progress: [:], at: 0, today: "d", eraseKey: "<")
+        run.next(at: 0, using: &random)
+        #expect(run.missing("a") == nil && run.missing("s") == nil && run.missing("<") == nil && run.missing("q") == "a")
+        _ = run.press("q", at: 100)
+        #expect(run.missing("s") == nil && run.missing("w") == nil)
+    }
+
     /// Breaks when an older build's progress is thrown away for lacking a newer field.
     @Test func olderProgressIsKept() throws {
         let saved = try JSONDecoder().decode([String: Lessons.Progress].self, from: Data(#"{"key a":{"bestMs":400,"lastDay":"d"}}"#.utf8))

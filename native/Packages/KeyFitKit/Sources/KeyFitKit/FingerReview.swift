@@ -22,10 +22,14 @@ public enum FingerReview {
     public struct Press: Sendable {
         public var key: String
         public var hands: [HandSides.Side: [[Double]]]
+        /// The key that was wanted, where this one was wrong. nil for a right press, and for a letter of the word that only came too early:
+        /// that is about order, not fingers.
+        public var wanted: String?
 
-        public init(key: String, hands: [HandSides.Side: [[Double]]]) {
+        public init(key: String, hands: [HandSides.Side: [[Double]]], wanted: String? = nil) {
             self.key = key
             self.hands = hands
+            self.wanted = wanted
         }
     }
 
@@ -93,7 +97,7 @@ public enum FingerReview {
         }
         guard ratios.count >= enough else { return nil }
         let metres = ratios.sorted()[ratios.count / 2]
-        return (presses.map { Press(key: $0.key, hands: $0.hands.mapValues { $0.map { [$0[0] * metres, -$0[1] * metres, 0] } }) },
+        return (presses.map { Press(key: $0.key, hands: $0.hands.mapValues { $0.map { [$0[0] * metres, -$0[1] * metres, 0] } }, wanted: $0.wanted) },
                 spots.mapValues { Spot(point: [$0.point[0], $0.point[1], 0], side: $0.side, finger: $0.finger) })
     }
 
@@ -145,6 +149,38 @@ public enum FingerReview {
         public var of: Int
     }
 
+    /// A key that was wanted and what went for it instead.
+    public struct Slip: Codable, Equatable, Sendable {
+        /// `finger`: another finger of the right hand for it, a matter of practice. `place`: the right finger on a wrong key, the only kind that says
+        /// anything about where the keys are. `hand`: the other hand, which is about which letter came next.
+        public enum Kind: String, Codable, Sendable { case finger, place, hand }
+
+        /// Fewer than this is chance.
+        static let enough = 3
+
+        public var key: String
+        public var seen: String
+        public var meant: String
+        public var times: Int
+        /// The key that was hit; nil where several are counted together.
+        public var hit: String?
+
+        public init(key: String, seen: String, meant: String, times: Int, hit: String? = nil) { (self.key, self.seen, self.meant, self.times, self.hit) = (key, seen, meant, times, hit) }
+
+        public var kind: Kind {
+            if seen == meant { return .place }
+            return seen.split(separator: " ").first == meant.split(separator: " ").first ? .finger : .hand
+        }
+
+        /// "I: ring finger 6 times, use the middle"
+        public var line: String {
+            let words = { (one: String) in one.split(separator: " ").map(String.init) }, seen = words(seen), meant = words(meant)
+            // Named with its hand only where that is what is wrong.
+            let other = seen.first == meant.first
+            return "\(key.uppercased()): \(other ? seen.last! : seen.joined(separator: " ")) finger \(times) times, use the \(other ? meant.last! : meant.joined(separator: " "))"
+        }
+    }
+
     public struct Result: Codable, Equatable, Sendable {
         public var presses: Int
         public var clear: Int
@@ -152,6 +188,18 @@ public enum FingerReview {
         public var others: [Other]
         /// Clear presses of each key, right finger or not; nil in reviews from before it was kept.
         public var pressed: [String: Int]?
+        /// The slips whose finger was clear, by the key that was wanted. nil in reviews from before it was kept.
+        public var slips: [Slip]?
+
+        /// The one wrong finger most often used for a key, whether it reached the key or its own neighbour; nil when none was often enough to say.
+        public var mostWrong: Slip? {
+            var times: [String: Slip] = [:]
+            let reached = others.map { Slip(key: $0.key, seen: $0.seen, meant: $0.meant, times: $0.times) }, fell = (slips ?? []).filter { $0.kind == .finger }
+            for one in reached + fell {
+                times[one.key + one.seen, default: Slip(key: one.key, seen: one.seen, meant: one.meant, times: 0)].times += one.times
+            }
+            return times.values.filter { $0.times >= Slip.enough }.max { ($0.times, $1.key, $1.seen) < ($1.times, $0.key, $0.seen) }
+        }
 
         /// For a lesson's details: only what happened more than once, in few words.
         public var wrongFingers: [String] {
@@ -183,10 +231,14 @@ public enum FingerReview {
 
     public static func result(_ presses: [Press], spots: [String: Spot], halves: Bool) -> Result {
         let known = presses.filter { spots[$0.key] != nil }
-        var clear: [String: Int] = [:], times: [String: [String: Int]] = [:]
+        var clear: [String: Int] = [:], times: [String: [String: Int]] = [:], slips: [String: Slip] = [:]
         for (press, call) in zip(known, calls(known, spots: spots, halves: halves)) {
             guard let call, let spot = spots[press.key] else { continue }
             clear[press.key, default: 0] += 1
+            if let wanted = press.wanted, let meant = spots[wanted] {
+                let slip = Slip(key: wanted, seen: "\(call.side.rawValue) \(call.finger)", meant: "\(meant.side.rawValue) \(meant.finger)", times: 0, hit: press.key)
+                slips["\(wanted) \(press.key) \(slip.seen)", default: slip].times += 1
+            }
             if call != Call(side: spot.side, finger: spot.finger) { times[press.key, default: [:]]["\(call.side.rawValue) \(call.finger)", default: 0] += 1 }
         }
         // A key left open more often than not is one the view tells poorly: nothing is said of its finger.
@@ -195,7 +247,7 @@ public enum FingerReview {
             seen.map { Other(key: key, seen: $0.key, meant: "\(spots[key]!.side.rawValue) \(spots[key]!.finger)", times: $0.value, of: clear[key]!) }
         }
         return Result(presses: known.count, clear: clear.values.reduce(0, +), others: others.sorted { ($1.times, $0.key, $0.seen) < ($0.times, $1.key, $1.seen) },
-                      pressed: clear)
+                      pressed: clear, slips: slips.sorted { $0.value.times == $1.value.times ? $0.key < $1.key : $0.value.times > $1.value.times }.map(\.value))
     }
 
     /// The letters of an ordinary keyboard (19.05 mm keys, the usual row offsets), with the fingers touch typing
