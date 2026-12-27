@@ -104,3 +104,12 @@ struct LEDVerdictPlaceTests {
         #expect(abs(verdict.x! - 0.179) < 0.001)
     }
 }
+
+/// Breaks when a check swaps two keys of a map that was right, or no longer adds a key that had no light yet.
+@Test func aCheckNeverOverrulesTheKnownMap() {
+    let known = ["11,2": 65, "11,3": 71]
+    let settled = LEDCamera.settle(known: known, found: ["11,2": 71, "11,3": 65, "11,4": 77, "11,5": 65])
+    #expect(settled.map == ["11,2": 65, "11,3": 71, "11,4": 77])
+    #expect(settled.disagreements == ["11,2", "11,3"])
+    #expect(LEDCamera.settle(known: [:], found: known).map == known)
+}

@@ -273,23 +273,31 @@ extension Station {
     private func saveBringUp(_ result: BringUpResult, build: String, recorder: SessionRecorder) {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        var faulty = Dictionary(uniqueKeysWithValues: result.faults.map { (String($0.key), $0.value) })
+        // A keyboard of another design is wired anew: its map is what was found.
+        let settled = LEDCamera.settle(known: ledFaults?.design == layoutDesign ? ledMap : [:], found: result.map)
+        // Only a key's light can be faulty. One inside the case with no key is never lit by the mirroring.
+        let ofKeys = Set(settled.map.values)
+        var faulty = Dictionary(uniqueKeysWithValues: result.faults.filter { ofKeys.contains($0.key) }.map { (String($0.key), $0.value) })
         // On the same build, earlier faults stay: an intermittent LED can pass one check (v1's thumb piece did).
         if let earlier = ledFaults, earlier.design == layoutDesign {
-            faulty.merge(earlier.faulty) { now, _ in now }
+            // The first account of a fault stands, with what was decided about it.
+            faulty.merge(earlier.faulty) { _, earlier in earlier }
         }
         let faults = LEDFaults(build: build, design: layoutDesign, checked: ISO8601DateFormatter().string(from: Date()),
                                faulty: faulty, note: ledFaults?.design == layoutDesign ? ledFaults?.note : nil)
-        try? encoder.encode(result.map).write(to: sessionsRoot.appendingPathComponent("leds.json"), options: [.atomic])
+        try? encoder.encode(settled.map).write(to: sessionsRoot.appendingPathComponent("leds.json"), options: [.atomic])
         try? encoder.encode(faults).write(to: sessionsRoot.appendingPathComponent("led-faults.json"), options: [.atomic])
         recorder.note("ledBringUp", [
             "build": build, "mapped": result.map.count, "map": result.map, "faulty": faults.faulty, "dark": result.dark.sorted(),
+            "disagreements": settled.disagreements, "oddWithoutKey": Dictionary(uniqueKeysWithValues: result.faults.filter { !ofKeys.contains($0.key) }.map { (String($0.key), $0.value) }),
             "stray": result.stray.sorted(),
             "keysWithoutLED": result.unlitKeys.sorted(), "keysOutOfView": result.outOfView.sorted(),
         ])
-        ledMap = result.map
+        ledMap = settled.map
         ledFaults = faults
-        ledNote = "LED bring-up: \(result.map.count) keys mapped, \(faults.faulty.count) faulty LEDs"
+        let names = settled.disagreements.compactMap { id in drawing?.keys.first { $0.id == id }.map { label(row: $0.row, col: $0.col, layer: 0) } }
+        ledNote = "\(settled.map.count) keys have a light, \(faults.faulty.count) of them faulty"
+            + (names.isEmpty ? "" : "; \(names.joined(separator: " and ")) looked different this time, so the known map was kept")
             + (result.outOfView.isEmpty ? "." : "; \(result.outOfView.count) keys out of the camera's view: re-aim it or use the front camera.")
     }
 }

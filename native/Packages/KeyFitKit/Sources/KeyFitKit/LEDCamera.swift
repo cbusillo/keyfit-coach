@@ -283,6 +283,15 @@ public enum LEDCamera {
 
     /// More than one flicker a second while lit steadily is a fault.
     public static let flickerLimit = 1.0
+
+    /// What a check may change in the map it began from: nothing already known. Keys it found lights for that had none are added. Where it
+    /// disagrees, the known map stands and the key is named: from another angle a key can hide its own light, which then shows through at its
+    /// neighbour's, and a check on December 26 swapped U and I that way.
+    public static func settle(known: [String: Int], found: [String: Int]) -> (map: [String: Int], disagreements: [String]) {
+        let taken = Set(known.values)
+        return (known.merging(found.filter { known[$0.key] == nil && !taken.contains($0.value) }) { now, _ in now },
+                found.filter { known[$0.key] != nil && known[$0.key] != $0.value }.keys.sorted())
+    }
 }
 
 /// One build's LED faults, found by the camera bring-up pass. The Mac's mirroring leaves these LEDs dark.
