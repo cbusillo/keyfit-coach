@@ -219,6 +219,8 @@ final class Station {
     /// The person has moved in toward the desk; and what is shown of it, nil when nothing is.
     @ObservationIgnored var leaning = false
     var leanCue: Bool?
+    /// What to put right before a lesson, while it waits.
+    var setupFix: SetupCheck.Fix?
     @ObservationIgnored var timesLeaned: Int?
     @ObservationIgnored var stillsTask: Task<Void, Never>?
     var activityNote = ""

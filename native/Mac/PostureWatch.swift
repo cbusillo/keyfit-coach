@@ -19,8 +19,24 @@ extension Station {
         defer {
             leaning = false
             leanCue = nil
+            setupFix = nil
         }
+        var setup = SetupCheck(camera: role)
         while !Task.isCancelled {
+            // While a lesson waits for its first tap: one thing to put right, gone as soon as it is.
+            if introPrompt != nil {
+                if let taken = row.pictureMacMs, taken > lastPictureMs, Self.nowMs - taken < 2000 {
+                    lastPictureMs = taken
+                    if let body = row.body { setup.add(body) }
+                }
+                if setupFix != setup.fix {
+                    setupFix = setup.fix
+                    recorder?.note("setup", ["fix": setupFix?.rawValue ?? NSNull()])
+                }
+                try? await Task.sleep(for: .milliseconds(500))
+                continue
+            }
+            setupFix = nil
             if introPrompt == nil, !preparing, let taken = row.pictureMacMs, taken > lastPictureMs, Self.nowMs - taken < 2000 {
                 lastPictureMs = taken
                 if let view = row.body.flatMap(SideView.init) {

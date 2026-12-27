@@ -65,7 +65,8 @@ extension Station {
             drillTap = nil
             while drillTap?.key != home {
                 // The keyboard is still the Mac's own here, so a tap of F counts only where it types nothing.
-                let note = waitsFree && !NSApp.isActive ? "Click KeyFit's window first. " + ask : ask
+                let first = waitsFree && !NSApp.isActive ? "Click KeyFit's window first. " : setupFix.map { $0.words + " " } ?? ""
+                let note = first + ask
                 if activityNote != note { activityNote = note }
                 try? await Task.sleep(for: .milliseconds(20))
                 if Task.isCancelled { break }
