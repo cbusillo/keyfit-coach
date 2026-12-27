@@ -11,8 +11,13 @@ final class DeviceRow: @MainActor Identifiable {
     var connected = false
     var note = "looking for it on the network"
     var hello: DeviceHello?
-    /// KeyFit is being opened on it by hand.
+    /// KeyFit is being opened on it.
     var opening = false
+    /// What only the person can do for it to go on, while it is being opened.
+    var asks: String?
+    /// Its view is not the one it had when it was last used.
+    var moved = false
+    @ObservationIgnored var viewChecked = false
     var state: DeviceStateRecord?
     var battery = BatteryWatch()
     var camera: CameraStatus?
@@ -66,11 +71,18 @@ final class DeviceRow: @MainActor Identifiable {
         if connected {
             locked = nil
             lockSeen = false
+            asks = nil
+        } else {
+            // It says anew when it comes back: a camera is not on because it was.
+            camera = nil
+            moved = false
+            viewChecked = false
         }
     }
 
     /// One plain line on what the device is doing or needs.
     var status: String {
+        if let asks { return asks }
         if !connected {
             // The device says it is locking just before the link drops; devicectl takes several seconds to agree.
             if state?.reason == "locking", !lockSeen, locked != true { return "locked: unlock it once" }
@@ -88,6 +100,7 @@ final class DeviceRow: @MainActor Identifiable {
         }
         if state?.cameraAccess == "notDetermined" { return "allow \(sensor) once on the device" }
         guard camera?.running == true else { return "connected, \(sensor) off" }
+        if moved { return "on, but its view has moved" }
         guard let stats else { return "starting" }
         if stats.brightness == 0 { return "camera blocked: the picture is black" }
         return stats.handsPerSecond > 0 ? "tracking" : "no hand"
@@ -246,7 +259,6 @@ final class Station {
     /// What to put right before a lesson, while it waits.
     var setupFix: SetupCheck.Fix?
     /// The device whose camera stands elsewhere than at the last lesson, and each one's last picture.
-    var cameraMoved: String?
     @ObservationIgnored var cameraPlaces: [String: Data] = [:]
     @ObservationIgnored var timesLeaned: Int?
     /// One for each device.
@@ -358,7 +370,11 @@ final class Station {
         let defaults = CaptureSettings(arguments: arguments)
         for key in Self.loadKeys() { add(key, wanted: defaults) }
         let roles = Self.loadRoles()
-        for row in rows { row.role = roles[row.id] }
+        for row in rows {
+            row.role = roles[row.id]
+            // The menus show how it was last aimed.
+            if let last = lastSettings(of: row) { row.wanted = last }
+        }
         let sides = Self.loadSides()
         // Seen from above, the right hand is on the right.
         for row in rows { row.handSides = sides[row.id] ?? HandSides(rightHandOn: .right) }
@@ -828,6 +844,8 @@ final class Station {
             } else {
                 setTargets(query["row"].flatMap { row in query["col"].map { ["\(row),\($0)"] } } ?? [])
             }
+        case "cameras/on":
+            turnOnCameras()
         case "leds/test":
             // Lights one LED index dimly, or all of them with index=all, to check the power and the chain.
             testLEDs(query["index"] ?? "all")

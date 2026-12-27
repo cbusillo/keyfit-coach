@@ -60,6 +60,7 @@ struct StationView: View {
                     Text("Cameras")
                     // On the heading's own line, so it moves nothing.
                     ForEach(station.rows.filter(\.connected).compactMap { $0.battery.warning($0.key.name) }, id: \.self) { Text($0).font(.body).foregroundStyle(.red) }
+                    ForEach(station.rows.compactMap(\.asks), id: \.self) { Text($0).font(.body) }
                 }
             }
             .font(.headline)
@@ -160,7 +161,7 @@ struct DeviceView: View {
                 .fixedSize()
                 Text(row.status).foregroundStyle(row.status == "tracking" ? .green : .secondary)
                 if !row.connected {
-                    Button(row.opening ? "Opening" : "Open KeyFit") { Task { await station.openByHand(row) } }.disabled(row.opening)
+                    Button(row.opening ? row.asks == nil ? "Opening" : "Waiting" : "Open KeyFit") { Task { await station.bringUp(row, byHand: true) } }.disabled(row.opening)
                 }
                 if row.connected, let percent = row.battery.percent {
                     HStack(spacing: 3) {

@@ -63,21 +63,107 @@ extension Station {
     private func openApps(for activity: Activity) {
         guard currentActivity == activity else { return }
         for device in GettingReady.next(activity, states: deviceStates, opened: openedForActivity).open {
-            guard let row = row(for: device) else { continue }
+            guard let row = row(for: device), !row.opening else { continue }
             openedForActivity.insert(device)
             recorder?.note("open", ["device": row.key.name])
             Task { [weak self] in await self?.openApp(on: row) }
         }
     }
 
-    /// By hand, from the device's row: a locked device says so there instead.
-    func openByHand(_ row: DeviceRow) async {
+    /// Opens KeyFit on a device, waits for it, and starts its camera as it was last aimed. A locked device is waited for: it carries on by itself
+    /// once it is unlocked. The app is opened once. `byHand` is the person asking for the camera, so it is theirs to turn off; an activity's
+    /// own camera is started by `cameraReported` as it connects.
+    func bringUp(_ row: DeviceRow, byHand: Bool) async {
         guard !row.opening else { return }
         row.opening = true
-        defer { row.opening = false }
-        let locked = await DeviceTools.isLocked(row.id)
-        if !row.connected { row.lockState(locked) }
-        if locked != true { await openApp(on: row) }
+        defer {
+            row.opening = false
+            row.asks = nil
+        }
+        let began = Self.nowMs
+        var openedMs: Double?
+        while !Task.isCancelled, Self.nowMs - began < 600_000 {
+            if row.connected {
+                guard byHand, row.role != .headset else { return }
+                // Whether it runs already comes just after it connects.
+                if row.camera == nil, Self.nowMs - began < 590_000 {
+                    try? await Task.sleep(for: .milliseconds(200))
+                    continue
+                }
+                if row.camera?.running != true { turnOn(row) }
+                camerasOn.remove(row.id)
+                return await checkView(row)
+            }
+            if let openedMs {
+                // It is open and does not answer: the row says what is known.
+                if Self.nowMs - openedMs > 45_000 { return }
+            } else {
+                let locked = await DeviceTools.isLocked(row.id)
+                if row.connected { continue }
+                row.lockState(locked)
+                row.asks = locked == true ? "Unlock the \(row.key.name)." : nil
+                if locked == false, !Task.isCancelled {
+                    openedMs = Self.nowMs
+                    recorder?.note("open", ["device": row.key.name])
+                    await openApp(on: row)
+                }
+            }
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
+    /// Cameras that are not on, of those that are ours to turn on.
+    var camerasOff: [DeviceRow] { rows.filter { $0.role != nil && $0.role != .headset && !($0.connected && $0.camera?.running == true) } }
+
+    /// keyfit://cameras/on
+    func turnOnCameras() {
+        for row in camerasOff { Task { await bringUp(row, byHand: true) } }
+    }
+
+    /// The cameras an activity gains from, opened beside it: it does not wait for them.
+    func bringUpCameras(for activity: Activity) async {
+        let wanted = rows.filter { !$0.connected && ($0.role?.watchesHands == false && usesSide(activity) || $0.role == .above && activity.need(.phone) == .helps && usesPhone(activity)) }
+        await withTaskGroup(of: Void.self) { group in
+            for row in wanted { group.addTask { await self.bringUp(row, byHand: false) } }
+        }
+    }
+
+    /// Compares what a camera sees with what it saw when it was last used. Pictures are held in memory only.
+    func checkView(_ row: DeviceRow) async {
+        askPictures(of: row, true)
+        defer { askPictures(of: row, false) }
+        // The lens has settled by then.
+        let from = Self.nowMs + 2000
+        var lastMs = from, shifts: [Double] = []
+        while Self.nowMs < from + 20_000, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(200))
+            guard let taken = row.pictureMacMs, taken > lastMs, let now = row.picture else { continue }
+            lastMs = taken + 500
+            guard let before = cameraPlaces[row.id] else {
+                cameraPlaces[row.id] = now
+                return
+            }
+            // Not to be compared, as after a change of lens: this is its view from now on.
+            guard let shift = await Task.detached(operation: { CameraPlace.shift(from: before, to: now) }).value else {
+                cameraPlaces[row.id] = now
+                row.moved = false
+                return
+            }
+            shifts.append(shift)
+            guard let settled = CameraPlace.settled(shifts) else { continue }
+            row.moved = settled > CameraPlace.noticeable
+            recorder?.note("cameraPlace", ["device": row.key.name, "shift": settled])
+            // Moved, the old view stays the one to go back to until it is used from here.
+            if !row.moved { cameraPlaces[row.id] = now }
+            return
+        }
+    }
+
+    /// Used from where it stands now, so this is its place.
+    func acceptView(_ row: DeviceRow) {
+        guard row.moved, let now = row.picture else { return }
+        cameraPlaces[row.id] = now
+        row.moved = false
     }
 
     private func openApp(on row: DeviceRow) async {
@@ -95,16 +181,28 @@ extension Station {
     func turnOn(_ row: DeviceRow) {
         camerasOn.insert(row.id)
         cameraAskedMs[row.id] = Self.nowMs
-        // One that watches the person keeps the lens it was set to, or its pictures would not compare.
-        if row.role?.watchesHands ?? true { row.wanted = CaptureSettings() } else if let last = sideSettings { row.wanted = last }
+        row.wanted = lastSettings(of: row) ?? CaptureSettings()
         start(row)
     }
 
-    /// How the camera at the person's side was last set up, kept across restarts of either app.
-    private var sideSettings: CaptureSettings? {
-        get { UserDefaults.standard.data(forKey: "sideCameraSettings").flatMap { try? JSONDecoder().decode(CaptureSettings.self, from: $0) } }
-        set { UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "sideCameraSettings") }
+    /// How each camera was last aimed, by device, kept across restarts of either app.
+    func lastSettings(of row: DeviceRow) -> CaptureSettings? {
+        let kept = UserDefaults.standard.dictionary(forKey: Self.settingsKey)?[row.id] as? Data
+        // Under its first name, from when only the side camera had one.
+        let data = kept ?? (row.role?.watchesHands == false ? UserDefaults.standard.data(forKey: "sideCameraSettings") : nil)
+        return data.flatMap { try? JSONDecoder().decode(CaptureSettings.self, from: $0) }
     }
+
+    private func remember(_ settings: CaptureSettings, of row: DeviceRow) {
+        // An experiment's: exposure held for the lights, or frames only around a press.
+        guard settings.shutter == nil, settings.pressWindow == nil, let role = row.role,
+              let data = try? JSONEncoder().encode(settings.remembered(watchesHands: role.watchesHands)) else { return }
+        var all = UserDefaults.standard.dictionary(forKey: Self.settingsKey) ?? [:]
+        all[row.id] = data
+        UserDefaults.standard.set(all, forKey: Self.settingsKey)
+    }
+
+    private static let settingsKey = "cameraSettings"
 
     /// The camera at the person's side watches how they sit in everything they do at the keyboard.
     func usesSide(_ activity: Activity) -> Bool { activity != .wristCheck }
@@ -120,7 +218,11 @@ extension Station {
         if row.role == .headset { return followHeadset() }
         guard let status = row.camera, ledWatch?.device != row.key.name else { return }
         if status.startedHere == true { camerasOn.remove(row.id) }
-        if row.role?.watchesHands == false, status.settings.lens != CaptureSettings().lens || status.running { sideSettings = status.settings }
+        if status.running { remember(status.settings, of: row) }
+        if status.running, row.role == .above, currentActivity != nil, !row.viewChecked {
+            row.viewChecked = true
+            Task { [weak self] in await self?.checkView(row) }
+        }
         let used = row.role?.watchesHands == false && (seatPrompt != nil || currentActivity.map(usesSide) ?? false) || row.role == .above && !preparing && currentActivity.map(usesPhone) ?? false
         if !status.running {
             guard used else {

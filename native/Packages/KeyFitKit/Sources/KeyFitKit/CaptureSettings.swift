@@ -73,6 +73,15 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
 
     public init() {}
 
+    /// What to come back with next time: how it was aimed, not what an experiment set. A camera on the person keeps its picture's size too, since
+    /// its pictures are compared with earlier ones.
+    public func remembered(watchesHands: Bool) -> CaptureSettings {
+        var kept = CaptureSettings()
+        (kept.lens, kept.zoom, kept.framesPerSecond) = (lens, zoom, framesPerSecond)
+        if !watchesHands { (kept.track, kept.previewWidth, kept.previewQuality) = (track, previewWidth, previewQuality) }
+        return kept
+    }
+
     private enum CodingKeys: String, CodingKey {
         case lens, framesPerSecond, shutter, iso, zoom, focus, pickUp, autostart, previewWidth, previewQuality, trackCrop, dimScreen, track, trackRate, pressWindow, bufferWidth, sound, measureSharpness, trackWidth, engine
     }

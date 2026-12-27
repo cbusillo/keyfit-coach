@@ -41,8 +41,10 @@ extension Station {
         openedForActivity = []
         activityTask = Task { [weak self] in
             let posture = Task { await self?.watchPosture() }
+            let cameras = Task { await self?.bringUpCameras(for: activity) }
             await self?.carryOut(activity)
             posture.cancel()
+            cameras.cancel()
             guard let self else { return }
             introPrompt = nil
             currentActivity = nil
@@ -83,12 +85,14 @@ extension Station {
             drillTap = nil
             while drillTap?.key != home {
                 // The keyboard is still the Mac's own here, so a tap of F counts only where it types nothing.
-                let first = waitsFree && !NSApp.isActive ? "Click KeyFit's window first. " : cameraMoved.map { "The \($0) has moved. " } ?? setupFix.map { $0.words + " " } ?? ""
+                let first = waitsFree && !NSApp.isActive ? "Click KeyFit's window first. " : rows.compactMap(\.asks).first.map { $0 + " " } ?? rows.first { $0.connected && $0.moved }.map { "The \($0.key.name)'s view has moved. " } ?? setupFix.map { $0.words + " " } ?? ""
                 let note = first + ask
                 if activityNote != note { activityNote = note }
                 try? await Task.sleep(for: .milliseconds(20))
                 if Task.isCancelled { break }
             }
+            // The one at the side is accepted once its saved position has been weighed (PostureWatch.swift).
+            rows.filter { $0.role == .above }.forEach(acceptView)
             // The tap itself is not the first answer.
             while !Task.isCancelled, !pressedKeys.isEmpty { try? await Task.sleep(for: .milliseconds(20)) }
             setTargets([])

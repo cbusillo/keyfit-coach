@@ -34,7 +34,6 @@ extension Station {
             seatShown = nil
             leanCue = nil
             setupFix = nil
-            cameraMoved = nil
         }
         var setup = SetupCheck(camera: role), placeChecked = false, seenMs = 0.0, hairMs: Double?
         while !Task.isCancelled {
@@ -42,16 +41,10 @@ extension Station {
             if introPrompt != nil {
                 if let taken = row.pictureMacMs, taken > lastPictureMs, Self.nowMs - taken < 2000 {
                     lastPictureMs = taken
-                    // Against where it stood at the last lesson. The picture is kept in memory only.
-                    if !placeChecked, let now = row.picture {
+                    // Against where it stood at the last lesson.
+                    if !placeChecked {
                         placeChecked = true
-                        if let before = cameraPlaces[row.id] {
-                            let shift = await Task.detached { CameraPlace.shift(from: before, to: now) }.value
-                            if Task.isCancelled { return }
-                            cameraMoved = shift.map { $0 > CameraPlace.noticeable } == true ? row.key.name : nil
-                            recorder?.note("cameraPlace", ["device": row.key.name, "shift": shift ?? NSNull()])
-                        }
-                        cameraPlaces[row.id] = now
+                        Task { [weak self] in await self?.checkView(row) }
                     }
                     if let hand = row.body.flatMap(Self.hand) { hands = (hands + [hand]).suffix(9) }
                     if let body = row.body { setup.add(body, wristUp: body.wristUpDegrees(hands: row.pictureHands.map(\.landmarks), camera: role)) }
@@ -78,12 +71,12 @@ extension Station {
                 cueReady = true
                 // The hands are on the keys by now. Elsewhere in the picture than when the position was shown, the camera or the keyboard has moved.
                 let at = hands.isEmpty ? nil : [0, 1].map { i in hands.map { $0[i] }.sorted()[hands.count / 2] }
-                let good = goodSeat.flatMap { good in at.map(good.holds) == false || cameraMoved != nil ? nil : good }
+                let good = goodSeat.flatMap { good in at.map(good.holds) == false || row.moved ? nil : good }
+                acceptView(row)
                 recorder?.note("seat", ["shown": goodSeat != nil, "used": good != nil, "hand": at ?? NSNull(), "waitMs": seatWaitMs])
                 cue = SeatCue(camera: role, good: good, lastsMs: seatWaitMs)
             }
             setupFix = nil
-            cameraMoved = nil
             if introPrompt == nil, !preparing, let taken = row.pictureMacMs, taken > lastPictureMs, Self.nowMs - taken < 2000 {
                 lastPictureMs = taken
                 if let view = row.body.flatMap(SideView.init) {

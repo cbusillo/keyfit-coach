@@ -18,18 +18,17 @@ extension Station {
     /// keyfit://posture/show
     func showSeat() {
         guard !busy, activityTask == nil, ledWatch == nil else { return }
-        guard let row = sideCamera, row.connected, let role = row.role else {
-            seatStep = "The camera at your side is not connected."
-            return
-        }
+        guard let row = sideCamera, let role = row.role else { return }
         lessonResult = nil
         lessonStep = ""
         seatPrompt = "Hands on the keys."
         seatStep = ""
         seatGuide = nil
-        if row.camera?.running != true { turnOn(row) }
+        if row.connected, row.camera?.running != true { turnOn(row) }
         askPictures(of: row, true)
         seatTask = Task { [weak self] in
+            // It starts as it connects.
+            if !row.connected { await self?.bringUp(row, byHand: false) }
             if await self?.guideSeat(row, role: role) == true { await self?.watchShowing(row, role: role) }
             guard let self else { return }
             seatPrompt = nil
@@ -47,7 +46,7 @@ extension Station {
         while !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(100))
             guard let taken = row.pictureMacMs, taken > lastMs, let body = row.body else {
-                seatStep = Self.nowMs - (row.pictureMacMs ?? 0) > 3000 ? "Waiting for the \(row.key.name)." : ""
+                seatStep = row.asks ?? (row.connected || row.opening ? "Waiting for the \(row.key.name)." : "KeyFit does not answer on the \(row.key.name).")
                 continue
             }
             lastMs = taken

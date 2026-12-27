@@ -120,6 +120,16 @@ private func waitFor(seconds: Double = 10, _ condition: () -> Bool) async -> Boo
 }
 
 struct CaptureSettingsDecodingTests {
+    /// Breaks when a camera comes back aimed another way than it was left, or with an experiment's exposure.
+    @Test func aCameraComesBackAsItWasAimed() {
+        let used = CaptureSettings(arguments: ["-lens", "ultraWide", "-zoom", "1.3", "-fps", "60", "-previewWidth", "800", "-shutter", "0.01", "-iso", "400"])
+        for hands in [true, false] {
+            let kept = used.remembered(watchesHands: hands)
+            #expect(kept.lens == .ultraWide && kept.zoom == 1.3 && kept.framesPerSecond == 60 && kept.shutter == nil && kept.iso == nil)
+            #expect((kept.previewWidth == 800) == !hands)
+        }
+    }
+
     @Test func settingsFromAnOlderMacStillDecode() throws {
         // A start from a build that knew none of the newer fields.
         let older = #"{"lens":"wide","framesPerSecond":120,"zoom":1,"pickUp":0.7,"autostart":false,"sound":true,"shutter":0.002}"#

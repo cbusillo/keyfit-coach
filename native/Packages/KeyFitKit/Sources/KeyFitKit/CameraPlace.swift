@@ -9,6 +9,13 @@ public enum CameraPlace {
     /// A shift worth a word, in widths of the picture.
     public static let noticeable = 0.03
 
+    /// The shift once three readings in a row agree; nil until then. A hand over the lens, as when someone has just touched the phone, read as a
+    /// large shift, and another one in each picture.
+    public static func settled(_ shifts: [Double]) -> Double? {
+        let last = shifts.suffix(3).sorted()
+        return last.count == 3 && last[2] - last[0] < 0.01 ? last[1] : nil
+    }
+
     /// In widths of the picture; nil when the two cannot be compared, such as after a change of lens.
     public static func shift(from before: Data, to now: Data) -> Double? {
         func image(_ jpeg: Data) -> CGImage? { CGImageSourceCreateWithData(jpeg as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) } }

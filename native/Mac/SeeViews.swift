@@ -148,6 +148,9 @@ struct CamerasView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            if !station.camerasOff.isEmpty {
+                Button("Turn on cameras") { station.turnOnCameras() }.disabled(station.camerasOff.allSatisfy(\.opening))
+            }
             if station.sideCamera != nil {
                 HStack {
                     Button("Set your position") { station.showSeat() }.disabled(station.busy)
