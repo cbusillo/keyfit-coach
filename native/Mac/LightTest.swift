@@ -104,7 +104,7 @@ struct LightTestView: View {
     private func answers(_ test: LightTest) -> some View {
         HStack {
             if test.keys.isEmpty {
-                Text("Click a key to light it. Shift-click adds another.").foregroundStyle(.secondary)
+                Text("Click a key to light it. Shift-click adds another. Faulty lights stay off until clicked.").foregroundStyle(.secondary)
             } else {
                 Text(test.keys.sorted().map { station.lightName($0) }.joined(separator: " and "))
                 ForEach(["Right", "Wrong color", "Flashing", "Dark"], id: \.self) { what in
