@@ -16,9 +16,9 @@ struct ContentView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if model.running, model.settings.dimScreen {
+            if model.dimmed {
                 // Nothing drawn while dimmed: the preview and its hand overlay redraw every tracked frame.
-                Color.black.overlay(Text("Preview hidden to save power").foregroundStyle(.gray))
+                Color.black
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 PreviewView(session: model.engine.session, hand: model.running ? model.hand : nil, showsNoHand: model.running) { point in
@@ -31,6 +31,8 @@ struct ContentView: View {
             controls
         }
         .padding()
+        .contentShape(Rectangle())
+        .simultaneousGesture(TapGesture().onEnded { model.brighten() })
     }
 
     private var controls: some View {

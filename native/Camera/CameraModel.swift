@@ -34,6 +34,9 @@ final class CameraModel {
 
     /// The screen's brightness before dimming, restored when the camera stops.
     private var brightnessBeforeDim: CGFloat?
+    private(set) var dimmed = false
+    private var brightUntil = Date.distantPast
+    private var leaving = false
     private var devicePower = DevicePower()
 
     /// Where this device runs each Core ML hand model, as a state line; sent at launch and again at every start,
@@ -65,10 +68,22 @@ final class CameraModel {
         }
     }
 
-    /// Hides the preview and dims the screen while running with dimScreen; otherwise puts the screen back.
+    /// Touched, or just brought to the front: bright for half a minute.
+    func brighten() {
+        brightUntil = Date().addingTimeInterval(30)
+        applyScreen()
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(30.2))
+            self?.applyScreen()
+        }
+    }
+
+    /// The app has to stay in front with the screen on, which heats the device and drains it, so the screen goes dark by itself: while the
+    /// camera runs unless the Mac is showing its picture, and while it waits. A touch brings it back for a while.
     func applyScreen() {
         guard let screen else { return }
-        if running, settings.dimScreen {
+        dimmed = !leaving && Date() >= brightUntil && (settings.dimScreen || !running)
+        if dimmed {
             if brightnessBeforeDim == nil { brightnessBeforeDim = screen.brightness }
             screen.brightness = 0
         } else if let before = brightnessBeforeDim {
@@ -145,7 +160,13 @@ final class CameraModel {
 
     private func deviceStateChanged(_ name: Notification.Name, reason: String) {
         if name == UIApplication.didBecomeActiveNotification {
+            leaving = false
             keepScreenAwake()
+            brighten()
+        } else if name == UIApplication.willResignActiveNotification {
+            // The brightness is the whole device's: give it back before another app is seen.
+            leaving = true
+            applyScreen()
         }
         reportDeviceState(reason)
     }

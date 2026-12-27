@@ -569,6 +569,8 @@ final class Station {
     func start(_ row: DeviceRow) {
         var settings = row.wanted
         settings.sound = row.role == .front
+        // Its own screen is wanted only while someone is setting it up.
+        settings.dimScreen = !camerasShown
         // From above, a still hand scored just under the usual pick-up limit and went unseen for a minute and a half, though it
         // was then tracked without a break. A region taken for a hand by mistake still has to pass the landmark model.
         if row.role == .above { settings.pickUp = min(settings.pickUp, 0.4) }

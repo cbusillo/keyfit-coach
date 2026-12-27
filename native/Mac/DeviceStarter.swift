@@ -117,7 +117,8 @@ extension Station {
         followPictures()
         guard byHand else { return }
         for row in rows where row.role != .headset && row.connected {
-            if shown { if row.camera?.running != true { turnOn(row) } } else { cameraReported(row) }
+            if row.camera?.running == true { start(row) } else if shown { turnOn(row) }
+            if !shown { cameraReported(row) }
         }
     }
 
