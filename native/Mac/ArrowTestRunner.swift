@@ -8,7 +8,7 @@ extension Station {
         guard !busy else { return }
         let sets = [("H J K L", ["h", "j", "k", "l"]), ("J K L ;", ["j", "k", "l", ";"]), ("I J K L", ["j", "k", "i", "l"])]
         let choices = sets.map { name, labels in ArrowTest.Choice(name: name, keys: labels.compactMap { lessonPosition($0) }) }
-        guard choices.allSatisfy({ $0.keys.count == 4 }), let home = lessonPosition("F"), let hold = lessonPosition("Space") else {
+        guard choices.allSatisfy({ $0.keys.count == 4 }), let home = lessonPosition("J"), let hold = lessonPosition("Space") else {
             notice = "The arrow comparison needs the keyboard's keymap and drawing: is the keyboard plugged in, and the firmware folder set?"
             return
         }
@@ -50,14 +50,14 @@ extension Station {
         let choice = run.choices[now.choice]
         let labels = Dictionary(uniqueKeysWithValues: ArrowTest.Arrow.allCases.map { (choice.key($0), $0.rawValue) })
         targetColors = [:]
-        guard run.ready else { return setTargets([run.home], labels: labels) }
+        guard run.ready else { return setTargets([run.home, run.hold], labels: labels) }
         setTargets([run.hold], others: now.counts ? [] : [choice.key(now.arrow)], labels: labels)
     }
 
     var arrowStep: String {
         guard let run = arrowRun, let now = run.current else { return arrowResult }
-        return run.ready ? "Hold Space, press the arrow." : "Tap F. " + (now.counts ? "" : "Getting used to \(run.choices[now.choice].name).")
+        return run.ready ? "Hold Space, press the arrow." : "Press both together, then let go. " + (now.counts ? "" : "Getting used to \(run.choices[now.choice].name).")
     }
 
-    var arrowPrompt: String? { arrowRun.flatMap { run in run.current.map { run.ready ? "Space + " + $0.arrow.rawValue : "f" } } }
+    var arrowPrompt: String? { arrowRun.flatMap { run in run.current.map { run.ready ? "Space + " + $0.arrow.rawValue : "j + Space" } } }
 }

@@ -242,6 +242,8 @@ final class Station {
     var settingAside = false
     /// The last lesson was stopped before it was long enough to measure, and nobody has said yet whether it counts.
     var stoppedEarly = false
+    /// How far the back of the person's chair leans, in degrees, for the figure. Set once, by eye.
+    var chairLean = UserDefaults.standard.double(forKey: "chairLean") { didSet { UserDefaults.standard.set(chairLean, forKey: "chairLean") } }
     /// Save pictures for checking (PictureCheck.swift), kept across restarts.
     var savesPictures = UserDefaults.standard.bool(forKey: "savesPictures") {
         didSet {

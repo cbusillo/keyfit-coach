@@ -5,7 +5,7 @@ import Testing
 struct HoldTestTests {
     private let question = HoldTest.Question(
         name: "Shift", choices: [HoldTest.Choice(name: "Now", key: "now"), HoldTest.Choice(name: "Other", key: "other", held: false)],
-        letters: Dictionary(uniqueKeysWithValues: "qwertasdfg".map { (String($0), "key \($0)") }), home: "home"
+        letters: Dictionary(uniqueKeysWithValues: "qwertasdfg".map { (String($0), "key \($0)") }), home: "home", thumb: "rest"
     )
 
     /// Every trial done, taking `ms(choice, index of the letter)` with the wrist moving `wrist` millimetres.
@@ -16,6 +16,11 @@ struct HoldTestTests {
                                slips: choice == 1 ? slips : 0, wristMm: wrist(choice, i))
             }
         }
+    }
+
+    /// The start of a try: both home keys down together, then up.
+    private func start(_ run: inout HoldTest.Run, at: Double) {
+        for (key, pressed) in [("rest", true), ("home", true), ("home", false), ("rest", false)] { _ = run.key(key, pressed: pressed, at: at) }
     }
 
     /// Taps keys one after another, a tenth of a second each; returns whether the last one finished a try.
@@ -36,8 +41,11 @@ struct HoldTestTests {
         // Before the start nothing counts, not even a slip.
         let early = tap(&run, ["now", letter], from: 0)
         #expect(!early && !run.ready)
-        _ = tap(&run, ["home"], from: 950)
-        #expect(run.ready)
+        // Nor does the finger alone start it: the thumb has to be home too.
+        _ = tap(&run, ["home"], from: 900)
+        #expect(!run.ready)
+        start(&run, at: 1000)
+        #expect(run.ready && !run.primed)
         let tapped = tap(&run, ["now", letter], from: 1100)
         #expect(!tapped)
         _ = run.key("now", pressed: true, at: 1300)
@@ -51,14 +59,14 @@ struct HoldTestTests {
         var run = HoldTest.Run(question: question, using: &random)
         for i in 0 ..< 10 {
             let letter = question.letters[run.current!.letter]!
-            _ = tap(&run, ["home"], from: Double(i) * 1000)
+            start(&run, at: Double(i) * 1000)
             _ = run.key("now", pressed: true, at: Double(i) * 1000 + 100)
             _ = tap(&run, [letter], from: Double(i) * 1000 + 200)
             _ = run.key("now", pressed: false, at: Double(i) * 1000 + 300)
         }
         #expect(run.current!.choice.name == "Other")
         let letter = question.letters[run.current!.letter]!
-        _ = tap(&run, ["home"], from: 20000)
+        start(&run, at: 20000)
         let untapped = tap(&run, [letter], from: 20100)
         #expect(!untapped)
         let done = tap(&run, ["other", letter], from: 20300)
@@ -87,25 +95,26 @@ struct HoldTestTests {
         #expect(try #require(HoldTest.verdict(trials({ choice, _ in choice == 1 ? 400 : 600 }, wrist: { _, _ in 5 }))).winner == 1)
     }
 
-    /// Breaks when a tap that overlaps the letter is refused, as it was once 2 ms short of coming up, or a letter without its tap is let through or not
-    /// named.
-    @Test func aTapMayOverlapItsLetter() {
+    /// Breaks when a key held down passes for a tap, as it did in all 20 tries on December 27, or nothing says to let go of it.
+    @Test func aTapHasToComeUp() {
         var random = SystemRandomNumberGenerator()
         var run = HoldTest.Run(question: question, using: &random)
         while run.current?.choice.key != "other", let now = run.current {
-            _ = tap(&run, ["home"], from: 0)
+            start(&run, at: 0)
             _ = run.key("now", pressed: true, at: 200)
             _ = run.key(question.letters[now.letter]!, pressed: true, at: 300)
             run.releaseAll()
         }
-        _ = tap(&run, ["home"], from: 0)
+        start(&run, at: 0)
         let letter = question.letters[run.current!.letter]!, before = run.trials.count
-        #expect(!run.primed)
-        #expect(!run.key(letter, pressed: true, at: 150) && run.trials.count == before && run.slipped == letter)
+        #expect(!run.key(letter, pressed: true, at: 150) && run.slipped == letter)
         _ = run.key(letter, pressed: false, at: 180)
         _ = run.key("other", pressed: true, at: 200)
-        #expect(run.slipped == nil && run.primed)
-        #expect(run.key(letter, pressed: true, at: 250) && run.trials.count == before + 1)
-        #expect(run.trials.last?.slips == 1)
+        #expect(run.mustLetGo && !run.primed && run.slipped == nil)
+        #expect(!run.key(letter, pressed: true, at: 250) && run.trials.count == before)
+        _ = run.key(letter, pressed: false, at: 260)
+        _ = run.key("other", pressed: false, at: 270)
+        #expect(run.primed && !run.mustLetGo)
+        #expect(run.key(letter, pressed: true, at: 280) && run.trials.count == before + 1)
     }
 }

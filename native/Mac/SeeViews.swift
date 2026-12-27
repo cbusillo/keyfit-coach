@@ -155,6 +155,9 @@ struct CamerasView: View {
                 HStack {
                     Button("Set your position") { station.showSeat() }.disabled(station.busy)
                     Text(station.goodSeat == nil ? "Shows you how to sit well, one step at a time." : "Saved.").foregroundStyle(.secondary)
+                    Spacer()
+                    SeatFigure(seat: nil, chair: station.chairLean)
+                    Stepper("Chair back leans \(Int(station.chairLean))°", value: Bindable(station).chairLean, in: 0 ... 35, step: 1).fixedSize()
                 }
             }
             if station.rows.isEmpty {

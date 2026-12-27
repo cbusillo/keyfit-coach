@@ -135,9 +135,16 @@ struct SeatSetupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(station.seatPrompt ?? "").font(.system(size: 38, weight: .bold)).lineLimit(1).minimumScaleFactor(0.5)
-            // Its room is kept, so the picture never moves.
-            Text(station.seatStep.isEmpty ? " " : station.seatStep).font(.title2).lineLimit(1).minimumScaleFactor(0.6)
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(station.seatPrompt ?? "").font(.system(size: 38, weight: .bold)).lineLimit(1).minimumScaleFactor(0.5)
+                    // Its room is kept, so the picture never moves.
+                    Text(station.seatStep.isEmpty ? " " : station.seatStep).font(.title2).lineLimit(1).minimumScaleFactor(0.6)
+                }
+                Spacer()
+                // What to aim for, in a chair like theirs. Its room is kept.
+                SeatFigure(seat: nil, chair: station.chairLean).opacity(station.seatGuide?.target == .back ? 1 : 0)
+            }
             Group {
                 if let row = station.sideCamera, let role = row.role, let jpeg = row.picture, let image = NSImage(data: jpeg) {
                     SeatGuideView(image: Image(nsImage: image), size: image.size, body: row.body, hand: nearHand(row), camera: role, guide: station.seatGuide, held: station.seatHeld)

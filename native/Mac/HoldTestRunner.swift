@@ -18,8 +18,8 @@ extension Station {
         let choices = setup.compactMap { choice in choice.key.map { HoldTest.Choice(name: choice.name, key: $0, held: choice.held) } }
         let wanted = command ? "cvxzaswqtr" : "qwertadgzv"
         let letters = wanted.compactMap { letter in lessonPosition(String(letter)).map { (String(letter), $0) } }
-        guard choices.count == 2, letters.count == wanted.count, let home = lessonPosition("F") else { return nil }
-        return HoldTest.Question(name: name, choices: choices, letters: Dictionary(uniqueKeysWithValues: letters), home: home)
+        guard choices.count == 2, letters.count == wanted.count, let home = lessonPosition("F"), let thumb = lessonPosition(command ? "Bksp" : "Space") else { return nil }
+        return HoldTest.Question(name: name, choices: choices, letters: Dictionary(uniqueKeysWithValues: letters), home: home, thumb: thumb)
     }
 
     func startHoldTest(_ name: String) {
@@ -102,6 +102,7 @@ extension Station {
               var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         fields["at"] = ISO8601DateFormatter().string(from: Date())
         fields["session"] = recorder?.folder.lastPathComponent ?? NSNull()
+        fields["rules"] = "from both home keys; letter shown once the first key has taken; a tap has to come up"
         append(fields, to: "hold-tests.jsonl")
     }
 
@@ -114,7 +115,7 @@ extension Station {
             return
         }
         guard run.ready else {
-            setTargets([run.question.home])
+            setTargets([run.question.home, run.question.thumb].compactMap { $0 })
             return
         }
         // It answers at once: the first key dims and the letter is the one lit.
@@ -122,7 +123,7 @@ extension Station {
             dimTargets = [choice.key]
             setTargets([key])
         } else {
-            setTargets([choice.key], others: [key])
+            setTargets([choice.key])
         }
     }
 
@@ -131,20 +132,18 @@ extension Station {
         guard let run = holdRun else { return holdResult }
         guard let (choice, letter) = run.current else { return "" }
         let count = "\(run.trials.count + 1) of \(run.plan.count)"
-        guard run.ready else { return "Tap F. \(count)" }
-        if let slip = run.slipped {
-            // The right letter without its Shift is the likely one.
-            return slip == run.question.letters[letter] ? "\(keyName(choice.key)) first, then \(letter)." : "That was \(keyName(slip))."
-        }
-        if run.primed { return "Now \(letter). " + count }
-        return (choice.held ? "Hold \(keyName(choice.key)), press \(letter). " : "Tap \(keyName(choice.key)) as Shift, then \(letter). ") + count
+        guard run.ready else { return "Press both together, then let go. \(count)" }
+        if run.mustLetGo { return "Let go." }
+        if run.primed { return (run.slipped.map { "That was \(keyName($0)). " } ?? "") + "Now \(letter). " + count }
+        if let slip = run.slipped { return "That was \(keyName(slip))." }
+        return (choice.held ? "Hold \(keyName(choice.key)). " : "Tap \(keyName(choice.key)) as Shift. ") + count
     }
 
     var holdPrompt: String? {
         guard let run = holdRun, let (choice, letter) = run.current else { return nil }
-        // Every key, in the order they go down: the letter alone left the first one to be looked for.
-        if run.primed { return letter }
-        return run.ready ? keyName(choice.key) + (choice.held ? " + " : ", ") + letter : "f"
+        guard run.ready else { return ([run.question.home, run.question.thumb].compactMap { $0 }).map(keyName).joined(separator: " + ") }
+        // The letter comes once the first key has taken.
+        return run.primed ? letter : keyName(choice.key)
     }
 
     /// What the key says on the picture, without what holding it does.

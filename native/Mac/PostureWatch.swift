@@ -70,6 +70,11 @@ extension Station {
                 }
                 if setupFix != setup.fix {
                     setupFix = setup.fix
+                    // The same figure as while typing, without its sound.
+                    if showsPostureCue {
+                        seatShown = setupFix == .sitBack ? .leaning : nil
+                        leanCue = seatShown != nil
+                    }
                     recorder?.note("setup", ["fix": setupFix?.rawValue ?? NSNull()])
                 }
                 try? await Task.sleep(for: .milliseconds(500))

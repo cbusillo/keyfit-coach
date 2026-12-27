@@ -217,7 +217,7 @@ public struct InstructionView: View {
         // In the gap under the words, so it takes no room from them and nothing moves when it comes or goes.
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .topTrailing) {
-            if let leaning = screen.leaning { SeatFigure(seat: leaning ? screen.seat ?? .leaning : nil) }
+            if let leaning = screen.leaning { SeatFigure(seat: leaning ? screen.seat ?? .leaning : nil, chair: screen.chair ?? 0) }
         }
         .overlay(alignment: .bottom) {
             if let progress = screen.progress { ProgressLine(share: progress).offset(y: 6) }
@@ -227,11 +227,19 @@ public struct InstructionView: View {
 
 /// Someone sitting well at a desk, seen from the side: grey and still, or orange with an arrow for the way to move. It shows what to do, never what
 /// is wrong: a figure tipped forward was taken for "sit forward". Always in the same place, to be caught without reading.
-struct SeatFigure: View {
+public struct SeatFigure: View {
     let seat: Seat?
+    /// How far the chair's back leans, in degrees. The person sits tall in front of it: matching an upright chair would mean leaning into theirs.
+    var chair = 0.0
     var color: Color?
 
-    var body: some View {
+    public init(seat: Seat?, chair: Double = 0, color: Color? = nil) {
+        self.seat = seat
+        self.chair = chair
+        self.color = color
+    }
+
+    public var body: some View {
         Canvas { context, size in
             let u = size.height / 10, grey = Color.secondary.opacity(0.45), color = color ?? (seat == nil ? grey : .orange)
             func p(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: u * x, y: u * y) }
@@ -259,16 +267,17 @@ struct SeatFigure: View {
                 return
             }
             // The chair, behind.
-            context.stroke(Path { $0.addLines([p(1.1, 4.2), p(1.1, 9.3), p(5.2, 9.3)]) }, with: .color(.secondary.opacity(0.35)), style: StrokeStyle(lineWidth: u * 0.45, lineCap: .round, lineJoin: .round))
-            let hip = p(2.7, 7.8), shoulder = p(2.7, 4.6), head = p(2.7, 2.5)
-            var shape = Path { $0.addLines([shoulder, hip, p(5.7, 7.8)]) }.strokedPath(StrokeStyle(lineWidth: u * 1.15, lineCap: .round, lineJoin: .round))
-            shape = shape.union(Path { $0.addLines([shoulder, p(4.0, 6.4), p(6.4, 6.3)]) }.strokedPath(StrokeStyle(lineWidth: u * 0.7, lineCap: .round, lineJoin: .round)))
+            let lean = min(35, max(0, chair)) * .pi / 180, foot = p(2.2, 9.3)
+            context.stroke(Path { $0.addLines([CGPoint(x: foot.x - sin(lean) * u * 5.4, y: foot.y - cos(lean) * u * 5.4), foot, p(6.2, 9.3)]) }, with: .color(.secondary.opacity(0.35)), style: StrokeStyle(lineWidth: u * 0.45, lineCap: .round, lineJoin: .round))
+            let hip = p(3.7, 7.8), shoulder = p(3.7, 4.6), head = p(3.7, 2.5)
+            var shape = Path { $0.addLines([shoulder, hip, p(6.7, 7.8)]) }.strokedPath(StrokeStyle(lineWidth: u * 1.15, lineCap: .round, lineJoin: .round))
+            shape = shape.union(Path { $0.addLines([shoulder, p(5.0, 6.4), p(7.4, 6.3)]) }.strokedPath(StrokeStyle(lineWidth: u * 0.7, lineCap: .round, lineJoin: .round)))
             shape = shape.union(Path(ellipseIn: CGRect(x: head.x - u * 1.05, y: head.y - u * 1.05, width: u * 2.1, height: u * 2.1)))
             context.fill(shape, with: .color(seat == nil || self.color != nil ? color : grey))
             guard let seat else { return }
             switch seat {
-            case .leaning: arrow(p(8.8, 3.6), p(4.6, 3.6), context)
-            case .slouching: arrow(p(5.6, 5.0), p(5.6, 0.9), context)
+            case .leaning: arrow(p(9.7, 3.6), p(5.5, 3.6), context)
+            case .slouching: arrow(p(6.6, 5.0), p(6.6, 0.9), context)
             case .shouldersUp: break
             }
         }

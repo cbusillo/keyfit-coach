@@ -26,7 +26,7 @@ extension Station {
             pressed: pressedKeys.sorted(), labels: labels, running: lessonResult == nil && (thumbRun != nil || busy || activityTask != nil), keysHeld: keysHeld,
             targetColors: targetColors.isEmpty ? nil : targetColors, typing: typingLine,
             wrongKey: lessonRun?.slipped, prompt: introPrompt ?? seatPrompt ?? wristPrompt ?? lessonPrompt ?? holdPrompt ?? arrowPrompt, promptTyped: lessonTyped, bumps: ["F", "J"].compactMap(lessonPosition),
-            next: nextStep, wrists: wristPicture, progress: lessonRun?.share ?? arrowRun?.share, result: lessonResult, leaning: leanCue, seat: seatShown
+            next: nextStep, wrists: wristPicture, progress: lessonRun?.share ?? arrowRun?.share, result: lessonResult, leaning: leanCue, seat: seatShown, chair: chairLean
         )
     }
 

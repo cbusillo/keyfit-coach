@@ -44,7 +44,7 @@ public enum ArrowTest {
 
     public struct Run: Sendable {
         public let choices: [Choice]
-        /// Tapped to start each try, and held for the arrows.
+        /// Pressed together to start each try, the hand and the thumb at home; the second is then held for the arrows.
         public let home: String, hold: String
         public let plan: [Try]
         public private(set) var trials: [Trial] = []
@@ -81,7 +81,7 @@ public enum ArrowTest {
             if pressed { down.insert(key) } else { down.remove(key) }
             guard let current else { return false }
             guard let shown = shownAt else {
-                if pressed { started = key == home && down.count == 1 }
+                if pressed { started = down == [home, hold] }
                 if started, down.isEmpty { shownAt = at }
                 return false
             }

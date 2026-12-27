@@ -14,8 +14,7 @@ struct ArrowTestTests {
     private func verdict(_ ms: (Int, Int) -> Double, slip: (Int) -> Bool = { _ in false }) -> ArrowTest.Verdict {
         var run = start(), at = 0.0
         while let now = run.current {
-            _ = run.key("home", pressed: true, at: at)
-            _ = run.key("home", pressed: false, at: at)
+            for (key, pressed) in [("space", true), ("home", true), ("home", false), ("space", false)] { _ = run.key(key, pressed: pressed, at: at) }
             _ = run.key("space", pressed: true, at: at + 1)
             if slip(now.choice) { _ = run.key("other", pressed: true, at: at + 2); _ = run.key("other", pressed: false, at: at + 3) }
             let key = choices[now.choice].key(now.arrow)
@@ -34,8 +33,7 @@ struct ArrowTestTests {
         _ = run.key("space", pressed: true, at: 0)
         #expect(!run.ready)
         _ = run.key("space", pressed: false, at: 1)
-        _ = run.key("home", pressed: true, at: 2)
-        _ = run.key("home", pressed: false, at: 3)
+        for (key, pressed) in [("home", true), ("space", true), ("home", false), ("space", false)] { _ = run.key(key, pressed: pressed, at: 3) }
         #expect(run.ready)
         _ = run.key(key, pressed: true, at: 4)
         #expect(run.trials.isEmpty)

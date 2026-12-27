@@ -156,6 +156,8 @@ public struct TutorScreen: Codable, Equatable, Sendable {
     public var leaning: Bool?
     /// What it is.
     public var seat: Seat?
+    /// How far the back of the person's own chair leans, in degrees, so the figure sits in theirs.
+    public var chair: Double?
     /// What the lesson just finished showed.
     public var result: Lessons.Result?
     /// The typing test's sentence while it runs.
@@ -166,8 +168,9 @@ public struct TutorScreen: Codable, Equatable, Sendable {
         labels: [String: String], running: Bool, keysHeld: Bool = false, targetColors: [String: UInt32]? = nil,
         typing: TypingTest.Line? = nil,
         wrongKey: String? = nil, prompt: String? = nil, promptTyped: [TypingTest.Piece]? = nil, bumps: [String]? = nil,
-        next: NextStep? = nil, wrists: WristPicture? = nil, progress: Double? = nil, result: Lessons.Result? = nil, leaning: Bool? = nil, seat: Seat? = nil
+        next: NextStep? = nil, wrists: WristPicture? = nil, progress: Double? = nil, result: Lessons.Result? = nil, leaning: Bool? = nil, seat: Seat? = nil, chair: Double? = nil
     ) {
+        self.chair = chair
         self.seat = seat
         self.leaning = leaning
         self.result = result

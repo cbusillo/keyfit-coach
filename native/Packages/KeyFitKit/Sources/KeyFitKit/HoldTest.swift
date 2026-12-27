@@ -26,11 +26,14 @@ public enum HoldTest {
         public var choices: [Choice]
         /// Letter to its key.
         public var letters: [String: String]
-        /// Tapped to start each try.
+        /// Pressed together to start each try, a finger's home key and the thumb's: a thumb left waiting beside its key had a head start in 12 of
+        /// 20 tries on December 27.
         public var home: String
+        public var thumb: String?
 
-        public init(name: String, choices: [Choice], letters: [String: String], home: String) {
+        public init(name: String, choices: [Choice], letters: [String: String], home: String, thumb: String? = nil) {
             self.home = home
+            self.thumb = thumb
             self.name = name
             self.choices = choices
             self.letters = letters
@@ -80,8 +83,11 @@ public enum HoldTest {
         /// The try has started from the home key, so its letter is on show and its time runs.
         public var ready: Bool { shownAt != nil }
 
-        /// The first key has taken: tapped, or held down now. Only the letter is left.
+        /// The first key has taken: tapped and up again, or held down now. Only then is the letter shown, for both keys alike, so a tap is a tap
+        /// and neither key's letter is seen earlier than the other's.
         public var primed: Bool { ready && (current.map { $0.choice.held ? down.contains($0.choice.key) : tapped } ?? false) }
+        /// A key to tap is still down.
+        public var mustLetGo: Bool { ready && (current.map { !$0.choice.held && down.contains($0.choice.key) } ?? false) }
 
         /// The keyboard went away: a key held then never says it came up.
         public mutating func releaseAll() { down = [] }
@@ -91,19 +97,18 @@ public enum HoldTest {
             if pressed { down.insert(key) } else { down.remove(key) }
             guard let current else { return false }
             guard let shown = shownAt else {
-                if pressed { started = key == question.home && down.count == 1 }
+                if pressed { started = down == Set([question.home, question.thumb].compactMap { $0 }) }
                 if started, down.isEmpty { shownAt = at }
                 return false
             }
+            if !pressed, key == current.choice.key, !current.choice.held { tapped = true }
             guard pressed else { return false }
             slipped = nil
             if key == current.choice.key {
-                tapped = true
+                tapped = false
                 return false
             }
-            // A tap still counts when the letter comes before it is quite up, as a Shift tapped first would: typing overlaps. Refused at first,
-            // it left someone tapping Tab for a minute, once 2 ms too soon.
-            guard key == question.letters[current.letter], current.choice.held ? down.contains(current.choice.key) : tapped else {
+            guard key == question.letters[current.letter], primed else {
                 slips += 1
                 slipped = key
                 return false
