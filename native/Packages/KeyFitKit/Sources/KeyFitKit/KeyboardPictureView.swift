@@ -352,9 +352,12 @@ public struct NextStepBar: View {
     let stop: () -> Void
     /// Takes back the lesson just finished; nil where that is not offered.
     let setAside: (() -> Void)?
+    /// Keeps a lesson that was stopped early; nil when there is none to decide about. Asked in place of what comes next.
+    let count: (() -> Void)?
     @State private var showsDetails = false
 
-    public init(screen: TutorScreen, begin: @escaping (Activity) -> Void, stop: @escaping () -> Void, setAside: (() -> Void)? = nil) {
+    public init(screen: TutorScreen, begin: @escaping (Activity) -> Void, stop: @escaping () -> Void, setAside: (() -> Void)? = nil, count: (() -> Void)? = nil) {
+        self.count = count
         self.setAside = setAside
         self.screen = screen
         self.begin = begin
@@ -366,7 +369,11 @@ public struct NextStepBar: View {
             if screen.running {
                 Button("Stop", action: stop).controlSize(.large)
             } else {
-                if let next = screen.next, let activity = next.activity {
+                if let count, let setAside {
+                    // Stopping early mostly means something was off.
+                    Button("Don't count it", action: setAside).buttonStyle(.borderedProminent).controlSize(.large)
+                    Button("Count it", action: count).controlSize(.large)
+                } else if let next = screen.next, let activity = next.activity {
                     Button(activity != .lesson ? next.title : screen.result == nil ? "Start" : "Next lesson") { begin(activity) }.buttonStyle(.borderedProminent).controlSize(.large)
                 }
                 if let details = screen.result?.details, !details.isEmpty {
@@ -379,7 +386,7 @@ public struct NextStepBar: View {
                 Spacer()
                 Menu("More") {
                     ForEach(Activity.allCases, id: \.self) { activity in Button(activity.title) { begin(activity) } }
-                    if let setAside {
+                    if let setAside, count == nil {
                         Divider()
                         Button("Don't count this lesson", action: setAside)
                     }

@@ -36,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         station.typingRecorder.quit()
+        if station.stoppedEarly, let before = station.lessonBefore { station.putBack(before) }
         if station.lightTest != nil { try? ViaKeyboard.setLEDs([], allOffFirst: true) }
     }
 }

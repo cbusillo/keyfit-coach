@@ -37,6 +37,14 @@ extension Station {
         // The last try is saved a little after its press, and the finger review when it is worked out.
         try? await Task.sleep(for: .milliseconds(KeyboardPlacement.handLagMs + 700))
         await lessonReview?.value
+        putBack(before)
+        settingAside = false
+        refreshNextStep()
+    }
+
+    /// Asked once: when it fails, what the lesson saved stays and says so.
+    func putBack(_ before: LessonBefore) {
+        stoppedEarly = false
         do {
             // Everything is read before anything is changed.
             let parts = try Self.countedFiles.compactMap { name in
@@ -59,7 +67,5 @@ extension Station {
             notice = "Could not set the lesson aside. Try it again. \(error)"
         }
         refreshLessonLevel()
-        settingAside = false
-        refreshNextStep()
     }
 }

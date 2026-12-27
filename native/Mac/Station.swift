@@ -223,6 +223,8 @@ final class Station {
     @ObservationIgnored var lessonReview: Task<Void, Never>?
     /// Nothing starts while a lesson is being put back.
     var settingAside = false
+    /// The last lesson was stopped before it was long enough to measure, and nobody has said yet whether it counts.
+    var stoppedEarly = false
     /// The lights being tried by hand (LightTest.swift); nil when the test is closed.
     var lightTest: LightTest?
     /// The left ball's trial, by day: `scroll-counts.json` in the sessions folder.

@@ -12,6 +12,14 @@ extension Station {
     /// keyfit://begin?activity=…; without one, whatever is next.
     func begin(_ wanted: Activity?) {
         guard !busy, activityTask == nil, let activity = wanted ?? nextStep.activity else { return }
+        if stoppedEarly, canSetAside {
+            // Not answered: it does not count, as the first button says.
+            Task {
+                await setLessonAside()
+                begin(activity)
+            }
+            return
+        }
         guard ledWatch == nil else {
             activityNote = "The light check is running. It takes about five minutes."
             return
@@ -148,7 +156,8 @@ struct ActivityView: View {
         if let drawing = station.drawing {
             TutorPanel(drawing: drawing, screen: station.screen) {
                 NextStepBar(screen: station.screen, begin: { station.begin($0) }, stop: { station.halt() },
-                            setAside: station.canSetAside ? { Task { await station.setLessonAside() } } : nil)
+                            setAside: station.canSetAside ? { Task { await station.setLessonAside() } } : nil,
+                            count: station.canSetAside && station.stoppedEarly ? { station.stoppedEarly = false } : nil)
             }
             .frame(height: TutorPanel<EmptyView>.instructionHeight + 410 + TutorPanel<EmptyView>.controlsHeight + 32)
         } else {

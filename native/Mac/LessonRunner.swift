@@ -73,6 +73,7 @@ extension Station {
         }
         lessonID = String(Int(Self.nowMs))
         lessonReview = nil
+        stoppedEarly = false
         rememberBeforeLesson()
         let progress = loadLessonProgress()
         lessonStartProgress = progress
@@ -98,6 +99,7 @@ extension Station {
         lessonStep = ""
         // Stopped before the first try: there is nothing to show, and the last lesson's speed is not this one's.
         lessonResult = run.trials.isEmpty ? nil : endLessonSet(run)
+        stoppedEarly = !run.trials.isEmpty && !Lessons.measured(run)
         lessonCallout = ""
         targetColors = [:]
         setTargets([])
