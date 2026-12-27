@@ -9,7 +9,7 @@ public struct KeptPicture: Codable, Equatable, Sendable {
     public var file: String
     public var device: String
     public var takenMs: Double
-    /// steady, look, cue on, cue off, matched, unsure.
+    /// steady, look, cue on, cue off, matched, unsure, shown; or clip, five a second while a position is set, to be played back.
     public var why: String
     /// Across, down and how sure, by joint; nil from a camera on the hands.
     public var joints: [String: [Double]]?
@@ -59,7 +59,7 @@ public enum KeptPictures {
     /// Contact sheets of a session's pictures, the least sure first.
     public static func sheets(session: URL, most: Int = 120) -> [CGImage] {
         guard let text = try? String(contentsOf: session.appendingPathComponent(log), encoding: .utf8) else { return [] }
-        let all = text.split(separator: "\n").compactMap { try? JSONDecoder().decode(KeptPicture.self, from: Data($0.utf8)) }.sorted { $0.sureness < $1.sureness }.prefix(most)
+        let all = text.split(separator: "\n").compactMap { try? JSONDecoder().decode(KeptPicture.self, from: Data($0.utf8)) }.filter { $0.why != "clip" }.sorted { $0.sureness < $1.sureness }.prefix(most)
         return stride(from: 0, to: all.count, by: columns * rows).compactMap { start in
             sheet(Array(all.dropFirst(start).prefix(columns * rows)), folder: session.appendingPathComponent(folder))
         }

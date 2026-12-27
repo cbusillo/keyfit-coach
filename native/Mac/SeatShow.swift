@@ -45,6 +45,8 @@ extension Station {
             if ownsSession { stopSession() }
             seatPrompt = nil
             seatGuide = nil
+            seatHand = nil
+            setTargets([])
             seatTask = nil
             askPictures(of: row, false)
             cameraReported(row)
@@ -70,8 +72,11 @@ extension Station {
             if Self.nowMs - hairMs! > 15_000 { break }
         }
         seatGuide = SeatGuide(camera: role)
+        seatTapped = false
         while let target = seatGuide?.target, !Task.isCancelled {
             seatPrompt = target.words
+            // Lit on the keyboard too, where the hands already are.
+            setTargets(target == .back || target.needsHands ? [lessonPosition("F")].compactMap { $0 } : [])
             try? await Task.sleep(for: .milliseconds(60))
             if target == .back { seatStep = seatGuide?.hint ?? "" }
             guard let taken = row.pictureMacMs, taken > lastMs, let body = row.body else {
@@ -79,20 +84,36 @@ extension Station {
                 continue
             }
             lastMs = taken
+            keepPicture(row, why: "clip", every: 190)
             let seatValue = SeatGuide.measure(target, body, wristUp: body.wristUpDegrees(hands: row.pictureHands.map(\.landmarks), camera: role), camera: role)
             let reached = seatGuide?.add(body, wristUp: body.wristUpDegrees(hands: row.pictureHands.map(\.landmarks), camera: role), ms: taken) == true
             seatStep = seatGuide?.target == target ? seatGuide?.hint ?? "" : ""
-            if reached {
-                keepPicture(row, why: "matched", numbers: seatValue.map { ["value": $0] } ?? [:], says: target.rawValue)
+            if reached { keepPicture(row, why: "matched", numbers: seatValue.map { ["value": $0] } ?? [:], says: target.rawValue) }
+            if reached || seatTapped {
+                if reached { seatSound() }
+                seatTapped = false
                 seatHeld = true
-                seatSound()
                 try? await Task.sleep(for: .milliseconds(900))
                 seatHeld = false
             }
         }
+        setTargets([])
         seatSkipped = seatGuide?.skipped ?? []
         seatGuide = nil
         return !Task.isCancelled
+    }
+
+    /// A key while a position is being set: the keyboard keeps them all from the Mac then.
+    func seatKey(_ key: String) {
+        guard seatGuide != nil, key == lessonPosition("F") else { return }
+        let target = seatGuide?.target
+        guard seatGuide?.tap(ms: Self.nowMs) == true, let target else { return }
+        seatTapped = true
+        // Kept here: the last tap ends the steps before another look is taken.
+        guard let row = sideCamera else { return }
+        if target.needsHands, let hand = row.body.flatMap(Self.hand) { seatHand = hand }
+        keepPicture(row, why: "matched", says: target.rawValue)
+        seatSound()
     }
 
     private func seatSound() {
@@ -119,6 +140,13 @@ extension Station {
                 guard let taken = row.pictureMacMs, taken > lastMs, taken - began > Self.settleMs, let body = row.body,
                       let view = SideView(body), let hand = Self.hand(body) else { continue }
                 lastMs = taken
+                keepPicture(row, why: "clip", every: 190)
+                // Sitting well is only shown with the hands where they were when it was right: on the keys.
+                if step.seat == nil, let at = seatHand, hypot(hand[0] - at[0], hand[1] - at[1]) / view.upperArm > 0.12 {
+                    seatStep = "Rest your hands on the keys."
+                    continue
+                }
+                if step.seat == nil { seatStep = "" }
                 if let seat = step.seat, let well {
                     guard SeatOff(view, from: well, camera: role)[seat] >= Self.seenFrom else { continue }
                     seen += 1

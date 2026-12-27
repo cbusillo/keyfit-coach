@@ -14,8 +14,8 @@ public struct SeatGuide: Codable, Equatable, Sendable {
             case .shoulders: "Lift your shoulders, then let them drop."
             case .upperArm: "Let your upper arm hang."
             case .elbow: "Bend your elbow a little past square."
-            case .forearm: "Level your forearm."
-            case .wrist: "Straighten your wrist."
+            case .forearm: "Set the height for your forearms."
+            case .wrist: "Set the height for your wrists."
             }
         }
 
@@ -40,6 +40,9 @@ public struct SeatGuide: Codable, Equatable, Sendable {
             case .wrist: -15 ... 15
             }
         }
+
+        /// Judged only with the hands on the keys, which a tap on F shows: asked to straighten his wrist, someone lifted both hands off them.
+        public var needsHands: Bool { self == .elbow || self == .forearm || self == .wrist }
     }
 
     /// How long a target is held before the next.
@@ -60,6 +63,12 @@ public struct SeatGuide: Codable, Equatable, Sendable {
     private var restDown: [Double] = []
     /// The shoulders have been up.
     public private(set) var wasUp = false
+    /// The neck with the shoulders let go, in upper arms; shorter than that, they have come up again.
+    private var easyNeck: Double?
+    public private(set) var shouldersLifted = false
+    /// The last looks at everything, to see that one change has not undone another.
+    private var latest: [Target: [Double]] = [:]
+    private var rounds = 0
 
     public init(camera: CameraRole) { self.camera = camera }
 
@@ -75,6 +84,29 @@ public struct SeatGuide: Codable, Equatable, Sendable {
         reset()
     }
 
+    /// F was tapped, so the hands are on the keys. True when that settles the target.
+    public mutating func tap(ms: Double) -> Bool {
+        guard let target else { return false }
+        if target == .back {
+            finish(target)
+            return true
+        }
+        guard target.needsHands, inRange, let lastMs, ms - lastMs < Self.gapMs else { return false }
+        finish(target)
+        if self.target == nil { recheck() }
+        return true
+    }
+
+    /// Armrests rise with a chair, and a desk moves the hands: what was right before may not be now. The first that is off comes back.
+    private mutating func recheck() {
+        guard rounds < 3 else { return }
+        rounds += 1
+        if let off = done.first(where: { target in
+            guard let range = target.range, let value = Self.middle(latest[target] ?? []) else { return false }
+            return !range.contains(value)
+        }) { done.removeAll { $0 == off } }
+    }
+
     private mutating func finish(_ target: Target) {
         done.append(target)
         reset()
@@ -82,20 +114,29 @@ public struct SeatGuide: Codable, Equatable, Sendable {
 
     private mutating func reset() { (value, inRange, sinceMs, lastMs) = (nil, false, nil, nil) }
 
-    /// Returns true when the target has just been held long enough.
+    private static func middle(_ values: [Double]) -> Double? { values.isEmpty ? nil : values.sorted()[values.count / 2] }
+
+    /// Returns true when the target has just been held long enough. One that needs the hands waits for the tap instead.
     public mutating func add(_ body: BodyPoints, wristUp: Double?, ms: Double) -> Bool {
+        for one in Target.allCases where one.range != nil {
+            if let value = Self.measure(one, body, wristUp: wristUp, camera: camera) { latest[one] = (latest[one] ?? []).suffix(4) + [value] }
+        }
         guard let target, target != .back else { return false }
         if let lastMs, ms - lastMs > Self.gapMs { sinceMs = nil }
-        guard let now = Self.measure(target, body, wristUp: wristUp, camera: camera) else { return false }
+        // The middle of five looks at the wrist: a single one jumped by 40 degrees and back with nobody moving.
+        guard let now = target == .wrist ? Self.middle(latest[.wrist] ?? []) : Self.measure(target, body, wristUp: wristUp, camera: camera) else { return false }
         lastMs = ms
         value = now
-        inRange = target == .shoulders ? dropped(body, neck: now) : target.range!.contains(now)
+        let neck = Self.measure(.shoulders, body, wristUp: nil, camera: camera)
+        shouldersLifted = target.needsHands && (easyNeck.flatMap { easy in neck.map { easy - $0 >= 0.04 } } ?? false)
+        inRange = target == .shoulders ? dropped(body, neck: now) : target.range!.contains(now) && !shouldersLifted
         guard inRange else {
             sinceMs = nil
             return false
         }
         sinceMs = sinceMs ?? ms
-        guard ms - sinceMs! >= Self.holdMs else { return false }
+        guard !target.needsHands, ms - sinceMs! >= Self.holdMs else { return false }
+        if target == .shoulders { easyNeck = neck }
         finish(target)
         return true
     }
@@ -129,19 +170,43 @@ public struct SeatGuide: Codable, Equatable, Sendable {
         }
     }
 
-    /// Which way to go, in words, while it is off.
+    /// From the wrist to the middle knuckle, and from the elbow to the wrist, in centimetres: near enough to say how far a desk has to move.
+    static let handCm = 9.4, forearmCm = 26.0
+
+    /// How far the desk has to come down for the wrist or forearm to come into range, in centimetres, negative for up. The hand reaches from a resting
+    /// wrist to keys of a given height, so its slope says how much too high they are.
+    public var deskCm: Double? {
+        guard let target, let value, let range = target.range, !range.contains(value) else { return nil }
+        let to = value > range.upperBound ? range.upperBound : range.lowerBound
+        func sine(_ degrees: Double) -> Double { sin(degrees * .pi / 180) }
+        switch target {
+        case .forearm: return Self.forearmCm * (sine(value) - sine(to))
+        case .wrist:
+            let arm = Self.middle(latest[.forearm] ?? []) ?? 0
+            return Self.handCm * (sine(value + arm + BodyPoints.knuckleDegrees) - sine(to + arm + BodyPoints.knuckleDegrees))
+        default: return nil
+        }
+    }
+
+    /// Which way to go, in words, while it is off. A bent wrist is put right with the furniture, never by holding the hand differently.
     public var hint: String {
         guard let target else { return "" }
-        if target == .back { return "Lower back on the pad. A gap behind your shoulders is fine." }
+        if target == .back { return "Lower back on the pad. A gap behind your shoulders is fine. Then tap F." }
         if target == .shoulders { return wasUp ? "Now let them drop." : "Up toward your ears." }
-        guard let value, let range = target.range, !inRange else { return "" }
+        if shouldersLifted { return "Let your shoulders drop." }
+        guard let value, let range = target.range else { return target.needsHands ? "Rest your hands on the keys." : "" }
+        guard !inRange else { return target.needsHands ? "Good. Rest your hands on the keys and tap F." : "" }
         let high = value > range.upperBound
+        func move(_ cm: Double) -> String { "about \(max(1, Int(abs(cm).rounded()))) cm. Keep your hands on the keys." }
         switch target {
         case .head: return high ? "Your head is forward." : "Your head is behind your shoulder."
         case .upperArm: return high ? "Your elbow is far forward. Bring the keyboard closer." : "Your elbow is behind you. Move the keyboard away a little."
         case .elbow: return high ? "Your arm is too straight. Bring the keyboard closer." : "Your arm is too bent. Move the keyboard away a little."
-        case .forearm: return high ? "Your hand is higher than your elbow. Raise your chair." : "Your hand is lower than your elbow. Lower your chair."
-        case .wrist: return high ? "Your wrist bends up." : "Your wrist bends down."
+        case .forearm, .wrist:
+            // The hands already hang below the elbows: then it is the keyboard that tips them back.
+            if target == .wrist, high, (Self.middle(latest[.forearm] ?? []) ?? 0) < -8 { return "The keyboard tips your hands back. Lower its stands." }
+            guard let cm = deskCm else { return "" }
+            return (cm > 0 ? "Lower the desk or raise your chair, " : "Raise the desk or lower your chair, ") + move(cm)
         case .back, .shoulders: return ""
         }
     }

@@ -268,6 +268,9 @@ final class Station {
     var seatHeld = false
     @ObservationIgnored var seatTask: Task<Void, Never>?
     @ObservationIgnored var seatWithHeadset = false
+    @ObservationIgnored var seatTapped = false
+    /// Where the near hand was when a step that needs it on the keys was right.
+    @ObservationIgnored var seatHand: [Double]?
     var leanCue: Bool?
     /// What to put right before a lesson, while it waits.
     var setupFix: SetupCheck.Fix?
@@ -296,7 +299,7 @@ final class Station {
     @ObservationIgnored var holdWrists: [Int: Double] = [:]
     /// A drill has the split keyboard: its keys go only to the tutor.
     var drilling: Bool {
-        (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil || holdRun != nil || arrowRun != nil || finishing || introPrompt != nil || typingSetup?.keyboard == .split
+        (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil || holdRun != nil || arrowRun != nil || finishing || introPrompt != nil || seatPrompt != nil || typingSetup?.keyboard == .split
     }
     /// Something is running that no other drill or test may interrupt.
     var busy: Bool { drilling || typingRun != nil || wristTask != nil || introPrompt != nil || preparing || settingAside || seatPrompt != nil }
@@ -483,6 +486,7 @@ final class Station {
                     typingKey(row: parts[0], col: parts[1], pressed: pressed, at: at)
                     if pressed {
                         lessonKey(key, at: at)
+                        seatKey(key)
                         drillTap = (key, Self.nowMs)
                     }
                 }
