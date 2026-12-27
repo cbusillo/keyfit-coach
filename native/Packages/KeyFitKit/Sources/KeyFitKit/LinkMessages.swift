@@ -33,10 +33,13 @@ public struct ClockReply: Codable, Equatable, Sendable {
 public struct CameraStatus: Codable, Equatable, Sendable {
     public var settings: CaptureSettings
     public var running: Bool
+    /// Someone started it on the device itself, so it is theirs to stop.
+    public var startedHere: Bool?
 
-    public init(settings: CaptureSettings, running: Bool) {
+    public init(settings: CaptureSettings, running: Bool, startedHere: Bool? = nil) {
         self.settings = settings
         self.running = running
+        self.startedHere = startedHere
     }
 }
 
@@ -135,11 +138,64 @@ public struct TutorScreen: Codable, Equatable, Sendable {
     public var keysHeld: Bool
     /// The colour a lit target shows in, 0xRRGGBB, such as the finger that should press it; nil or absent is orange.
     public var targetColors: [String: UInt32]?
+    /// The wrong key just pressed in a lesson, drawn red.
+    public var wrongKey: String?
+    /// The letter or word to type now, shown large above everything else.
+    public var prompt: String?
+    /// The wrong key just pressed in place of a single one, shown in red right beside it, where the eyes already are.
+    public var promptWrong: String?
+    /// What has been typed of it, shown under it; nil when it is a single key.
+    public var promptTyped: [TypingTest.Piece]?
+    /// The keys with a bump to find by feel, F and J, drawn with one too.
+    public var bumps: [String]?
+    /// The hands to draw in place of the keyboard, during the wrist check.
+    public var wrists: WristPicture?
+    /// The dot and the ring to bring it to, in place of the keyboard, while arrows are learned.
+    public var board: ArrowLearning.Board?
+    /// Whether the run just done was comfortable is asked.
+    public var asksComfort: Bool?
+    /// What to do once nothing runs.
+    public var next: NextStep?
+    /// How far a lesson has come, 0 to 1; nil when nothing shows it.
+    public var progress: Double?
+    /// Whether something about how the person sits is to be put right; nil shows nothing.
+    public var leaning: Bool?
+    /// What it is.
+    public var seat: SeatFix?
+    /// How far the back of the person's own chair leans, in degrees, so the figure sits in theirs.
+    public var chair: Double?
+    /// The lesson just finished can still be taken back; and it was stopped early, so whether it counts is asked.
+    public var canSetAside: Bool?
+    public var asksToCount: Bool?
+    /// What the lesson just finished showed.
+    public var result: Lessons.Result?
+    /// The typing test's sentence while it runs.
+    public var typing: TypingTest.Line?
 
     public init(
         instruction: String, layer: String, targets: [String], dimTargets: [String], otherTargets: [String], pressed: [String],
-        labels: [String: String], running: Bool, keysHeld: Bool = false, targetColors: [String: UInt32]? = nil
+        labels: [String: String], running: Bool, keysHeld: Bool = false, targetColors: [String: UInt32]? = nil,
+        typing: TypingTest.Line? = nil,
+        wrongKey: String? = nil, prompt: String? = nil, promptTyped: [TypingTest.Piece]? = nil, bumps: [String]? = nil,
+        next: NextStep? = nil, wrists: WristPicture? = nil, progress: Double? = nil, result: Lessons.Result? = nil, leaning: Bool? = nil, seat: SeatFix? = nil, chair: Double? = nil, canSetAside: Bool? = nil, asksToCount: Bool? = nil, promptWrong: String? = nil, board: ArrowLearning.Board? = nil, asksComfort: Bool? = nil
     ) {
+        self.board = board
+        self.asksComfort = asksComfort
+        self.promptWrong = promptWrong
+        self.canSetAside = canSetAside
+        self.asksToCount = asksToCount
+        self.chair = chair
+        self.seat = seat
+        self.leaning = leaning
+        self.result = result
+        self.wrists = wrists
+        self.progress = progress
+        self.next = next
+        self.wrongKey = wrongKey
+        self.prompt = prompt
+        self.promptTyped = promptTyped
+        self.bumps = bumps
+        self.typing = typing
         self.targetColors = targetColors
         self.instruction = instruction
         self.layer = layer
@@ -232,6 +288,8 @@ public enum MacMessage: Codable, Equatable, Sendable {
     case keyboard(KeyboardDrawing)
     /// What the tutor shows, sent on every change.
     case screen(TutorScreen)
+    /// What to show while someone is led into their position, several times a second; nil when that is over.
+    case seat(SeatSetup?)
     /// A key press, for placing the keyboard under the headset's view of the hands.
     case press(KeyPress)
 }

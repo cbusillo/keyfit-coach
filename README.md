@@ -13,7 +13,7 @@ letter row) and Esc (number row), with `` ` `` on the Sym layer above Cmd. The 1
 Backspace and hold Nav and Sym. The other typing keys are on the thumbs too, chosen from the December 7
 thumb test (least wrist movement first): left 260° Shift, 310° Tab, 110° Esc; right 310° Enter, 110°
 Delete. The pinky Shift, Tab and Enter stay as well, for typing while the thumbs learn. The left ball is off (its motion still
-reaches the console), and the right ball scrolls while `;` is held on the mouse layer.
+reaches the console), and the right ball scrolls while `;` is held on the mouse layer. U and I slow down and speed up the pointer, or the scrolling while `;` is held.
 
 `firmware/thumbfit` is the QMK keyboard folder (`cosmos/thumbfit`); the keymap is
 `keymaps/thumbfit/keymap.c`, shared by both halves.

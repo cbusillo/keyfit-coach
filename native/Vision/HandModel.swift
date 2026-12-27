@@ -28,16 +28,21 @@ final class HandModel {
     /// The tutor, as the Mac shows it: the keyboard to draw, and what is lit and said right now.
     var drawing: KeyboardDrawing?
     var screen = TutorScreen.blank
+    /// Shown in place of the keyboard while the person is led into their position.
+    var seat: SeatSetup?
     /// Each half's place in the world, once enough presses agree (Placement.swift).
     var poses: [HandSides.Side: KeyboardPlacement.Pose] = [:]
     var placementNote = "Type a little with both hands to place the keyboard."
     var pairs: [HandSides.Side: [KeyboardPlacement.Pair]] = [:]
     var missesInARow: [HandSides.Side: Int] = [:]
+    /// How far each wrist is bent, over the last second.
+    private(set) var wristNote = ""
     /// The last second of each hand's joints, for finding the fingertip behind each press.
     let history = HandHistory()
     /// The lit keys drawn over the real keyboard.
     @ObservationIgnored let overlay = KeyOverlay()
     private var power = DevicePower()
+    @ObservationIgnored private let worn = WornWatch()
 
     init(arguments: [String] = ProcessInfo.processInfo.arguments) {
         // Tracking starts at launch unless told otherwise, so nothing on the headset needs a tap.
@@ -53,6 +58,20 @@ final class HandModel {
                 try? await Task.sleep(for: .seconds(30))
             }
         }
+        Task { [weak self] in
+            while !Task.isCancelled {
+                self?.readWrists()
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+        }
+    }
+
+    private func readWrists() {
+        let words = HandSides.Side.allCases.compactMap { side in
+            WristBend.middle(history.recentBends(side: side)).map { "\(side.rawValue) \($0.words)" }
+        }
+        let note = words.isEmpty ? "" : "Wrists: " + words.joined(separator: "; ")
+        if note != wristNote { wristNote = note }
     }
 
     func note(_ text: String) {
@@ -92,7 +111,13 @@ final class HandModel {
         case let .keyboard(drawing):
             self.drawing = drawing
             report("tutor keyboard: \(drawing.keys.count) keys")
-        case let .screen(screen): self.screen = screen
+        case let .screen(screen):
+            self.screen = screen
+        case let .seat(setup):
+            seat = setup
+        // Sent by the link itself when the Mac is gone: nothing would end it then.
+        case .pictures(false):
+            seat = nil
         case let .press(press): place(press)
         default: break
         }
@@ -110,15 +135,32 @@ final class HandModel {
     func spaceOpened() {
         spaceOpen = true
         HandSides.Side.allCases.forEach(forgetPlacement)
-        start()
+        status = "Waiting to be worn."
+        // No hands from a headset nobody is wearing: one on the desk took something for a hand.
+        worn.start(changed: { [weak self] in $0 ? self?.start() : self?.takenOff() }, problem: { [weak self] in
+            self?.note($0)
+            self?.start()
+        })
     }
 
-    func spaceClosed() {
-        spaceOpen = false
+    private func takenOff() {
+        stopHands()
+        status = "Not being worn."
+        reportTracking()
+        report("not worn")
+    }
+
+    private func stopHands() {
         session?.stop()
         session = nil
         sender?.cancel()
         sender = nil
+    }
+
+    func spaceClosed() {
+        spaceOpen = false
+        worn.stop()
+        stopHands()
         status = wantsTracking ? "The system closed the space; it opens again when the app is in front." : "Stopped."
         reportTracking()
         report("space closed")
@@ -152,6 +194,8 @@ final class HandModel {
             } catch {
                 return note("hand tracking failed to start: \(error.localizedDescription)")
             }
+            // Taken off again meanwhile.
+            guard self.session === session else { return session.stop() }
             status = "Tracking."
             reportTracking()
             report("tracking")
@@ -248,13 +292,20 @@ private final class HandStream: Sendable {
                     world.append([Double(position.x), Double(position.y), Double(position.z)])
                     if !joint.isTracked { inferred.append(index) }
                 }
+                let forearm = [HandSkeleton.JointName.forearmWrist, .forearmArm].map { name -> [Double] in
+                    let position = (anchor.originFromAnchorTransform * skeleton.joint(name).anchorFromJointTransform).columns.3
+                    return [Double(position.x), Double(position.y), Double(position.z)]
+                }
                 let points = world.map { Point3(x: $0[0], y: $0[1], z: $0[2]) }
                 hands.append(TrackedHand(
                     landmarks: [], thumb: thumbPosture(world: points), trackerLabel: nil, trackerScore: nil,
-                    side: side, world: world, inferred: inferred.isEmpty ? nil : inferred
+                    side: side, world: world, inferred: inferred.isEmpty ? nil : inferred,
+                    forearm: forearm
                 ))
             }
-            if let world = hands.first?.world { history.add(side: side, ms: wallMs, points: world) }
+            if let hand = hands.first, let world = hand.world {
+                history.add(side: side, ms: wallMs, points: world, bend: hand.forearm.flatMap { WristBend(side: side, points: world, forearm: $0) })
+            }
             let tracked = !hands.isEmpty
             counts.withLock {
                 $0.updates += 1

@@ -33,6 +33,7 @@ Evidence: [README.md](README.md).
   it blanks them ([docs/ios-camera.md](docs/ios-camera.md)).
 - Flash only the USB (left) half, and only when the Director has put it in
   flashing mode or asked.
+- Screens follow [docs/design.md](docs/design.md): plain labels typists know, and pictures before sentences.
 - Use `.github/github.json` for repo commands and quality gates.
 
 ## Tests

@@ -10,7 +10,7 @@ struct KeyFitVisionApp: App {
         WindowGroup {
             StatusView(model: model)
         }
-        .defaultSize(width: 1000, height: 640)
+        .defaultSize(width: 1000, height: 760)
 
         // Hand data arrives only while the app has an immersive space open. The room stays as it is; the only thing
         // drawn in it is the lit key, on the real keyboard once each half is placed.
@@ -44,29 +44,24 @@ struct StatusView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if let drawing = model.drawing {
+            if let seat = model.seat {
+                SeatSetupView(setup: seat, stop: { model.ask("keyfit://halt") }, confirm: { model.ask("keyfit://posture/confirm") }, skip: { model.ask("keyfit://posture/skip") })
+            } else if let drawing = model.drawing {
                 // Everything that changes during a test sits in the panel's fixed bands, so the drawing keeps its size.
                 TutorPanel(drawing: drawing, screen: model.screen) {
                     VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 16) {
-                            if model.screen.running {
-                                // The Mac stops the test, then the recording.
-                                Button("Stop") {
-                                    model.ask("keyfit://thumb/stop")
-                                    model.ask("keyfit://session/stop")
-                                }
-                            } else {
-                                // A recorded session first, so the headset's hands are in it beside the cameras.
-                                Button("Start the thumb test") {
-                                    model.ask("keyfit://session/start")
-                                    model.ask("keyfit://thumb/start?rounds=4&purpose=measure&note=Vision%20Pro")
-                                }
-                                .buttonStyle(.borderedProminent)
-                            }
+                        NextStepBar(
+                            screen: model.screen, begin: { model.ask("keyfit://begin?activity=\($0.rawValue)") }, stop: { model.ask("keyfit://halt") },
+                            setAside: model.screen.canSetAside == true ? { model.ask("keyfit://lesson/setaside") } : nil,
+                            count: model.screen.asksToCount == true ? { model.ask("keyfit://lesson/count") } : nil,
+                            comfort: model.screen.asksComfort == true ? { model.ask("keyfit://arrows/comfort?yes=\($0 ? 1 : 0)") } : nil,
+                            position: { model.ask("keyfit://posture/show") }
+                        )
+                        HStack {
+                            Text(model.wristNote).font(.title3.monospacedDigit())
                             Spacer()
                             Text(model.placementNote).font(.footnote).foregroundStyle(.secondary)
                         }
-                        statusRow
                     }
                 }
             } else {
@@ -78,7 +73,12 @@ struct StatusView: View {
         .padding(32)
         // The Mac asks for tracking over the link; the space is opened or closed here, where SwiftUI allows it. The
         // system closes the space when the headset comes off, so each return to the front asks again.
-        .onChange(of: phase) { model.phaseChanged("\(phase)") }
+        .onChange(of: phase) {
+            model.phaseChanged("\(phase)")
+            // The window was closed: nothing of KeyFit's stays in the room, and no hands are read. The space would outlive it.
+            // Opening KeyFit again, by hand or from the Mac's Start, brings the window back, and the space with it.
+            if phase == .background { Task { await dismissSpace() } }
+        }
         .task(id: model.spaceRequest) {
             if model.wantsTracking, !model.spaceOpen {
                 switch await openSpace(id: HandModel.spaceID) {

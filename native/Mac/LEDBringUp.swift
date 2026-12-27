@@ -4,7 +4,7 @@ import KeyFitKit
 
 /// The camera bring-up pass for a new build's LEDs, with nobody at the keyboard: every LED is lit alone in red, green
 /// and blue to find its key and check its colours, then each half is lit together, a few LEDs bright at a time over
-/// the rest dimly, to catch LEDs that flicker or change colour under load. It writes the LED map and the build's LED
+/// the rest dimly, to catch LEDs that flicker or change colour under load. It writes the build's LED
 /// faults; the Mac's mirroring then leaves faulty LEDs dark.
 extension Station {
     struct BringUpResult {
@@ -29,7 +29,7 @@ extension Station {
     /// Runs the bring-up by itself, once per launch, when the LED record is for another layout (a new build) and
     /// everything it needs is ready: a session recording, the keyboard plugged in, the overhead camera running.
     func checkLEDBuild() {
-        guard !bringUpTried, ledWatch == nil, recorder != nil, keyboardConnected, drawing != nil,
+        guard !bringUpTried, ledWatch == nil, !busy, activityTask == nil, recorder != nil, keyboardConnected, drawing != nil,
               let design = layoutDesign, ledFaults?.design != design,
               let camera = rows.first(where: { $0.role == .above && $0.connected && $0.camera?.running == true })
         else { return }
@@ -42,20 +42,92 @@ extension Station {
     /// With `save` false it only looks: a few LEDs are lit and their spots logged, as a check that the camera has
     /// not moved, and nothing is placed, load-tested or written.
     func runBringUp(device: String, build: String, indices: [Int], save: Bool = true) async {
-        guard ledWatch == nil else { ledNote = "An LED test is already running."; return }
+        await withLightCamera(device) { [self] run, row, recorder, drawing in
+            await bringUp(run, row: row, recorder: recorder, drawing: drawing, build: build, indices: indices, save: save)
+        }
+    }
+
+    /// Lets a light test have the camera, its own recording, and one exposure for every LED. Left to itself the exposure went from ISO 360 to
+    /// 5,000 within the check on December 26, and a room light or a flashing LED would change what every colour reads. Dark enough that no LED
+    /// burns out to white. Everything is put back after.
+    private func withLightCamera(_ device: String, _ test: (LEDWatchRun, DeviceRow, SessionRecorder, KeyboardDrawing) async -> Void) async {
+        guard ledWatch == nil else { ledNote = "A light check is already running."; return }
+        guard !busy, activityTask == nil else { ledNote = "Finish what is running first."; return }
+        let ownsSession = recorder == nil
+        startSession()
         guard let recorder, let row = rows.first(where: { $0.key.name == device && $0.connected }), let drawing else {
-            ledNote = "The LED bring-up needs a running session, \(device) connected and the keyboard drawing."
+            if ownsSession { stopSession() }
+            ledNote = "The light check needs the \(device) connected."
             return
         }
+        closeLightTest()
         let run = LEDWatchRun(device: device)
         ledWatch = run
-        defer {
-            ledWatch = nil
-            row.link.send(.watch(nil))
-            ledSender.reset()
-            updateLEDs()
-        }
+        let before = row.camera?.running == true ? row.wanted : nil
+        row.wanted = CaptureSettings()
+        row.wanted.shutter = 1.0 / 60
+        row.wanted.iso = 400
+        start(row)
+        try? await Task.sleep(for: .seconds(4))
+        await test(run, row, recorder, drawing)
+        ledWatch = nil
+        row.link.send(.watch(nil))
+        row.wanted = before ?? CaptureSettings()
+        if before != nil { start(row) } else { stop(row) }
+        if ownsSession { stopSession() }
+        ledSender.reset()
+        // Dark first: a check lights LEDs the mirroring never touches.
+        ledSender.want([:])
+        updateLEDs()
+    }
 
+    /// keyfit://leds/measure?spots=41,42&cases=41:200.0.0;35:200.200.200+34:0.0.9: what the camera sees at some LEDs while others are lit, for
+    /// tracing a fault. Finds each spot by its LED in blue, then holds every case two seconds, twice over.
+    func measureLights(device: String, spots: [Int], cases: [String]) async {
+        await withLightCamera(device) { [self] run, row, recorder, _ in
+            row.link.send(.watch(WatchRequest(regions: [], gridEvery: 0.05)))
+            var places: [(index: Int, x: Double, y: Double)] = []
+            for index in spots {
+                await Self.sendLEDs([:], recorder: recorder, label: "measure off")
+                try? await Task.sleep(for: .milliseconds(250))
+                guard let unlit = await run.nextGrids(3) else { continue }
+                await Self.sendLEDs([index: (0, 0, 200)], recorder: recorder, label: "measure find \(index)")
+                try? await Task.sleep(for: .milliseconds(250))
+                guard let lit = await run.nextGrids(3) else { continue }
+                let spot = LEDWatchRun.locate(unlit: unlit, lit: lit)
+                recorder.note("ledSpot", ["index": index, "x": spot.x, "y": spot.y, "rise": spot.rgb])
+                if spot.rise >= LEDCamera.minimumRise { places.append((index, spot.x, spot.y)) }
+            }
+            row.link.send(.watch(WatchRequest(regions: places.map { [$0.x, $0.y, Self.watchHalfWidth] }, gridEvery: nil)))
+            await Self.sendLEDs([:], recorder: recorder, label: "measure off")
+            try? await Task.sleep(for: .milliseconds(500))
+            let dark = await run.nextRegions(seconds: 1)
+            for pass in 1 ... 2 {
+                for text in cases {
+                    var colors: [Int: LEDSender.Color] = [:]
+                    for part in text.split(separator: "+") {
+                        let sides = part.split(separator: ":"), rgb = sides.last?.split(separator: ".").compactMap { UInt8($0) } ?? []
+                        if sides.count == 2, let index = Int(sides[0]), rgb.count == 3 { colors[index] = (rgb[0], rgb[1], rgb[2]) }
+                    }
+                    ledNote = "Measuring the lights."
+                    await Self.sendLEDs(LEDBudget.capped(colors), recorder: recorder, label: "measure \(text)")
+                    try? await Task.sleep(for: .milliseconds(200))
+                    let samples = await run.nextRegions(seconds: 2)
+                    for (slot, place) in places.enumerated() where !samples.isEmpty && !dark.isEmpty {
+                        let base = (0 ..< 3).map { c in dark.map { $0[slot][c] }.reduce(0, +) / Double(dark.count) }
+                        let mean = (0 ..< 3).map { c in samples.map { $0[slot][c] }.reduce(0, +) / Double(samples.count) - base[c] }
+                        let most = (0 ..< 3).map { c in samples.map { $0[slot][c] }.max()! - base[c] }
+                        recorder.note("ledMeasure", ["case": text, "pass": pass, "index": place.index, "mean": mean, "most": most,
+                                                     "flicker": LEDCamera.flicker(samples.map { $0[slot].reduce(0, +) }, seconds: 2).perSecond])
+                    }
+                }
+            }
+            await Self.sendLEDs([:], recorder: recorder, label: "measure done")
+            ledNote = ""
+        }
+    }
+
+    private func bringUp(_ run: LEDWatchRun, row: DeviceRow, recorder: SessionRecorder, drawing: KeyboardDrawing, build: String, indices: [Int], save: Bool) async {
         // 1. Each LED alone in each colour; anything that looks wrong is looked at once more, since a person moving
         // in the picture can spoil one reading (December 6).
         row.link.send(.watch(WatchRequest(regions: [], gridEvery: 0.05)))
@@ -97,7 +169,7 @@ extension Station {
             }
             return sightings
         }
-        guard var sightings = await sight(indices, pass: 1) else { ledNote = "No colour grids from \(device)."; return }
+        guard var sightings = await sight(indices, pass: 1) else { ledNote = "No colour grids from \(row.key.name)."; return }
         // Doubtful: anything that looked wrong, and any LED the last map had that now looked dark.
         let known = Set(ledMap.values)
         let doubtful = sightings.filter { index, seen in
@@ -118,7 +190,8 @@ extension Station {
 
         // 2. Each half under load: six LEDs bright blue at a time over the rest of that half dimly lit. An LED that
         // fails is checked once more in the same load before it counts as faulty.
-        let placedOrder = result.map.values.sorted()
+        // By the wiring, wherever the camera saw each: a flashing neighbour can put a light at the wrong key.
+        let placedOrder = ledMap.values.filter { places[$0] != nil }.sorted()
         row.link.send(.watch(WatchRequest(regions: placedOrder.map { [places[$0]!.x, places[$0]!.y, Self.watchHalfWidth] }, gridEvery: nil)))
         try? await Task.sleep(for: .milliseconds(500))
         await Self.sendLEDs([:], recorder: recorder, label: "bring-up load baseline")
@@ -132,6 +205,13 @@ extension Station {
             await Self.sendLEDs(colors, recorder: recorder, label: "bring-up load \(group.first ?? 0)")
             try? await Task.sleep(for: .milliseconds(300))
             let samples = await run.nextRegions(seconds: 3)
+            // Any LED that flashes, whichever are the bright ones.
+            for (slot, index) in placedOrder.enumerated() where !samples.isEmpty {
+                let flicker = LEDCamera.flicker(samples.map { $0[slot].reduce(0, +) }, seconds: 3)
+                if flicker.perSecond > LEDCamera.flickerLimit {
+                    recorder.note("ledFlashing", ["index": index, "perSecond": flicker.perSecond, "bright": group, "dim": half.filter { !group.contains($0) }, "pass": pass])
+                }
+            }
             var found: [Int: [String]] = [:]
             for index in group {
                 guard let slot = placedOrder.firstIndex(of: index), !samples.isEmpty else { continue }
@@ -273,23 +353,28 @@ extension Station {
     private func saveBringUp(_ result: BringUpResult, build: String, recorder: SessionRecorder) {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        var faulty = Dictionary(uniqueKeysWithValues: result.faults.map { (String($0.key), $0.value) })
+        let differing = LEDCamera.disagreements(wired: ledMap, found: result.map)
+        // Only a key's light can be faulty. One inside the case with no key is never lit by the mirroring.
+        let ofKeys = Set(ledMap.values)
+        var faulty = Dictionary(uniqueKeysWithValues: result.faults.filter { ofKeys.contains($0.key) }.map { (String($0.key), $0.value) })
         // On the same build, earlier faults stay: an intermittent LED can pass one check (v1's thumb piece did).
         if let earlier = ledFaults, earlier.design == layoutDesign {
-            faulty.merge(earlier.faulty) { now, _ in now }
+            // The first account of a fault stands, with what was decided about it.
+            faulty.merge(earlier.faulty) { _, earlier in earlier }
         }
         let faults = LEDFaults(build: build, design: layoutDesign, checked: ISO8601DateFormatter().string(from: Date()),
                                faulty: faulty, note: ledFaults?.design == layoutDesign ? ledFaults?.note : nil)
-        try? encoder.encode(result.map).write(to: sessionsRoot.appendingPathComponent("leds.json"), options: [.atomic])
         try? encoder.encode(faults).write(to: sessionsRoot.appendingPathComponent("led-faults.json"), options: [.atomic])
         recorder.note("ledBringUp", [
             "build": build, "mapped": result.map.count, "map": result.map, "faulty": faults.faulty, "dark": result.dark.sorted(),
+            "disagreements": differing, "oddWithoutKey": Dictionary(uniqueKeysWithValues: result.faults.filter { !ofKeys.contains($0.key) }.map { (String($0.key), $0.value) }),
             "stray": result.stray.sorted(),
             "keysWithoutLED": result.unlitKeys.sorted(), "keysOutOfView": result.outOfView.sorted(),
         ])
-        ledMap = result.map
         ledFaults = faults
-        ledNote = "LED bring-up: \(result.map.count) keys mapped, \(faults.faulty.count) faulty LEDs"
+        let names = differing.compactMap { id in drawing?.keys.first { $0.id == id }.map { label(row: $0.row, col: $0.col, layer: 0) } }
+        ledNote = "\(ledMap.count) keys have a light, \(faults.faulty.count) of them faulty"
+            + (names.isEmpty ? "" : "; \(names.joined(separator: " and ")) showed another light than the one wired there")
             + (result.outOfView.isEmpty ? "." : "; \(result.outOfView.count) keys out of the camera's view: re-aim it or use the front camera.")
     }
 }

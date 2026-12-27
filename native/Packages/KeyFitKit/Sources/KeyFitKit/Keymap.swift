@@ -176,9 +176,9 @@ public struct KeycodeTable: Sendable {
 }
 
 /// Where a matrix position sits on the keyboard, from `firmware/matrix.json`, in words.
-public struct KeyboardWiring: Codable, Sendable {
-    public struct Half: Codable, Sendable {
-        public struct Thumb: Codable, Sendable {
+public struct KeyboardWiring: Codable, Equatable, Sendable {
+    public struct Half: Codable, Equatable, Sendable {
+        public struct Thumb: Codable, Equatable, Sendable {
             public var angle: Int
             public var row: Int
             public var col: Int

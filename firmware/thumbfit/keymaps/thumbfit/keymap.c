@@ -4,6 +4,8 @@
 #include "print.h"
 #include "transactions.h"
 #include "raw_hid.h"
+#include "split_util.h"
+#include "synchronization_util.h"
 #include <math.h>
 #include <stdlib.h>
 
@@ -17,13 +19,13 @@ enum custom_keycodes { DRAG_SCROLL = QK_KB_0, SNIPE, SPD_DN, SPD_UP };
 // Raw matrix [row][col], 14 x 7, measured Dec 4 2026 (firmware/tools/gen_keymap.py writes this block).
 const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
   [_BASE] = { // outer columns: Shift bottom, Enter right home, Cmd Tab Esc left; 10 deg thumbs: Space (hold Nav), Backspace (hold Sym)
-    {XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    },
+    {XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , LT(_NAV, KC_SPC)},
     {XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    },
     {KC_LSFT , KC_Z    , KC_X    , KC_C    , KC_V    , KC_B    , XXXX    },
     {KC_LGUI , KC_A    , KC_S    , KC_D    , KC_F    , KC_G    , XXXX    },
     {KC_TAB  , KC_Q    , KC_W    , KC_E    , KC_R    , KC_T    , XXXX    },
-    {KC_ESC  , KC_1    , KC_2    , KC_3    , KC_4    , KC_5    , LT(_NAV, KC_SPC)},
-    {KC_ESC  , KC_LGUI , MO(_NAV), KC_LSFT , KC_TAB  , XXXX    , XXXX    },
+    {KC_ESC  , KC_1    , KC_2    , KC_3    , KC_4    , KC_5    , XXXX    },
+    {KC_ESC  , KC_LGUI , MO(_NAV), KC_LSFT , XXXX    , KC_TAB  , XXXX    },
     {XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    },
     {XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    , XXXX    },
     {XXXX    , KC_N    , KC_M    , KC_COMM , KC_DOT  , KC_SLSH , KC_RSFT },
@@ -64,7 +66,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
     {____    , KC_F6   , KC_F7   , KC_F8   , KC_F9   , KC_F10  , QK_BOOT },
     {____    , ____    , ____    , ____    , ____    , ____    , ____    }
   },
-  [_MOUSE] = { // on by itself while the ball moves: J K L click, ; scrolls, H precision, U slower, I faster; thumb below M clicks
+  [_MOUSE] = { // on by itself while the ball moves: J K L click, ; scrolls, H precision, U slower, I faster; thumb keys as below
     {____    , ____    , ____    , ____    , ____    , ____    , ____    },
     {____    , ____    , ____    , ____    , ____    , ____    , ____    },
     {____    , ____    , ____    , ____    , ____    , ____    , ____    },
@@ -78,7 +80,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
     {____    , SNIPE   , MS_BTN1 , MS_BTN2 , MS_BTN3 , DRAG_SCROLL, ____    },
     {____    , ____    , SPD_DN  , SPD_UP  , ____    , ____    , ____    },
     {____    , ____    , ____    , ____    , ____    , ____    , ____    },
-    {MS_BTN1 , ____    , ____    , ____    , ____    , ____    , ____    }
+    {____    , ____    , ____    , ____    , ____    , ____    , ____    }
   },
 };
 
@@ -99,8 +101,17 @@ static bool  drag_scroll = false, sniping = false;
 #define POINTER_SPEED_MIN 25
 #define POINTER_SPEED_MAX 800
 static uint16_t speed_pct = 100;
+// Scroll speed in percent, tuned with the same two keys while ; is held.
+#define SCROLL_SPEED_MIN 10
+#define SCROLL_SPEED_MAX 400
+static uint16_t scroll_pct = 40;
+// A trial: the left ball scrolls, up and down only. Off until the Mac turns it on.
+static bool left_scrolls = false;
+// A thumb coming off a key can brush the ball, so it is not listened to for this long after one.
+#define LEFT_QUIET_AFTER_KEY_MS 300
+static uint32_t last_key = 0;
 static float    move_x = 0, move_y = 0;
-static float scroll_h = 0, scroll_v = 0, snipe_x = 0, snipe_y = 0;
+static float scroll_h = 0, scroll_v = 0, left_v = 0, snipe_x = 0, snipe_y = 0;
 // Ball motion and wheel steps since the last console line, for the coach (see "console lines" below).
 static float   left_moved_x = 0, left_moved_y = 0, right_moved_x = 0, right_moved_y = 0;
 static int32_t wheel_v = 0, wheel_h = 0;
@@ -115,15 +126,32 @@ static void rotate(float angle_deg, int16_t x, int16_t y, float *ox, float *oy) 
 // so a slightly crooked vertical roll never scrolls sideways.
 static void to_scroll(report_mouse_t *r, float x, float y) {
     if (fabsf(x) > 2.0f * fabsf(y)) {
-        scroll_h += x / SCROLL_DIVISOR;
+        scroll_h += x * scroll_pct / 100.0f / SCROLL_DIVISOR;
         scroll_v = 0;
     } else {
-        scroll_v += -y / SCROLL_DIVISOR;
+        scroll_v += -y * scroll_pct / 100.0f / SCROLL_DIVISOR;
         scroll_h = 0;
     }
     r->h = (int8_t)scroll_h; r->v = (int8_t)scroll_v;
     scroll_h -= r->h; scroll_v -= r->v;
     r->x = 0; r->y = 0;
+}
+
+// While a mouse button is down the pointer stays put until the ball has clearly moved, so a click is not taken for a
+// drag: a click moves the ball by a few counts, and 60 is about 1 mm of roll.
+#define DRAG_START_COUNTS 60.0f
+
+static bool holds_still(float x, float y) {
+    static float moved_x = 0, moved_y = 0;
+    static bool  dragging = false;
+    if (!mousekey_get_report().buttons) {
+        moved_x = moved_y = 0;
+        dragging = false;
+        return false;
+    }
+    moved_x += x; moved_y += y;
+    if (hypotf(moved_x, moved_y) >= DRAG_START_COUNTS) dragging = true;
+    return !dragging;
 }
 
 report_mouse_t pointing_device_task_combined_user(report_mouse_t left, report_mouse_t right) {
@@ -134,11 +162,21 @@ report_mouse_t pointing_device_task_combined_user(report_mouse_t left, report_mo
     ry = -ry;
 #endif
     left_moved_x += lx; left_moved_y += ly; right_moved_x += rx; right_moved_y += ry;
-    // The left ball is off until v2 moves it aside: thumbs on the left keys kept rolling it and switching tabs.
-    // Its motion still reaches the console, so the coach can see the thumb rest on it.
+    // The left ball never moves the pointer or scrolls sideways: thumbs on the left keys kept rolling it and switching
+    // tabs. Its motion reaches the console either way, so the coach can see the thumb rest on it.
     left = (report_mouse_t){0};
+    if (left_scrolls && timer_elapsed32(last_key) >= LEFT_QUIET_AFTER_KEY_MS) {
+        if (fabsf(lx) <= 2.0f * fabsf(ly)) left_v += -ly * scroll_pct / 100.0f / SCROLL_DIVISOR;
+        left.v = (int8_t)left_v;
+        left_v -= left.v;
+    } else {
+        left_v = 0;
+    }
+    bool still = holds_still(rx, ry);
     if (drag_scroll) {
         to_scroll(&right, rx, ry);
+    } else if (still) {
+        right.x = right.y = 0;
     } else if (sniping) {
         snipe_x += rx / SNIPE_DIVISOR; snipe_y += ry / SNIPE_DIVISOR;
         right.x = (int8_t)snipe_x; right.y = (int8_t)snipe_y;
@@ -163,6 +201,7 @@ report_mouse_t pointing_device_task_combined_user(report_mouse_t left, report_mo
 //   MOVE <L|R> <x> <y> <ms>             ball motion (after rotation) summed over the last 50 ms
 //   SCROLL <v> <h> <ms>                 wheel steps sent to the computer over the last 50 ms (right-ball drag scroll)
 //   SPEED <n>%                          pointer speed after U/I on the mouse layer
+//   SCROLLSPEED <n>%                    scroll speed after U/I while ; scrolls
 //   TICK <ms>                           once a second, so the coach knows the board is there and can sync clocks
 //   PRACTICE <0|1> <ms>                 practice mode turning off or on (see KEYFIT_PRACTICE)
 #define MOTION_LINE_MS 50
@@ -196,6 +235,12 @@ static void print_ball_motion(char side, float *x, float *y) {
 // off: the default is always normal typing. Only the USB half talks to the computer, so the other half needs no
 // copy of the mode. The reply is [0x64, mode now].
 #define KEYFIT_PRACTICE 0x64
+// 0x65 reports on both halves; 0x66 sets the speeds and the left ball's trial, on both halves; 0x67 copies this half's keymap
+// and speeds to the other one, and never by itself: only the Mac knows which half is right; 0x68 followed by "UP" goes into flashing mode, for the coach's Update button. The replies are below.
+#define KEYFIT_STATUS 0x65
+#define KEYFIT_SPEEDS 0x66
+#define KEYFIT_COPY_KEYMAP 0x67
+#define KEYFIT_UPDATE 0x68
 #define PRACTICE_TIMEOUT_MS 2000
 
 typedef struct {
@@ -216,11 +261,231 @@ static void set_led(uint8_t index, uint8_t red, uint8_t green, uint8_t blue, boo
     led_changed[index] = share;
 }
 
-static void receive_leds(uint8_t in_length, const void *in_data, uint8_t out_length, void *out_data) {
-    const led_batch_t *batch = (const led_batch_t *)in_data;
-    for (uint8_t i = 0; i < batch->count && i < LEDS_PER_BATCH; i++) {
-        set_led(batch->leds[i][0], batch->leds[i][1], batch->leds[i][2], batch->leds[i][3], false);
+// --- the other half --------------------------------------------------------------------------------------------
+// Each half has its own firmware, keymap and speeds, and uses them only while the cable is in it. What the Mac changes on
+// one is passed to the other over the split link, so moving the cable changes nothing.
+//
+// Everything goes through the one message the halves already have. A new one would change how they greet each other, and a
+// half with older firmware would fall silent until it was flashed too. LED batches start with a count of at most 7; the
+// first byte of these is higher. Older firmware takes such a message for LEDs that do not exist, and answers nothing.
+//
+// The serial link does not check what it carries, so these messages end in a checksum of their own. A keymap is gathered
+// whole, checked against its sum and only then stored: a garbled or broken-off copy changes nothing.
+#define OTHER_ASK 0xF0
+#define OTHER_KEYS 0xF1   // offset high, offset low, then OTHER_PART bytes of the keymap as stored
+#define OTHER_STORE 0xF2  // the keymap's sum: everything has been sent
+#define OTHER_SPEEDS 0xF3 // the 4 stored bytes
+#define OTHER_ANSWER 0x4B
+#define OTHER_SIZE 32
+#define OTHER_PART 26
+#define OTHER_EVERY_MS 5  // between messages of a copy, so typing is never held up
+#define OTHER_TRIES 50    // in a row, then the copy is given up; the Mac sees that the halves still differ
+#define KEYMAP_BYTES (DYNAMIC_KEYMAP_LAYER_COUNT * MATRIX_ROWS * MATRIX_COLS * 2)
+
+// Which firmware this is: flash.sh sums its source, and the coach sums the same files to know whether a half is behind.
+#ifndef KEYFIT_BUILD
+#    define KEYFIT_BUILD 0
+#endif
+
+typedef struct __attribute__((packed)) {
+    uint8_t  answer; // OTHER_ANSWER from firmware that knows these messages
+    uint8_t  taken;  // the message just sent arrived whole and was accepted
+    uint32_t build;
+    uint32_t keymap;
+    uint32_t speeds;
+    uint16_t check;
+} half_t;
+
+// What this half says of itself. The link's own thread reads it, so it is written under the link's lock.
+static half_t this_half = {.answer = OTHER_ANSWER, .build = KEYFIT_BUILD};
+static half_t other_half; // answer is 0 until the other half has said anything
+
+// What came from the other half. The link's thread fills these under the lock; once `to_store` is set they are housekeeping's
+// alone until it is cleared.
+static uint8_t  gathered[KEYMAP_BYTES];
+static uint32_t gathered_sum, gathered_speeds;
+static uint8_t  to_store; // OTHER_STORE or OTHER_SPEEDS, or 0
+
+// What this half is telling the other.
+static uint16_t copy_from = KEYMAP_BYTES + 1; // the next byte to send; KEYMAP_BYTES when only OTHER_STORE is left
+static bool     share_speeds;
+
+static uint16_t check_of(const uint8_t *data, uint8_t size) { // Fletcher-16
+    uint16_t a = 1, b = 0;
+    for (uint8_t i = 0; i < size; i++) {
+        a = (a + data[i]) % 255;
+        b = (b + a) % 255;
     }
+    return b << 8 | a;
+}
+
+static uint32_t sum_of(uint32_t sum, const uint8_t *data, uint16_t size) { // FNV-1a
+    for (uint16_t i = 0; i < size; i++) sum = (sum ^ data[i]) * 16777619u;
+    return sum;
+}
+
+static uint32_t keymap_sum(void) {
+    uint32_t sum = 2166136261u;
+    uint8_t  part[28];
+    for (uint16_t at = 0; at < KEYMAP_BYTES; at += sizeof(part)) {
+        uint8_t size = MIN(sizeof(part), KEYMAP_BYTES - at);
+        dynamic_keymap_get_buffer(at, size, part);
+        sum = sum_of(sum, part, size);
+    }
+    return sum;
+}
+
+static void use_speeds(uint32_t saved) {
+    // The pointer's speed in the low half, scrolling's above it, and the left ball's trial in the top bit.
+    uint16_t pointer = saved & 0xFFFF, scroll = saved >> 16 & 0x7FFF;
+    bool     known = pointer >= POINTER_SPEED_MIN && pointer <= POINTER_SPEED_MAX;
+    if (known) speed_pct = pointer;
+    if (scroll >= SCROLL_SPEED_MIN && scroll <= SCROLL_SPEED_MAX) scroll_pct = scroll;
+    if (known) left_scrolls = saved >> 31;
+}
+
+static uint32_t stored_speeds(void) {
+    return (uint32_t)left_scrolls << 31 | (uint32_t)scroll_pct << 16 | speed_pct;
+}
+
+// After anything stored here has changed.
+static void describe_this_half(void) {
+    uint32_t keymap = keymap_sum(), speeds = stored_speeds();
+    split_shared_memory_lock();
+    this_half.keymap = keymap;
+    this_half.speeds = speeds;
+    split_shared_memory_unlock();
+}
+
+static void save_speeds(void) {
+    eeconfig_update_user(stored_speeds());
+    describe_this_half();
+}
+
+// Runs in the link's thread, under its lock, while the other half waits: it only copies memory. Storing is housekeeping's.
+static void receive_from_other(uint8_t in_length, const void *in_data, uint8_t out_length, void *out_data) {
+    const uint8_t *data = in_data;
+    if (data[0] < OTHER_ASK) {
+        const led_batch_t *batch = in_data;
+        for (uint8_t i = 0; i < batch->count && i < LEDS_PER_BATCH; i++) {
+            set_led(batch->leds[i][0], batch->leds[i][1], batch->leds[i][2], batch->leds[i][3], false);
+        }
+        return;
+    }
+    if (out_length != sizeof(half_t)) return;
+    bool whole = in_length == OTHER_SIZE && check_of(data, OTHER_SIZE - 2) == (data[OTHER_SIZE - 2] << 8 | data[OTHER_SIZE - 1]);
+    bool taken = false;
+    if (whole && !to_store) {
+        if (data[0] == OTHER_KEYS) {
+            uint16_t at = data[1] << 8 | data[2];
+            if (at < KEYMAP_BYTES) {
+                memcpy(&gathered[at], &data[3], MIN(OTHER_PART, KEYMAP_BYTES - at));
+                taken = true;
+            }
+        } else if (data[0] == OTHER_STORE || data[0] == OTHER_SPEEDS) {
+            memcpy(data[0] == OTHER_STORE ? &gathered_sum : &gathered_speeds, &data[1], 4);
+            to_store = data[0];
+            taken = true;
+        }
+    }
+    half_t answer = this_half;
+    answer.taken = taken;
+    answer.check = check_of((const uint8_t *)&answer, sizeof(answer) - 2);
+    memcpy(out_data, &answer, sizeof(answer));
+}
+
+static void store_what_came(void) {
+    split_shared_memory_lock();
+    uint8_t what = to_store;
+    split_shared_memory_unlock();
+    if (!what) return;
+    if (what == OTHER_STORE) {
+        if (sum_of(2166136261u, gathered, KEYMAP_BYTES) == gathered_sum) dynamic_keymap_set_buffer(0, KEYMAP_BYTES, gathered);
+        describe_this_half();
+    } else {
+        use_speeds(gathered_speeds);
+        save_speeds();
+    }
+    split_shared_memory_lock();
+    to_store = 0;
+    split_shared_memory_unlock();
+}
+
+// Sends one message and keeps what the other half says of itself. True when it took the message.
+static bool tell_other(uint8_t *message) {
+    uint16_t check = check_of(message, OTHER_SIZE - 2);
+    message[OTHER_SIZE - 2] = check >> 8;
+    message[OTHER_SIZE - 1] = check & 0xFF;
+    half_t answer = {0};
+    if (!transaction_rpc_exec(USER_SYNC_LEDS, OTHER_SIZE, message, sizeof(answer), &answer)) return false;
+    if (answer.answer != OTHER_ANSWER || answer.check != check_of((const uint8_t *)&answer, sizeof(answer) - 2)) return false;
+    other_half = answer;
+    return answer.taken;
+}
+
+// On the USB half.
+static void talk_to_other(void) {
+    static uint32_t asked = 0, told = 0;
+    static uint8_t  refused = 0;
+    if (!is_keyboard_master()) return;
+    bool telling = other_half.answer == OTHER_ANSWER && (share_speeds || copy_from <= KEYMAP_BYTES);
+    if (telling && timer_elapsed32(told) >= OTHER_EVERY_MS) {
+        uint8_t message[OTHER_SIZE] = {0};
+        bool    speeds = share_speeds;
+        if (speeds) {
+            uint32_t now = stored_speeds();
+            message[0] = OTHER_SPEEDS;
+            memcpy(&message[1], &now, 4);
+        } else if (copy_from < KEYMAP_BYTES) {
+            message[0] = OTHER_KEYS;
+            message[1] = copy_from >> 8;
+            message[2] = copy_from & 0xFF;
+            dynamic_keymap_get_buffer(copy_from, MIN(OTHER_PART, KEYMAP_BYTES - copy_from), &message[3]);
+        } else {
+            uint32_t sum = keymap_sum();
+            message[0] = OTHER_STORE;
+            memcpy(&message[1], &sum, 4);
+        }
+        if (tell_other(message)) {
+            refused = 0;
+            if (speeds) share_speeds = false;
+            else copy_from = copy_from < KEYMAP_BYTES ? MIN(copy_from + OTHER_PART, KEYMAP_BYTES) : KEYMAP_BYTES + 1;
+        } else if (++refused >= OTHER_TRIES) {
+            refused = 0;
+            share_speeds = false;
+            copy_from = KEYMAP_BYTES + 1;
+        }
+        told = timer_read32();
+    }
+    if (timer_elapsed32(asked) < 1000) return;
+    asked = timer_read32();
+    // All ones after the first byte: LED numbers older firmware does not have.
+    uint8_t ask[OTHER_SIZE];
+    memset(ask, 0xFF, sizeof(ask));
+    ask[0] = OTHER_ASK;
+    other_half.answer = 0;
+    tell_other(ask);
+}
+
+static void put32(uint8_t *to, uint32_t value) {
+    for (uint8_t i = 0; i < 4; i++) to[i] = value >> (24 - 8 * i);
+}
+
+// [.., side (1 left), answers (1 when the other half does), builds here and there, keymap sums here and there, pointer %,
+// scroll %, left ball scrolls, what is still to be copied (0 when done or given up), speeds are the same on both], numbers high byte first.
+static void report_halves(uint8_t *data) {
+    data[1] = is_keyboard_left();
+    data[2] = other_half.answer == OTHER_ANSWER;
+    put32(&data[3], this_half.build);
+    put32(&data[7], other_half.build);
+    put32(&data[11], this_half.keymap);
+    put32(&data[15], other_half.keymap);
+    data[19] = speed_pct >> 8; data[20] = speed_pct & 0xFF;
+    data[21] = scroll_pct >> 8; data[22] = scroll_pct & 0xFF;
+    data[23] = left_scrolls;
+    uint16_t left = KEYMAP_BYTES + 1 - copy_from;
+    data[24] = left >> 8; data[25] = left & 0xFF;
+    data[26] = other_half.speeds == this_half.speeds;
 }
 
 // On the USB half: send LEDs changed since the last pass to the other half, a batch at a time.
@@ -260,13 +525,22 @@ static void wrap_usb_driver(void) {
     host_set_driver(&quiet_driver);
 }
 
+// Space or Backspace pressed with Command, Control or Option down, not decided yet (pre_process_record_user).
+static uint16_t held = KC_NO;
+static keypos_t held_at;
+static uint8_t  held_mods;
+static bool     held_used;
+
 static void set_practice(bool on) {
     if (on) practice_heard = timer_read32();
     if (on == practice) return;
     // Going quiet: the computer first sees every key up. Back to typing: whatever was held during practice is
     // dropped from the reports, so a key or button still down never reaches the computer as a press, and its
     // release changes nothing.
+    // An undecided Space or Backspace is dropped too: its shortcut would otherwise go out on the other side of the change.
     if (!on) practice = false;
+    if (held != KC_NO) layer_off(QK_LAYER_TAP_GET_LAYER(held));
+    held = KC_NO;
     clear_keyboard();
     report_mouse_t mouse = pointing_device_get_report();
     mouse.buttons = 0;
@@ -275,8 +549,34 @@ static void set_practice(bool on) {
     uprintf("PRACTICE %u %lu\n", on, timer_read32());
 }
 
+static bool update_asked;
+
 bool via_command_kb(uint8_t *data, uint8_t length) {
     switch (data[0]) {
+        case KEYFIT_COPY_KEYMAP:
+            describe_this_half();
+            copy_from = 0;
+            share_speeds = true;
+            report_halves(data);
+            break;
+        case KEYFIT_SPEEDS: {
+            // [.., pointer % high, low, scroll % high, low, left ball scrolls]; a speed out of range is left as it is.
+            uint32_t wanted = (uint32_t)(data[5] == 1) << 31 | (uint32_t)(data[3] & 0x7F) << 24 | (uint32_t)data[4] << 16 | data[1] << 8 | data[2];
+            use_speeds(wanted);
+            save_speeds();
+            share_speeds = true;
+            report_halves(data);
+            break;
+        }
+        case KEYFIT_STATUS:
+            describe_this_half();
+            report_halves(data);
+            break;
+        case KEYFIT_UPDATE:
+            // The answer goes out first; housekeeping does the rest.
+            update_asked = !practice && data[1] == 'U' && data[2] == 'P';
+            data[1] = update_asked;
+            break;
         case KEYFIT_PRACTICE:
             set_practice(data[1] == 1);
             data[1] = practice;
@@ -330,6 +630,12 @@ void housekeeping_task_user(void) {
     if (practice && timer_elapsed32(practice_heard) >= PRACTICE_TIMEOUT_MS) set_practice(false);
     keep_led_power();
     share_leds();
+    store_what_came();
+    talk_to_other();
+    if (update_asked) {
+        wait_ms(50);
+        reset_keyboard();
+    }
     static uint32_t last_motion = 0, last_tick = 0;
     if (timer_elapsed32(last_motion) >= MOTION_LINE_MS) {
         last_motion = timer_read32();
@@ -346,7 +652,12 @@ void housekeeping_task_user(void) {
     }
 }
 
+// A layer key held means its layer, even just after the ball moved: the mouse layer lies on top, and for 650 ms Space and
+// then J clicked instead of moving. It stays off until the layer key is up.
 layer_state_t layer_state_set_user(layer_state_t state) {
+    layer_state_t held = state & ((layer_state_t)1 << _NAV | (layer_state_t)1 << _SYM);
+    if (held) state = remove_auto_mouse_layer(state, true);
+    set_auto_mouse_enable(!held);
     uprintf("LAYER %u %lu %lu\n", get_highest_layer(state), (uint32_t)state, timer_read32());
     return state;
 }
@@ -365,29 +676,78 @@ void keyboard_post_init_user(void) {
     gpio_set_pin_output(LED_POWER_PIN);
     led_power = !rgb_matrix_is_enabled();
     keep_led_power();
-    transaction_register_rpc(USER_SYNC_LEDS, receive_leds);
+    transaction_register_rpc(USER_SYNC_LEDS, receive_from_other);
     set_auto_mouse_enable(true);
-    uint32_t saved = eeconfig_read_user();
-    if (saved >= POINTER_SPEED_MIN && saved <= POINTER_SPEED_MAX) speed_pct = saved;
+    use_speeds(eeconfig_read_user());
+    describe_this_half();
 }
 
 bool is_mouse_record_user(uint16_t keycode, keyrecord_t *record) {
     return keycode == DRAG_SCROLL || keycode == SNIPE || keycode == SPD_DN || keycode == SPD_UP;
 }
 
-bool process_record_user(uint16_t keycode, keyrecord_t *record) {
+static bool layer_key_held;
+
+static void print_key(keyrecord_t *record) {
+    last_key = timer_read32();
     uprintf("KEY %u %u %u %lu\n", record->event.key.row, record->event.key.col, record->event.pressed, timer_read32());
+}
+
+// Space and Backspace are layer keys when held. With Command, Control or Option already down, what they do depends on
+// what comes next instead of on time: another key uses the layer (Command, Space and L is Command+Right), and none
+// makes it the shortcut (Command+Space) when it comes up, however slowly it was pressed.
+bool pre_process_record_user(uint16_t keycode, keyrecord_t *record) {
+    if (record->event.pressed) {
+        if (held != KC_NO) {
+            held_used = true;
+            return true;
+        }
+        if (!IS_QK_LAYER_TAP(keycode) || !(get_mods() & ~MOD_MASK_SHIFT)) return true;
+        held = keycode;
+        held_at = record->event.key;
+        held_mods = get_mods();
+        held_used = false;
+        print_key(record);
+        layer_on(QK_LAYER_TAP_GET_LAYER(keycode));
+        return false;
+    }
+    if (held == KC_NO || !KEYEQ(record->event.key, held_at)) return true;
+    print_key(record);
+    layer_off(QK_LAYER_TAP_GET_LAYER(held));
+    if (!held_used) {
+        // Command may have come up first.
+        uint8_t missing = held_mods & ~get_mods();
+        register_mods(missing);
+        tap_code(QK_LAYER_TAP_GET_TAP_KEYCODE(held));
+        unregister_mods(missing);
+    }
+    held = KC_NO;
+    return false;
+}
+
+bool process_record_user(uint16_t keycode, keyrecord_t *record) {
+    print_key(record);
     switch (keycode) {
         case DRAG_SCROLL: drag_scroll = record->event.pressed; return false;
+        case MO(_NAV):
+        case MO(_SYM): layer_key_held = record->event.pressed; break;
+        // Flashing mode needs a layer key: Space or Backspace held a little long before the next letter is just
+        // typing, and must not stop the keyboard. Never during a drill.
+        case QK_BOOT: if (practice || !layer_key_held) return false; break;
         case SNIPE: sniping = record->event.pressed; return false;
         case SPD_DN:
         case SPD_UP:
-            if (record->event.pressed) {
-                speed_pct = keycode == SPD_UP ? speed_pct * 5 / 4 : speed_pct * 4 / 5;
-                if (speed_pct < POINTER_SPEED_MIN) speed_pct = POINTER_SPEED_MIN;
-                if (speed_pct > POINTER_SPEED_MAX) speed_pct = POINTER_SPEED_MAX;
-                eeconfig_update_user(speed_pct);
-                uprintf("SPEED %u%%\n", speed_pct);
+            // Not in a drill: U and I are letters there, and a brush of the ball turns this layer on.
+            if (record->event.pressed && !practice) {
+                uint16_t *pct = drag_scroll ? &scroll_pct : &speed_pct;
+                uint16_t  min = drag_scroll ? SCROLL_SPEED_MIN : POINTER_SPEED_MIN;
+                uint16_t  max = drag_scroll ? SCROLL_SPEED_MAX : POINTER_SPEED_MAX;
+                uint16_t  step = MAX(*pct / 10, 1);
+                *pct = keycode == SPD_UP ? *pct + step : *pct - step;
+                *pct = *pct < min ? min : *pct > max ? max : *pct;
+                save_speeds();
+                share_speeds = true;
+                uprintf("%s %u%%\n", drag_scroll ? "SCROLLSPEED" : "SPEED", *pct);
             }
             return false;
     }

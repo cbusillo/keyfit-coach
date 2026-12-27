@@ -40,8 +40,7 @@ struct ThumbTestTests {
 
     /// Breaks when the balls, as the keyboard's console prints them, stop reaching the thumb test as their halves, or
     /// when one hand's ball can start the other hand's trial: on December 7 the console's "R" was passed on as text and
-    /// compared with "right", so no right-hand trial could start. The lines are the Director's own, recorded that
-    /// evening (session 2026-12-08T02-12-47Z). Each ball starts its own hand's trial and only that.
+    /// compared with "right", so no right-hand trial could start. The lines are as the keyboard sent them. Each ball starts its own hand's trial and only that.
     @Test func recordedBallLinesStartTheirOwnHandsTrial() throws {
         for (line, own) in [("MOVE R -12 -4 122648853", right[0]), ("MOVE L 57 -65 122648803", left[0])] {
             guard case let .move(side, _, _, boardMs)? = KeyboardLine(line) else {
@@ -79,7 +78,7 @@ struct ThumbTestTests {
         #expect(ranks[.right]?.first?.middleHalf == 210 ... 230)
     }
 
-    /// Breaks when a finished run's line stops giving the numbers the Director reads in the headset, or miscounts how
+    /// Breaks when a finished run's line stops giving the numbers are read in the headset, or miscounts how
     /// many more runs until the keys rank (December 7: a full run looked like it had no results at all).
     @Test func aFinishedRunSaysItsNumbersAndHowManyRunsUntilRanking() {
         func trial(_ target: Target, _ ms: Double, wrong: [String] = []) -> ThumbTest.Trial {
@@ -95,7 +94,7 @@ struct ThumbTestTests {
     }
 
     /// Breaks when a key shows a rank before every key has enough presses to rank, or when the places on a half are
-    /// not fastest first: these labels are what the Director picks his thumb keys from.
+    /// not fastest first: these labels are what thumb keys are picked from.
     @Test func keysShowTheirRankOnlyOnceEveryKeyCanRank() {
         func trials(_ target: Target, _ ms: Double, _ count: Int) -> [ThumbTest.Trial] {
             Array(repeating: ThumbTest.Trial(target: target, goMacMs: 0, pressMacMs: ms, reactionMs: ms, wrong: [], tooSoon: 0), count: count)

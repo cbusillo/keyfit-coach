@@ -65,13 +65,13 @@
   "thumbs": [
    {
     "angle": 10,
-    "row": 5,
+    "row": 0,
     "col": 6
    },
    {
     "angle": 310,
     "row": 6,
-    "col": 4
+    "col": 5
    },
    {
     "angle": 260,

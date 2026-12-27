@@ -283,6 +283,12 @@ public enum LEDCamera {
 
     /// More than one flicker a second while lit steadily is a fault.
     public static let flickerLimit = 1.0
+
+    /// Keys at which a check saw another LED than the one wired there. The wiring stands: from another angle a key can hide its own light, which
+    /// then shows through at its neighbour's, and a check on December 26 swapped U and I that way. A key whose board was moved shows up here too.
+    public static func disagreements(wired: [String: Int], found: [String: Int]) -> [String] {
+        found.filter { wired[$0.key] != $0.value }.keys.sorted()
+    }
 }
 
 /// One build's LED faults, found by the camera bring-up pass. The Mac's mirroring leaves these LEDs dark.

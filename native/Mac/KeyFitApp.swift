@@ -10,6 +10,10 @@ struct KeyFitApp: App {
             StationView(station: delegate.station)
                 .frame(minWidth: 1000, minHeight: 760)
         }
+        // There whatever app is in front, so it always shows whether typing is being recorded.
+        MenuBarExtra("KeyFit", systemImage: delegate.station.typingRecorder.status.symbol) {
+            TypingRecorderControls(recorder: delegate.station.typingRecorder)
+        }
     }
 }
 
@@ -21,13 +25,92 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         urls.forEach(station.open)
     }
+
+    /// The same commands from `scripts/link.sh`, which reach the app without macOS bringing its window up as it does for a link.
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.shinycomputers.keyfit.link"), object: nil, queue: .main) { [weak self] note in
+            guard let url = (note.object as? String).flatMap(URL.init(string:)) else { return }
+            MainActor.assumeIsolated { self?.station.open(url) }
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        station.typingRecorder.quit()
+        if station.stoppedEarly, let before = station.lessonBefore { station.putBack(before) }
+        if station.lightTest != nil { try? ViaKeyboard.setLEDs([], allOffFirst: true) }
+    }
 }
 
 struct StationView: View {
     @Bindable var station: Station
+    @AppStorage("showsTools") private var showsTools = false
+    @AppStorage("showsCameras") private var showsCameras = false
+    @AppStorage("showsKeyboardSettings") private var showsKeyboardSettings = false
 
     var body: some View {
         ScrollView {
+        VStack(alignment: .leading, spacing: 16) {
+            ActivityView(station: station)
+            // Under the keyboard, so opening it moves nothing a lesson shows.
+            DisclosureGroup(isExpanded: Binding(get: { showsCameras }, set: {
+                showsCameras = $0
+                station.showCameras($0, byHand: true)
+            })) { CamerasView(station: station).padding(.top, 8) } label: {
+                HStack(spacing: 16) {
+                    Text("Cameras")
+                    // Seen with the section closed too.
+                    if station.savesPictures { Label("Saving pictures", systemImage: "camera.fill").font(.body).foregroundStyle(.orange) }
+                    // On the heading's own line, so it moves nothing.
+                    ForEach(station.rows.filter(\.connected).compactMap { $0.battery.warning($0.key.name) }, id: \.self) { Text($0).font(.body).foregroundStyle(.red) }
+                    ForEach(station.rows.compactMap(\.asks), id: \.self) { Text($0).font(.body) }
+                }
+            }
+            .font(.headline)
+            .onAppear { station.showCameras(showsCameras, byHand: false) }
+            .onDisappear {
+                station.showCameras(false, byHand: false)
+                station.rows.filter(\.connected).forEach(station.cameraReported)
+            }
+            TypingRecorderView(recorder: station.typingRecorder)
+            DisclosureGroup("Keyboard settings", isExpanded: Binding(
+                get: { showsKeyboardSettings || station.keymapDifferences?.isEmpty == false }, set: { showsKeyboardSettings = $0 }
+            )) { keyboardSettings.padding(.top, 8) }
+            .font(.headline)
+            DisclosureGroup(isExpanded: Binding(
+                get: { showsTools || station.thumbRun != nil }, set: { showsTools = $0 }
+            )) { tools.padding(.top, 8) } label: { Text("Progress and tests") }
+            .font(.headline)
+            if !station.notice.isEmpty { Text(station.notice).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled) }
+        }
+        .padding()
+        }
+        .toolbar {
+            Button("Look for devices", systemImage: "arrow.clockwise") {
+                Task {
+                    await station.refreshCandidates()
+                    // What was found waits there.
+                    if !station.candidates.isEmpty {
+                        showsCameras = true
+                        station.showCameras(true, byHand: false)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Everything that changes the keyboard itself.
+    private var keyboardSettings: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HalvesView(station: station)
+            Toggle("Lights follow the screen", isOn: $station.ledsOn)
+            KeymapView(station: station)
+        }
+        .font(.body)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// What learning to type does not need: levels and past tests, the thumb measurements and the LED check.
+    private var tools: some View {
         VStack(alignment: .leading, spacing: 16) {
             session
             HStack {
@@ -38,50 +121,14 @@ struct StationView: View {
                     Text(String(format: "clock ±%.1f ms", clock.errorMs)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                 }
             }
-            KeyboardView(station: station)
-            ThumbTestView(station: station)
             LessonView(station: station)
-            TypingBaselineView(station: station)
-            HStack(alignment: .top) {
-                ForEach(station.rows) { row in CameraPictureView(row: row, station: station) }
-            }
-            .frame(maxHeight: 240)
-            HStack {
-                Toggle("Live camera pictures (shown only, never saved)", isOn: $station.showPictures)
-                Toggle("Keyboard LEDs follow the screen", isOn: $station.ledsOn)
-                Text(station.ledNote).font(.footnote).foregroundStyle(.secondary)
-                Spacer()
-                Button("Check every LED with the camera (about 5 minutes)") {
-                    Task { await station.runBringUp(device: "iPhone", build: station.ledFaults?.build ?? "unnamed", indices: Array(0 ..< LEDSender.count)) }
-                }
-            }
-            Divider()
-            Text("Cameras").font(.headline)
-            if station.rows.isEmpty {
-                Text("No camera approved yet. Approve an iPhone or iPad below.").foregroundStyle(.secondary)
-            }
-            ForEach(station.rows) { row in DeviceView(row: row, station: station) }
-            if !station.candidates.isEmpty {
-                Divider()
-                Text("Waiting for approval").font(.headline)
-                ForEach(station.candidates) { candidate in
-                    HStack {
-                        Text(candidate.model)
-                        Spacer()
-                        Button("Approve") { Task { await station.approve(candidate) } }
-                    }
-                }
-            }
-            Spacer()
-            KeymapView(station: station)
+            TypingHistoryView(station: station)
+            ThumbTestView(station: station)
+            LightTestView(station: station)
             if let report = station.report { ReportView(report: report) }
-            if !station.notice.isEmpty { Text(station.notice).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled) }
         }
-        .padding()
-        }
-        .toolbar {
-            Button("Look for devices", systemImage: "arrow.clockwise") { Task { await station.refreshCandidates() } }
-        }
+        .font(.body)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var session: some View {
@@ -110,24 +157,28 @@ struct DeviceView: View {
                 Text(row.key.name).font(.title3.bold())
                 Picker("Looks from", selection: Binding(get: { row.role }, set: { station.setRole($0, for: row) })) {
                     Text("Role not set").tag(CameraRole?.none)
-                    Text("Front").tag(CameraRole?.some(.front))
-                    Text("Above").tag(CameraRole?.some(.above))
-                    Text("Headset").tag(CameraRole?.some(.headset))
+                    ForEach(CameraRole.allCases, id: \.self) { Text($0.title).tag(CameraRole?.some($0)) }
                 }
                 .labelsHidden()
                 .fixedSize()
                 Text(row.status).foregroundStyle(row.status == "tracking" ? .green : .secondary)
+                if !row.connected {
+                    Button(row.opening ? row.asks == nil ? "Opening" : "Waiting" : "Open KeyFit") { Task { await station.bringUp(row, byHand: true) } }.disabled(row.opening)
+                }
+                if row.connected, let percent = row.battery.percent {
+                    HStack(spacing: 3) {
+                        Image(systemName: "battery.\(Int((percent / 25).rounded()) * 25)percent")
+                        if row.battery.charging { Image(systemName: "bolt.fill").font(.caption) }
+                        Text("\(Int(percent))%").monospacedDigit()
+                    }
+                    .foregroundStyle(row.battery.warning("") == nil ? Color.secondary : .red)
+                    .accessibilityElement().accessibilityLabel("Battery \(Int(percent)) percent\(row.battery.charging ? ", charging" : "")")
+                }
                 if let microphone = row.stats?.microphone {
                     Label(microphone ? "mic on" : "mic off", systemImage: microphone ? "mic.fill" : "mic.slash")
                         .foregroundStyle(microphone ? .primary : .secondary)
                 }
                 Spacer()
-                if let clock = row.clock {
-                    Text(String(format: "clock ±%.1f ms", clock.errorMs)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
-                }
-                if !row.connected, row.locked == false {
-                    Button("Bring to front") { Task { await station.bringToFront(row) } }
-                }
             }
             if row.connected {
                 HStack {
@@ -139,11 +190,21 @@ struct DeviceView: View {
                         ForEach([30, 60, 120, 240], id: \.self) { Text("\($0) fps").tag($0) }
                     }
                     .fixedSize()
+                    Spacer()
+                    Button(row.camera?.running == true ? "Apply" : "Start") {
+                        // The person's own now: KeyFit will not turn it off.
+                        station.camerasOn.remove(row.id)
+                        station.start(row)
+                    }
+                    if row.camera?.running == true { Button("Stop") { station.stop(row) } }
+                }
+                HStack {
                     TextField("Shutter s", value: $row.wanted.shutter, format: .number).frame(width: 80)
                     TextField("ISO", value: $row.wanted.iso, format: .number).frame(width: 70)
                     Spacer()
-                    Button(row.camera?.running == true ? "Apply" : "Start") { station.start(row) }
-                    if row.camera?.running == true { Button("Stop") { station.stop(row) } }
+                    if let clock = row.clock {
+                        Text(String(format: "clock ±%.1f ms", clock.errorMs)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                    }
                 }
                 if let stats = row.stats {
                     Text(String(
