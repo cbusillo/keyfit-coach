@@ -5,21 +5,13 @@ import KeyFitKit
 /// one is locked, and how to hand a camera app its link key. This rides on the device's existing pairing with the
 /// Mac, which is why approving a device needs nothing on the device.
 enum DeviceTools {
-    static let cameraApp = "com.shinycomputers.keyfit.camera"
-    static let visionApp = "com.shinycomputers.keyfit.vision"
-
-    /// The KeyFit app on a device: the hand-tracking app on a Vision Pro, the camera app on anything else.
-    static func app(forModel model: String?) -> String {
-        model?.contains("Vision") == true ? visionApp : cameraApp
-    }
-
     struct Candidate: Identifiable, Hashable, Sendable {
         var id: String { udid }
         var udid: String
         /// iPhone, iPad or Vision Pro.
         var kind: String
         var model: String
-        var app: String { DeviceTools.app(forModel: model) }
+        var app: DeviceApp? { DeviceApp(role: nil, name: kind) }
     }
 
     struct Failure: Error, CustomStringConvertible {
@@ -56,13 +48,13 @@ enum DeviceTools {
     }
 
     /// Puts the key in the KeyFit app's Documents folder. The device must be unlocked and the app installed.
-    static func deliver(_ key: LinkKey, app: String) async throws {
+    static func deliver(_ key: LinkKey, app: DeviceApp) async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("keyfit-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: file) }
         try JSONEncoder().encode(key).write(to: file, options: [.atomic])
         _ = try await devicectl([
             "device", "copy", "to", "--device", key.deviceID, "--domain-type", "appDataContainer",
-            "--domain-identifier", app, "--source", file.path, "--destination", "Documents/\(LinkKey.fileName)",
+            "--domain-identifier", app.rawValue, "--source", file.path, "--destination", "Documents/\(LinkKey.fileName)",
         ])
     }
 
@@ -75,8 +67,8 @@ enum DeviceTools {
     }
 
     /// Brings the KeyFit app to the front without restarting it.
-    static func bringToFront(_ udid: String, app: String) async throws {
-        _ = try await devicectl(["device", "process", "launch", "--device", udid, app])
+    static func bringToFront(_ udid: String, app: DeviceApp) async throws {
+        _ = try await devicectl(["device", "process", "launch", "--device", udid, app.rawValue])
     }
 
     private static func devicectl(_ arguments: [String]) async throws -> String {

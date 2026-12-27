@@ -4,9 +4,9 @@ import Foundation
 /// bends at the press and how far the wrist moved during the reach. Poses are the headset's world points (21,
 /// MediaPipe order, metres, y up), taken `KeyboardPlacement.handLagMs` after Go and after the press.
 ///
-/// How far to trust each, from the Director's 70 trials on December 7 (headset only): spread, base bend and wrist
-/// movement repeat within a few degrees or millimetres and differ between keys by several times that, so they are
-/// shown as numbers; the middle and last bends repeat only within 3 to 13 degrees and are shown as ranges; thumb-tip
+/// How far to trust each, from trials with the headset only: spread, base bend and wrist
+/// movement repeat closely and differ between keys by several times that, so they are
+/// shown as numbers; the middle and last bends repeat less well and are shown as ranges; thumb-tip
 /// travel and the other fingers' movement vary as much within a key as between keys, so they are kept in the record
 /// but not shown until the cameras confirm them.
 public enum ThumbHands {

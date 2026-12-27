@@ -52,6 +52,15 @@ private func syntheticSession() -> SessionReport {
     #expect(try #require(front.separation) > 20)
 }
 
+/// Breaks when a hand found by a camera that watches how the person sits is taken as evidence about keys.
+@Test(arguments: CameraRole.allCases) func onlyCamerasThatWatchHandsAreReported(role: CameraRole) {
+    let report = SessionReport(
+        session: "s", presses: [SessionPress(row: 1, col: 1, macMs: 1000)],
+        cameras: ["iPad": [SessionFrame(macMs: 1000, thumb: posture(tip: [0, 0]))]], roles: ["iPad": role]
+    )
+    #expect(report.keys[0].views.isEmpty != role.watchesHands)
+}
+
 /// Breaks when a press with no hand nearby is counted as seen.
 @Test func aPressWithNoHandIsNotSeen() {
     let report = SessionReport(

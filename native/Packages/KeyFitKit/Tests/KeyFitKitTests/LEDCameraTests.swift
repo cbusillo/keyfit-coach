@@ -104,3 +104,10 @@ struct LEDVerdictPlaceTests {
         #expect(abs(verdict.x! - 0.179) < 0.001)
     }
 }
+
+/// Breaks when a check no longer names the keys whose light is not where it is wired.
+@Test func aCheckNamesOnlyKeysWithAnotherLight() {
+    let wired = ["11,2": 65, "11,3": 71, "11,4": 77]
+    #expect(LEDCamera.disagreements(wired: wired, found: ["11,2": 71, "11,3": 65, "11,4": 77]) == ["11,2", "11,3"])
+    #expect(LEDCamera.disagreements(wired: wired, found: ["11,4": 77]).isEmpty)
+}

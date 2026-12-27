@@ -1,9 +1,9 @@
 import Foundation
 
 /// Basic-typing lessons (cbusillo/keyfit-coach#32's design, with its proposed defaults while its four questions are
-/// open): stages from the home row to short words, each item a key or a word; the target lights late, only after a
+/// open): stages from the home row to common words, each item a key or a word; the target lights late, only after a
 /// delay that grows as the item is learned (late glow); the first try of each item each day gets no glow at all
-/// (cold recall); and a set is about six minutes, a minute of warm-up, a fixed measured block, then practice
+/// (cold recall); and a set is about six minutes, a minute of warm-up, a shuffled measured block, then practice
 /// weighted toward slow or wrong items.
 public enum Lessons {
     /// One thing to type: a key, or the keys of a word in order. Keys are "row,col" on the base layer.
@@ -11,11 +11,20 @@ public enum Lessons {
         public var id: String
         public var prompt: String
         public var keys: [String]
+        /// The word to type; nil for a single key.
+        public var word: String?
 
-        public init(id: String, prompt: String, keys: [String]) {
+        public init(id: String, prompt: String, keys: [String], word: String? = nil) {
+            self.word = word
             self.id = id
             self.prompt = prompt
             self.keys = keys
+        }
+
+        /// What to type, shown large. A word shows the Space that ends it: without the mark nothing said the word was not
+        /// over, and the hands stopped there. A named key looks like a key: shown bare, "Space" was typed out as a word.
+        public var shown: String {
+            word.map { $0 + (keys.count > $0.count ? "␣" : "") } ?? (prompt.count == 1 ? prompt : "[ \(prompt) ]")
         }
     }
 
@@ -24,82 +33,119 @@ public enum Lessons {
         public var items: [Item]
     }
 
-    public static let homeRow = "asdfjkl;"
-    public static let topRow = "qwertyuiop"
-    public static let bottomRow = "zxcvbnm,./"
-    /// The keys typing needs besides letters, by their keymap label.
-    public static let typingKeys = ["Space", "Bksp", "Shift", "Enter", "Tab", "Esc"]
-    /// Short, common words, home row first.
-    public static let words = [
-        "as", "ask", "add", "all", "dad", "had", "has", "the", "and", "for", "you", "are", "not", "but", "can", "her",
-        "was", "one", "our", "out", "day", "get", "him", "his", "how", "new", "now", "see", "two", "who", "did", "let",
-        "put", "say", "she", "use", "that", "with", "have", "this", "from", "they", "will", "your", "what", "when",
+    /// The letter rows with the keys typing needs beside them, and after each row the words it makes possible. Space
+    /// and Backspace come first: they are in every word and every correction, and the thumbs have to learn them.
+    /// Words end with their Space. Correcting is practised on real slips only: with a made-up one, the wrong
+    /// letter on screen gets typed again.
+    static let plan: [(name: String, keys: [String], words: [String])] = [
+        ("Home row", "asdfghjkl;".map(String.init) + ["Space", "Bksp"], []),
+        ("Home-row words", [], ["as", "ask", "add", "all", "dad", "had", "has", "half", "glass", "flag"]),
+        ("Top letter row", "qwertyuiop".map(String.init) + ["Shift"], []),
+        ("Home and top words", [], ["the", "you", "are", "that", "this", "were", "said", "they", "just", "would", "their", "people"]),
+        ("Bottom letter row", "zxcvbnm,./'".map(String.init) + ["Enter", "Tab", "Esc"], []),
+        ("Common words", [], [
+            "and", "for", "not", "but", "can", "one", "out", "get", "him", "how", "new", "now", "with", "have", "from", "will", "what",
+            "when", "come", "back", "much", "very", "been", "make", "even", "next", "zoom",
+        ]),
     ]
 
     /// The stages, from where each label sits on the base layer. `position` gives "row,col" for a key's label
     /// ("a", ";", "Space"), preferring a thumb key when a label is on more than one key; labels it cannot find
     /// are left out.
     public static func stages(position: (String) -> String?) -> [Stage] {
-        func keys(_ characters: String) -> [Item] {
-            characters.compactMap { character in
-                position(String(character)).map { Item(id: "key \(character)", prompt: String(character).uppercased(), keys: [$0]) }
+        func places(_ text: some StringProtocol) -> [String]? {
+            let found = text.compactMap { position(String($0)) }
+            return found.count == text.count ? found : nil
+        }
+        let space = position("Space").map { [$0] } ?? []
+        return plan.map { stage in
+            let keys = stage.keys.compactMap { label in
+                position(label).map { Item(id: "key \(label)", prompt: label, keys: [$0]) }
             }
-        }
-        let thumbs = typingKeys.compactMap { label in position(label).map { Item(id: "key \(label)", prompt: label, keys: [$0]) } }
-        let typedWords = words.compactMap { word -> Item? in
-            let positions = word.compactMap { position(String($0)) }
-            return positions.count == word.count ? Item(id: "word \(word)", prompt: word, keys: positions) : nil
-        }
-        return [
-            Stage(name: "Home row", items: keys(homeRow)),
-            Stage(name: "Top letter row", items: keys(topRow)),
-            Stage(name: "Bottom letter row", items: keys(bottomRow)),
-            Stage(name: "Thumb keys", items: thumbs),
-            Stage(name: "Short words", items: typedWords),
-        ].filter { !$0.items.isEmpty }
+            let words = stage.words.compactMap { word in
+                places(word).map { Item(id: "word \(word)", prompt: word, keys: $0 + space, word: word) }
+            }
+            return Stage(name: stage.name, items: keys + words)
+        }.filter { !$0.items.isEmpty }
     }
 
     /// What is remembered per item across sets: the glow delay, and the day it was last tried.
     public struct Progress: Codable, Equatable, Sendable {
         public var delayMs: Double = 0
         public var lastDay: String?
-        public var tries = 0
-        public var beforeGlow = 0
+        /// Whether each of the latest real chances to know it was a clean try with no glow, oldest first.
+        public var recent: [Bool] = []
         /// The fastest clean try, shown to last key, in ms.
         public var bestMs: Double?
+        /// For the light that waits by the key's own time (LightRule.own): how often it has been tried, whether the last try slipped, and
+        /// the longest wait for a key in each of the latest tries that show his own pace. nil from before they were kept.
+        public var met: Int?
+        public var slippedLast: Bool?
+        public var ownMs: [Double]?
 
         public init() {}
+
+        /// Every field may be missing: progress saved by an older build is kept, not thrown away for lacking a newer field.
+        public init(from decoder: any Decoder) throws {
+            let saved = try decoder.container(keyedBy: CodingKeys.self)
+            delayMs = try saved.decodeIfPresent(Double.self, forKey: .delayMs) ?? 0
+            lastDay = try saved.decodeIfPresent(String.self, forKey: .lastDay)
+            recent = try saved.decodeIfPresent([Bool].self, forKey: .recent) ?? []
+            bestMs = try saved.decodeIfPresent(Double.self, forKey: .bestMs)
+            met = try saved.decodeIfPresent(Int.self, forKey: .met)
+            slippedLast = try saved.decodeIfPresent(Bool.self, forKey: .slippedLast)
+            ownMs = try saved.decodeIfPresent([Double].self, forKey: .ownMs)
+        }
     }
 
-    public static let delayStepMs = 150.0
+    /// When a key lights up. `growing`: at once at first and after a slip, then 300 ms later after each clean try. On new keys that is nearly
+    /// always before an answer from memory could come. `own`: a new key lights at once twice, to show where it is, and once after a
+    /// slip; otherwise the light waits half as long again as the key usually takes, so a far key gets longer by itself.
+    public enum LightRule: String, Codable, Sendable { case growing, own }
+
+    static let showings = 2, ownKept = 8, ownEnough = 2
+    static let ownShare = 1.5, ownUnknownMs = 1700.0, ownRange = 1000.0 ... 3000.0
+
+    /// The wait under `own` for something already shown. Only tries at the person's own pace count toward it (see Run.press), so waiting for
+    /// the light can never make the wait longer.
+    static func ownWait(_ p: Progress) -> Double {
+        guard let own = p.ownMs, own.count >= ownEnough else { return ownUnknownMs }
+        return min(max(ownShare * own.sorted()[own.count / 2], ownRange.lowerBound), ownRange.upperBound)
+    }
+
+    public static let delayStepMs = 300.0
     public static let delayMaxMs = 1500.0
     /// Cold recall: the first try of a day lights only after this long, or after a wrong key.
     public static let coldGlowMs = 3000.0
     public static let warmUpSeconds = 60.0
     public static let setSeconds = 360.0
-    /// The next stage opens when every item of the current one is pressed before its glow at least this often.
-    public static let unlockShare = 0.5
+    /// A try counts toward knowing an item only when its glow waited at least this long, or it went wrong: nobody
+    /// beats a glow that comes at once.
+    public static let chanceMs = 600.0
+    /// An item is learned when at least this many of its latest chances were clean and before the glow.
+    public static let learnedOf = (enough: 3, latest: 4)
+    /// The measured block takes this many items at most, so practice always gets its share of the set.
+    public static let measuredItems = 12
 
-    /// The delay after a try: longer after a clean try made before the glow, back to nothing after a wrong key.
-    public static func nextDelay(_ delayMs: Double, beforeGlow: Bool, wrong: Bool) -> Double {
-        if wrong { return 0 }
-        return beforeGlow ? min(delayMs + delayStepMs, delayMaxMs) : delayMs
+    /// The delay after a try: longer after every clean one, so the next is a little more from memory, and back to
+    /// nothing after a wrong key.
+    public static func nextDelay(_ delayMs: Double, wrong: Bool) -> Double {
+        wrong ? 0 : min(delayMs + delayStepMs, delayMaxMs)
     }
 
-    /// An item is learned once tried at least three times and typed before its glow at least `unlockShare` of them.
-    public static func learned(_ p: Progress?) -> Bool {
-        guard let p, p.tries >= 3 else { return false }
-        return Double(p.beforeGlow) / Double(p.tries) >= unlockShare
+    public static func learned(_ p: Progress?) -> Bool { (p?.recent.filter { $0 }.count ?? 0) >= learnedOf.enough }
+
+    /// Where the letters that have been learned sit: single letters only, so new keys, numbers and marks always show.
+    public static func knownLetters(_ items: [Item], progress: [String: Progress]) -> Set<String> {
+        Set(items.filter { $0.word == nil && $0.prompt.count == 1 && $0.prompt.first!.isLetter && learned(progress[$0.id]) }.flatMap(\.keys))
     }
 
-    /// The stages open now: the first, and each one after a stage whose items are all learned well enough.
+    /// The stages open now: the first, and each one after a stage whose items are all learned. A stage once worked on
+    /// stays open: a slip on an old key brings the key back in practice, not the whole level.
     public static func openStages(_ stages: [Stage], progress: [String: Progress]) -> Int {
-        var open = 1
-        for stage in stages.dropLast() {
-            guard stage.items.allSatisfy({ learned(progress[$0.id]) }) else { break }
-            open += 1
-        }
-        return min(open, stages.count)
+        let learnedInRow = stages.prefix { $0.items.allSatisfy { learned(progress[$0.id]) } }.count
+        let begun = (stages.lastIndex { $0.items.contains { progress[$0.id] != nil } } ?? 0) + 1
+        return min(max(learnedInRow + 1, begun), stages.count)
     }
 
     /// One try's outcome.
@@ -109,7 +155,7 @@ public enum Lessons {
         public var doneMacMs: Double
         /// From showing the item to its last key.
         public var ms: Double
-        /// Whether the first key went down before the glow.
+        /// Whether every key went down before its glow, with none wrong.
         public var beforeGlow: Bool
         public var wrong: [String]
         public var cold: Bool
@@ -123,10 +169,19 @@ public enum Lessons {
         /// The keys actually pressed for it, in order. Differs from the item's keys when a same-label key was used,
         /// such as the pinky Shift for the thumb Shift, which shows the move to the thumb over time.
         public var pressed: [String]?
+        /// How long the light waited, and by which rule. nil in tries from before it was kept.
+        public var waitMs: Double?
+        public var light: LightRule?
+        /// When its first key went down, right or wrong: a word's speed is taken from there, as a sentence's is in the typing test.
+        public var firstMacMs: Double?
+        /// The keys that were missed: what was wanted at each slip, but not at what was typed on after it.
+        public var missed: [String]?
+        /// Its key was lit from the start: shown, not asked. Such a try counts for nothing but having been shown.
+        public var taught: Bool?
     }
 
-    /// A set: warm-up, a fixed measured block (every open item once, in order), then practice weighted toward items
-    /// that were slow or wrong.
+    /// A set: warm-up, a measured block (open items once each, shuffled), then practice weighted toward items that
+    /// were slow or wrong.
     public struct Run: Sendable {
         public private(set) var items: [Item]
         public private(set) var progress: [String: Progress]
@@ -134,26 +189,45 @@ public enum Lessons {
         public private(set) var current: Item?
         public private(set) var shownAt = 0.0
         public private(set) var glowAt = 0.0
+        private var wait = 0.0
         public private(set) var cold = false
         public private(set) var block = "warm-up"
         public private(set) var done = false
         /// Items whose clean time beat their earlier best this set, with the new time, in order.
         public private(set) var newBests: [(id: String, ms: Double)] = []
-        private var typed = 0
+        /// How many of the current item's keys are down so far.
+        public private(set) var typed = 0
         private var pressed: [String] = []
         private let sameAs: [String: Set<String>]
+        private let eraseKey: String?
+        private let habits: Set<String>
+        private let light: LightRule
+        /// The longest wait for a key in the try so far, and when the last one came.
+        private var longestMs = 0.0
+        private var lastKeyAt = 0.0
         private var wrong: [String] = []
-        private var firstKeyAt: Double?
-        private var measureQueue: [Item]
+        /// Wrong keys in the word so far, still to erase.
+        public private(set) var extra: [String] = []
+        private var missed: [String] = []
+        private var firstAt: Double?
+        /// The wrong key just pressed, until the right one or Backspace follows it.
+        public private(set) var slipped: String?
+        private var aided = false
+        private var measureQueue: [Item]?
         private let startedAt: Double
         private let today: String
 
         /// `sameAs` lists, per key, the other keys with the same label: pressing one of them counts as the key.
-        public init(items: [Item], progress: [String: Progress], at: Double, today: String, sameAs: [String: Set<String>] = [:]) {
+        /// `eraseKey` is Backspace. In a word a slip stays until it is erased, as in any text; a single key's slip is not
+        /// kept, and reaching for Backspace after it is not another slip. `habits` are items another finger is used to (FingerReview).
+        public init(items: [Item], progress: [String: Progress], at: Double, today: String, sameAs: [String: Set<String>] = [:],
+                    eraseKey: String? = nil, habits: Set<String> = [], light: LightRule = .growing) {
+            self.light = light
+            self.eraseKey = eraseKey
+            self.habits = habits
             self.items = items
             self.sameAs = sameAs
             self.progress = progress
-            measureQueue = items
             startedAt = at
             self.today = today
             if items.isEmpty { done = true }
@@ -164,53 +238,120 @@ public enum Lessons {
             guard !done else { return }
             let elapsed = (at - startedAt) / 1000
             if elapsed >= setSeconds { done = true; current = nil; return }
+            // Never the same item twice in a row: the screen would not change, so nobody could tell it was asked again.
+            let others = items.filter { $0.id != trials.last?.item }
+            let fresh = others.isEmpty ? items : others
             let item: Item
             if elapsed < warmUpSeconds {
                 block = "warm-up"
-                item = items.randomElement(using: &random)!
-            } else if !measureQueue.isEmpty {
+                item = fresh.randomElement(using: &random)!
+            } else if case var queue = measureQueue ?? Array(items.shuffled(using: &random).prefix(measuredItems)), !queue.isEmpty {
                 block = "measure"
-                item = measureQueue.removeFirst()
+                item = queue.remove(at: queue.firstIndex { $0.id != trials.last?.item } ?? 0)
+                measureQueue = queue
             } else {
                 block = "practice"
-                item = Self.weighted(items, trials: trials, using: &random)
+                item = Self.weighted(fresh, trials: trials, progress: progress, habits: habits, using: &random)
             }
             current = item
             typed = 0
             pressed = []
             wrong = []
-            firstKeyAt = nil
+            missed = []
+            firstAt = nil
+            extra = []
+            slipped = nil
+            aided = false
             shownAt = at
             let p = progress[item.id] ?? Progress()
             cold = p.lastDay != today
-            glowAt = at + (cold ? coldGlowMs : p.delayMs)
+            if light == .own {
+                // Anything tried before this was kept has been shown long since.
+                let met = p.met ?? (p.lastDay == nil ? 0 : showings)
+                let show = item.word == nil && (met < showings || p.slippedLast == true)
+                cold = cold && met > 0
+                wait = show ? 0 : cold ? coldGlowMs : ownWait(p)
+            } else {
+                wait = cold ? coldGlowMs : p.delayMs
+            }
+            longestMs = 0
+            lastKeyAt = at
+            glowAt = at + wait
         }
 
+        /// How much of the set's time had gone when the item came up, 0 to 1: it moves once per item, never while typing one.
+        public var share: Double { min(1, max(0, (shownAt - startedAt) / 1000 / setSeconds)) }
+
         public func glowing(at: Double) -> Bool { current != nil && at >= glowAt }
-        /// The key wanted next.
-        public var wantedKey: String? { current.flatMap { typed < $0.keys.count ? $0.keys[typed] : nil } }
+        /// The key wanted next: Backspace while a word has a slip to erase.
+        public var wantedKey: String? {
+            extra.isEmpty ? current.flatMap { typed < $0.keys.count ? $0.keys[typed] : nil } : eraseKey
+        }
 
         /// A key went down. Returns true when it finished the item.
         public mutating func press(_ key: String, at: Double) -> Bool {
             guard let item = current, let wanted = wantedKey else { return false }
+            firstAt = firstAt ?? at
+            if item.word != nil, let eraseKey {
+                if key == eraseKey {
+                    // The light was seen, whatever is erased after it.
+                    if at >= glowAt { aided = true }
+                    if extra.isEmpty {
+                        // Nothing wrong to erase: it takes a right letter, as it would in any text.
+                        if typed > 0 { typed -= 1; pressed.removeLast() }
+                    } else {
+                        extra.removeLast()
+                    }
+                    slipped = nil
+                    glowAt = wrong.isEmpty ? at + wait : at
+                    return false
+                }
+                if !extra.isEmpty || key != wanted && sameAs[wanted]?.contains(key) != true {
+                    extra.append(key)
+                    // Typing on after a slip is not having noticed it: Backspace was not missed, nor the letter again.
+                    if extra.count == 1 { missed.append(wanted) }
+                    wrong.append(key)
+                    slipped = key
+                    glowAt = min(glowAt, at)
+                    return false
+                }
+            }
             guard key == wanted || sameAs[wanted]?.contains(key) == true else {
+                if key == eraseKey, !wrong.isEmpty {
+                    slipped = nil
+                    return false
+                }
                 wrong.append(key)
+                missed.append(wanted)
+                slipped = key
                 glowAt = min(glowAt, at)  // light it now
                 return false
             }
-            if typed == 0 { firstKeyAt = at }
+            slipped = nil
+            if at >= glowAt { aided = true }
+            longestMs = max(longestMs, at - lastKeyAt)
+            lastKeyAt = at
             pressed.append(key)
             typed += 1
-            guard typed == item.keys.count else { return false }
-            let beforeGlow = (firstKeyAt ?? at) < glowAt && wrong.isEmpty
+            guard typed == item.keys.count else {
+                glowAt = at + wait  // each key of a word gets its own wait
+                return false
+            }
+            // The pinky Shift types a Shift, but it does not show that the thumb one is known.
+            let meant = pressed == item.keys
+            let beforeGlow = !aided && wrong.isEmpty
             trials.append(Trial(item: item.id, shownMacMs: shownAt, doneMacMs: at, ms: at - shownAt, beforeGlow: beforeGlow,
-                                wrong: wrong, cold: cold, block: block, pressed: pressed))
+                                wrong: wrong, cold: cold, block: block, pressed: pressed, waitMs: wait, light: light,
+                                firstMacMs: firstAt, missed: missed, taught: wait == 0))
             var p = progress[item.id] ?? Progress()
-            p.tries += 1
-            if beforeGlow { p.beforeGlow += 1 }
+            if meant, wait > 0, wait >= chanceMs || !wrong.isEmpty { p.recent = (p.recent + [beforeGlow]).suffix(learnedOf.latest) }
+            // His own pace: from memory, or with the light there from the start. A try that waited for the light says how long the light took.
+            if wrong.isEmpty, beforeGlow || wait == 0 { p.ownMs = ((p.ownMs ?? []) + [longestMs]).suffix(ownKept) }
+            p.met = (p.met ?? (p.lastDay == nil ? 0 : showings)) + 1
+            p.slippedLast = !wrong.isEmpty
             p.lastDay = today
-            p.delayMs = nextDelay(p.delayMs, beforeGlow: beforeGlow, wrong: !wrong.isEmpty)
-            if wrong.isEmpty {
+            p.delayMs = nextDelay(p.delayMs, wrong: !wrong.isEmpty)
+            if wrong.isEmpty, wait > 0 {
                 let ms = at - shownAt
                 if let best = p.bestMs, ms < best { newBests.append((item.id, ms)) }
                 if ms < (p.bestMs ?? .infinity) { p.bestMs = ms }
@@ -220,15 +361,19 @@ public enum Lessons {
             return true
         }
 
-        /// Practice picks slow or wrong items more often: weight is the item's median time over the set's, doubled
-        /// after a wrong key, and at least 1.
-        static func weighted(_ items: [Item], trials: [Trial], using random: inout some RandomNumberGenerator) -> Item {
+        /// Practice picks slow or wrong items more often: weight is the item's median time per key over the set's, doubled
+        /// after a wrong key and again where another finger is used to the key, and at least 1. A learned item comes up a quarter as often, so new ones get the time.
+        static func weighted(_ items: [Item], trials: [Trial], progress: [String: Progress] = [:], habits: Set<String> = [],
+                             using random: inout some RandomNumberGenerator) -> Item {
             func median(_ values: [Double]) -> Double? { values.isEmpty ? nil : values.sorted()[values.count / 2] }
-            let overall = median(trials.map(\.ms)) ?? 1
+            let length = Dictionary(items.map { ($0.id, Double(max(1, $0.keys.count))) }, uniquingKeysWith: { $1 })
+            let overall = median(trials.compactMap { trial in length[trial.item].map { trial.ms / $0 } }) ?? 1
             let weights = items.map { item -> Double in
                 let mine = trials.filter { $0.item == item.id }
-                var weight = max(1, (median(mine.map(\.ms)) ?? overall) / overall)
+                var weight = max(1, (median(mine.map { $0.ms / (length[$0.item] ?? 1) }) ?? overall) / overall)
                 if mine.contains(where: { !$0.wrong.isEmpty }) { weight *= 2 }
+                if habits.contains(item.id) { weight *= 2 }
+                if learned(progress[item.id]) { weight /= 4 }
                 return weight
             }
             var pick = Double.random(in: 0 ..< weights.reduce(0, +), using: &random)

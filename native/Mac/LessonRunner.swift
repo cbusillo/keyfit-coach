@@ -52,27 +52,41 @@ extension Station {
     }
 
     func loadLessonProgress() -> [String: Lessons.Progress] {
-        (try? JSONDecoder().decode([String: Lessons.Progress].self, from: Data(contentsOf: lessonProgressURL))) ?? [:]
+        guard let data = try? Data(contentsOf: lessonProgressURL) else { return [:] }
+        if let progress = try? JSONDecoder().decode([String: Lessons.Progress].self, from: data) { return progress }
+        // Kept beside the new one, which the next save writes in its place.
+        try? data.write(to: lessonProgressURL.deletingPathExtension().appendingPathExtension("unreadable.json"))
+        return [:]
     }
 
     /// keyfit://lesson/start, lesson/stop: a set of about six minutes over the stages open now.
     func startLesson() {
-        guard thumbRun == nil, lessonRun == nil else { return }
+        guard thumbRun == nil, !busy else { return }
+        closeLightTest()
+        typingResult = nil
+        holdResult = ""
+        (arrowResult, asksComfort) = ("", nil)
         let stages = lessonStages
         guard !stages.isEmpty, liveKeymap != nil else {
             notice = "Lessons need the keyboard's keymap and drawing: is the keyboard plugged in, and the firmware folder set?"
             return
         }
+        lessonID = String(Int(Self.nowMs))
+        lessonReview = nil
+        stoppedEarly = false
+        rememberBeforeLesson()
         let progress = loadLessonProgress()
         lessonStartProgress = progress
-        lessonCallout = ""
+        looksDown = LooksDown()
+        clearFingerLog()
         refreshLessonLevel(progress)
         let open = Lessons.openStages(stages, progress: progress)
         let items = stages.prefix(open).flatMap(\.items)
         let day = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate])
-        lessonRun = Lessons.Run(items: items, progress: progress, at: Self.nowMs, today: day, sameAs: lessonSameKeys())
+        lessonRun = Lessons.Run(items: items, progress: progress, at: Self.nowMs, today: day, sameAs: lessonSameKeys(),
+                                eraseKey: lessonPosition("Bksp"), habits: Set(oldKeyboardHabits.map { "key \($0)" }), light: lessonLight)
         lessonStageNames = stages.prefix(open).map(\.name)
-        recorder?.note("lessonStart", ["stages": lessonStageNames, "items": items.count])
+        recorder?.note("lessonStart", ["stages": lessonStageNames, "items": items.count, "light": lessonLight.rawValue])
         nextLessonItem()
         Task { await lessonClock() }
     }
@@ -82,7 +96,10 @@ extension Station {
         recorder?.note("lessonStop", ["tries": run.trials.count])
         saveLessonProgress(run.progress)
         lessonRun = nil
-        lessonStep = endLessonSet(run)
+        lessonStep = ""
+        // Stopped before the first try: there is nothing to show, and the last lesson's speed is not this one's.
+        lessonResult = run.trials.isEmpty ? nil : endLessonSet(run)
+        stoppedEarly = !run.trials.isEmpty && !Lessons.measured(run)
         targetColors = [:]
         setTargets([])
     }
@@ -90,12 +107,14 @@ extension Station {
     private func nextLessonItem() {
         var random = SystemRandomNumberGenerator()
         lessonRun?.next(at: Self.nowMs, using: &random)
+        showLean()
         showLessonStep()
     }
 
     /// A key went down while a lesson runs.
     func lessonKey(_ key: String, at: Double) {
         guard lessonRun != nil else { return }
+        logFinger(key, at: at)
         let before = lessonRun!.trials.count
         let finished = lessonRun!.press(key, at: at)
         if finished, var trial = lessonRun!.trials.last, lessonRun!.trials.count > before {
@@ -104,14 +123,10 @@ extension Station {
                 trial.finger = parts.count == 2 ? wiring?.finger(row: parts[0], col: parts[1]).map { "\($0)" } : nil
             }
             // The headset's call for the first key comes a little after the press; save the try once it can have.
+            let recording = recorder, lesson = lessonID
             Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(KeyboardPlacement.handLagMs + 500))
-                self?.saveWithFinger(trial)
-            }
-            if let best = lessonRun!.newBests.last, best.id == trial.item {
-                lessonCallout = "New best: \(prompt(trial.item)) in \(Int(best.ms)) ms"
-            } else {
-                lessonCallout = ""
+                self?.saveWithFinger(trial, lesson: lesson, in: recording)
             }
             saveLessonProgress(lessonRun!.progress)
             nextLessonItem()
@@ -128,11 +143,23 @@ extension Station {
         }
         if lessonRun?.done == true {
             let run = lessonRun!
-            saveLessonProgress(run.progress)
-            lessonStep = "Set done. " + endLessonSet(run)
+            // Over from here, so Stop cannot count it twice; nothing else starts until the hands at the last presses are in.
+            finishing = true
             lessonRun = nil
+            saveLessonProgress(run.progress)
+            lessonStep = ""
+            lessonResult = endLessonSet(run)
             targetColors = [:]
             setTargets([])
+            try? await Task.sleep(for: .milliseconds(KeyboardPlacement.handLagMs + 500))
+            let presses = takeFingerLog(), lesson = lessonID
+            // Beside whatever comes next; it joins the result if that is still up.
+            lessonReview = Task { [weak self] in
+                guard let self, let fingers = await reviewFingers(presses, spots: splitSpots, halves: true, of: "lesson", lesson: lesson), !fingers.wrongFingers.isEmpty,
+                      lessonID == lesson else { return }
+                lessonResult?.details.append("Other finger: " + fingers.wrongFingers.joined(separator: "; "))
+            }
+            finishing = false
         }
     }
 
@@ -140,38 +167,47 @@ extension Station {
         lessonRun?.items.first { $0.id == id }?.prompt ?? lessonStages.flatMap(\.items).first { $0.id == id }?.prompt ?? id
     }
 
-    /// Ends the game side of a set: the streak counts the day once the measured block is through, the score is kept
-    /// for the next set to beat, and the line names what improved. A stopped set loses nothing.
-    private func endLessonSet(_ run: Lessons.Run) -> String {
+    private var lessonSpeedsURL: URL { sessionsRoot.appendingPathComponent("lesson-speeds.jsonl") }
+
+    /// Ends a set: once it is through its measured block it counts, for the streak, the day's plan and the graph. A stopped one loses nothing.
+    private func endLessonSet(_ run: Lessons.Run) -> Lessons.Result {
         var record = loadLessonRecord()
-        let score = Lessons.score(run.trials)
         let stages = lessonStages
         let wasOpen = Lessons.openStages(stages, progress: lessonStartProgress)
         let nowOpen = Lessons.openStages(stages, progress: run.progress)
         let learned = run.items.filter { !Lessons.learned(lessonStartProgress[$0.id]) && Lessons.learned(run.progress[$0.id]) }
-        let line = Lessons.improved(score: score, record: record, newBests: run.newBests, newlyLearned: learned.map(\.id),
-                                    levelUp: nowOpen > wasOpen ? stages[nowOpen - 1].name : nil, prompt: prompt)
-        if Lessons.measured(run), let score {
-            let day = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate])
-            record.count(day: day)
-            record.lastScore = score
-            record.bestScore = max(record.bestScore ?? score, score)
-            saveLessonRecord(record)
+        var speeds = ((try? String(contentsOf: lessonSpeedsURL, encoding: .utf8)) ?? "").split(separator: "\n")
+            .compactMap { try? JSONDecoder().decode(Lessons.Speed.self, from: Data($0.utf8)) }
+        if let accuracy = Lessons.accuracy(run.trials) {
+            let speed = Lessons.Speed(session: recorder?.folder.lastPathComponent, endedMs: Self.nowMs, wpm: Lessons.wordsPerMinute(run.trials), accuracy: accuracy)
+            speeds.append(speed)
+            if Lessons.measured(run) {
+                record.count(day: ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate]))
+                record.finishedMs = (record.finishedMs ?? []).suffix(20) + [Self.nowMs]
+                saveLessonRecord(record)
+                if let data = try? JSONEncoder().encode(speed), var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    fields["lesson"] = lessonID
+                    append(fields, to: lessonSpeedsURL.lastPathComponent)
+                }
+            }
         }
-        recorder?.note("lessonSet", ["score": score ?? NSNull(), "line": line, "streak": record.streakDays])
-        lessonCallout = ""
+        var result = Lessons.result(run.trials, speeds: Array(speeds.suffix(40)), goal: logiSpeed, newBests: run.newBests, newlyLearned: learned.map(\.id),
+                                    levelUp: nowOpen > wasOpen ? stages[nowOpen - 1].name : nil, prompt: prompt)
+        if let seat = endSeatLesson(counts: Lessons.measured(run)) { (result.headOver, result.headOverBefore) = (seat.now, seat.before) }
+        result.lookedDown = looksDown.times
+        // Said afterward: the keys that have a thumb key of their own, pressed with the other.
+        let other = Dictionary(grouping: run.trials.filter { trial in trial.pressed != run.items.first { $0.id == trial.item }?.keys && trial.pressed != nil }, by: \.item)
+        if !other.isEmpty { result.details.append("Not the thumb key: " + other.sorted { $0.key < $1.key }.map { "\(prompt($0.key)) \($0.value.count)" }.joined(separator: ", ")) }
+        recorder?.note("lessonSet", ["wpm": speeds.last?.wpm ?? NSNull(), "accuracy": speeds.last?.accuracy ?? NSNull(), "details": result.details, "lookedDown": result.lookedDown ?? NSNull(), "streak": record.streakDays])
         refreshLessonLevel(run.progress)
-        return line
+        return result
     }
 
     /// The screen and LEDs: the item to type, and once its glow is due, its next key lit in the finger's colour.
     func showLessonStep() {
         guard let run = lessonRun, let item = run.current else { return }
-        let block = run.block == "warm-up" ? "Warm-up" : run.block == "measure" ? "Measured" : "Practice"
-        let score = Lessons.score(run.trials).map { "Score \($0)" }
-        let extras = [lessonCallout.isEmpty ? nil : lessonCallout, score].compactMap { $0 }.joined(separator: ". ")
-        lessonStep = "Rest both hands on the home row. Type: \(item.prompt)   (\(block)\(run.cold ? ", first try today: no glow for 3 s" : ""))"
-            + (extras.isEmpty ? "" : "\n" + extras)
+        // What to type is at the top and nothing else is said while typing; a slip shows in red right there.
+        lessonStep = ""
         guard let key = run.wantedKey, run.glowing(at: Self.nowMs) else {
             targetColors = [:]
             setTargets([])
@@ -189,29 +225,27 @@ extension Station {
         try? encoder.encode(progress).write(to: lessonProgressURL, options: [.atomic])
     }
 
-    /// Fills in the finger the headset saw press the try's first key, then saves the try. A confident mismatch
-    /// becomes a gentle note (Lessons.fingerNote), never a miss.
-    private func saveWithFinger(_ trial: Lessons.Trial) {
+    /// Fills in the finger the headset saw press the try's first key, then saves the try. Nothing is said of it while
+    /// typing: these calls were often wrong, and the review after the lesson, from all presses together, was not.
+    private func saveWithFinger(_ trial: Lessons.Trial, lesson: String, in recording: SessionRecorder?) {
         var trial = trial
-        let first = trial.pressed?.first ?? lessonRun?.items.first(where: { $0.id == trial.item })?.keys.first
+        let first = trial.pressed?.first
         if let first, let seen = recentFingers.last(where: {
             $0.call.key == first && $0.macMs >= trial.shownMacMs - 50 && $0.macMs <= trial.doneMacMs + 50
         }) {
             trial.fingerSeen = "\(seen.call.finger)"
             trial.fingerConfidence = seen.call.confidence
         }
-        saveLessonTrial(trial)
-        if lessonRun != nil, let note = Lessons.fingerNote(trial) {
-            lessonCallout = note
-            showLessonStep()
-        }
+        saveLessonTrial(trial, lesson: lesson, in: recording)
     }
 
-    private func saveLessonTrial(_ trial: Lessons.Trial) {
+    private func saveLessonTrial(_ trial: Lessons.Trial, lesson: String, in recording: SessionRecorder?) {
         guard let data = try? JSONEncoder().encode(trial),
               var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-        fields["session"] = recorder?.folder.lastPathComponent ?? NSNull()
-        recorder?.note("lessonTrial", fields)
+        fields["session"] = recording?.folder.lastPathComponent ?? NSNull()
+        fields["lesson"] = lesson
+        fields["blanks"] = blanksKnown
+        recording?.note("lessonTrial", fields)
         guard let line = try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys]) else { return }
         let url = sessionsRoot.appendingPathComponent("lesson-runs.jsonl")
         if !FileManager.default.fileExists(atPath: url.path) { FileManager.default.createFile(atPath: url.path, contents: nil) }
@@ -225,23 +259,18 @@ extension Station {
 
 /// The lesson's controls, its line, and per item how often it was typed before the glow.
 struct LessonView: View {
-    let station: Station
+    @Bindable var station: Station
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Typing lesson").font(.headline)
-                if station.lessonRun == nil {
-                    Button("Start a set (about 6 minutes)") { station.startLesson() }.disabled(station.thumbRun != nil)
-                } else {
-                    Button("Stop") { station.stopLesson() }
-                }
                 if !station.lessonStageNames.isEmpty {
                     Text("Open: " + station.lessonStageNames.joined(separator: ", ")).foregroundStyle(.secondary)
                 }
             }
+            Toggle("Leave letters I know blank until I pause", isOn: $station.blanksKnown)
             if !station.lessonLevel.isEmpty { Text(station.lessonLevel).foregroundStyle(.secondary) }
-            if !station.lessonStep.isEmpty { Text(station.lessonStep).font(.title3) }
         }
         .task(id: station.liveKeymap != nil && station.drawing != nil) { station.refreshLessonLevel() }
     }

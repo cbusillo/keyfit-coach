@@ -26,6 +26,11 @@ extension Station {
             notice = "The thumb test needs the keyboard drawing: set the firmware folder with keyfit://settings?firmware=<keyfit-coach checkout>."
             return
         }
+        guard !busy, activityTask == nil else { return }
+        if thumbRun != nil { stopThumbTest() }
+        typingResult = nil
+        holdResult = ""
+        (arrowResult, asksComfort) = ("", nil)
         var random = SystemRandomNumberGenerator()
         let plan = ThumbTest.plan(thumbTargets, rounds: rounds, using: &random)
         let layout = liveKeymap.map { keymap in
@@ -34,7 +39,7 @@ extension Station {
         } ?? "unknown"
         thumbInfo = ThumbRunInfo(run: ISO8601DateFormatter().string(from: Date()), purpose: purpose, note: note, layout: layout)
         thumbRun = ThumbTest.Run(plan: plan)
-        thumbFrames = [:]
+        for row in rows { row.recent.forget() }
         thumbWait = Double.random(in: ThumbTest.waitRange)
         recorder?.note("thumbStart", ["run": thumbInfo?.run ?? "", "purpose": purpose, "note": note, "layout": layout, "trials": plan.count])
         showThumbStep()
@@ -104,41 +109,26 @@ extension Station {
             thumbStep = ThumbTest.summary(of: run.trials, all: thumbResults())
             return
         }
-        let start = "Rest your \(target.side.rawValue) thumb on the ball, and nudge it to start."
+        // The key says when: dim to wait, bright to press. Only the ball that starts a try is not on the picture, so it is said until that thumb has done one.
+        thumbStep = ""
         switch run.phase {
-        case let .arm(tooSoon):
+        case .arm:
             setTargets([])
             dimTargets = [target.key]
-            thumbStep = (tooSoon ? "Too soon: wait for the key to turn bright. " : "") + start
+            if !run.trials.contains(where: { $0.target.side == target.side }) { thumbStep = "Nudge the ball with your \(target.side.rawValue) thumb." }
         case .wait:
             setTargets([])
             dimTargets = [target.key]
-            thumbStep = "Get ready: press the orange key when it turns bright."
         case .go:
             dimTargets = []
             setTargets([target.key])
-            thumbStep = "Press it now."
         case .done:
             break
-        }
-        thumbStep += "  (\(run.index + 1) of \(run.plan.count))"
-    }
-
-    /// Keeps the headset's hands for the running test: the last 10 seconds of each side.
-    func keepThumbFrames(_ frame: FrameRecord, offsetMs: Double) {
-        guard thumbRun != nil else { return }
-        let macMs = frame.wallMs - offsetMs
-        for hand in frame.hands ?? [] {
-            guard let side = hand.side, let world = hand.world else { continue }
-            var kept = thumbFrames[side, default: []]
-            kept.removeAll { $0.macMs < macMs - 10000 }
-            kept.append(ThumbHands.Frame(macMs: macMs, points: world, guessed: hand.inferred ?? []))
-            thumbFrames[side] = kept
         }
     }
 
     private func saveThumbHands(_ trial: ThumbTest.Trial, run: String) {
-        let frames = thumbFrames[trial.target.side] ?? []
+        let frames = headsetFrames(trial.target.side)
         guard let go = ThumbHands.frame(in: frames, at: trial.goMacMs), let press = ThumbHands.frame(in: frames, at: trial.pressMacMs),
               let data = try? JSONEncoder().encode(ThumbHands.measure(run: run, key: trial.target.key, pressMacMs: trial.pressMacMs, atGo: go, atPress: press)),
               let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -190,7 +180,10 @@ extension Station {
                   fields["purpose"] as? String == "measure",
                   layout == nil || fields["layout"] as? String == layout
             else { return nil }
-            return try? JSONDecoder().decode(ThumbTest.Trial.self, from: data)
+            guard var trial = try? JSONDecoder().decode(ThumbTest.Trial.self, from: data) else { return nil }
+            // The same key by where it is: its place in the matrix can change, as Tab's did on December 26.
+            if let now = drawing?.keys.first(where: { $0.side == trial.target.side && $0.angle == trial.target.angle }) { trial.target.key = now.id }
+            return trial
         }
     }
 }
@@ -214,9 +207,6 @@ struct ThumbTestView: View {
                 }
             }
             if !station.thumbStep.isEmpty { Text(station.thumbStep).font(.title3) }
-            if station.keysHeld {
-                Label("Practice mode: keys go only to the tutor", systemImage: "lock.fill").foregroundStyle(.orange)
-            }
             ThumbResultsView(station: station)
         }
     }

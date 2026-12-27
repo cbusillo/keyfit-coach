@@ -1,5 +1,5 @@
 # Writes the keymaps block of firmware/thumbfit/keymaps/thumbfit/keymap.c and firmware/matrix.json from the
-# matrix measured on Dec 4 2026. Usage: uv run firmware/tools/gen_keymap.py
+# matrix measured on Dec 4 2026, and firmware/leds.json, each key's LED. Usage: uv run firmware/tools/gen_keymap.py
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -7,6 +7,7 @@ from pathlib import Path
 FIRMWARE = Path(__file__).resolve().parents[1]
 KEYMAP_C = FIRMWARE / "thumbfit/keymaps/thumbfit/keymap.c"
 MATRIX_JSON = FIRMWARE / "matrix.json"
+LEDS_JSON = FIRMWARE / "leds.json"
 MATRIX_ROWS, MATRIX_COLS = 14, 7
 THUMB_ANGLES = [10, 310, 260, 210, 160, 110]
 NO_KEY, SAME_AS_BELOW = "XXXX", "____"
@@ -23,7 +24,10 @@ class HalfWiring:
 WIRING = {
     "right": HalfWiring(finger_rows=[12, 11, 10, 9], finger_cols=[1, 2, 3, 4, 5, 6], thumbs=[(13, col) for col in range(6)]),
     "left": HalfWiring(
-        finger_rows=[5, 4, 3, 2], finger_cols=[5, 4, 3, 2, 1, 0], thumbs=[(5, 6)] + [(6, col) for col in [4, 3, 2, 1, 0]]
+        # Moved to free places on Dec 26 2026: the 10 degree key (Space) from (5, 6), the 310 degree key (Tab) from (6, 4).
+        finger_rows=[5, 4, 3, 2],
+        finger_cols=[5, 4, 3, 2, 1, 0],
+        thumbs=[(0, 6)] + [(6, col) for col in [5, 3, 2, 1, 0]],
     ),
 }
 
@@ -137,7 +141,8 @@ def mouse_layer() -> Grid:
             ["SNIPE", "MS_BTN1", "MS_BTN2", "MS_BTN3", "DRAG_SCROLL", None],
             SIX_BLANKS,
         ],
-        ["MS_BTN1", None, None, None, None, None],
+        # Backspace right after a click has to be Backspace: J clicks.
+        SIX_BLANKS,
     )
     return grid
 
@@ -169,7 +174,7 @@ def keymaps_block() -> str:
         + layer_block(
             "_MOUSE",
             mouse_layer(),
-            "on by itself while the ball moves: J K L click, ; scrolls, H precision, U slower, I faster; thumb below M clicks",
+            "on by itself while the ball moves: J K L click, ; scrolls, H precision, U slower, I faster; thumb keys as below",
         )
         + "};\n\n"
     )
@@ -195,6 +200,23 @@ def write_matrix() -> None:
     MATRIX_JSON.write_text(json.dumps(matrix, indent=1) + "\n")
 
 
+def led_of(row: int, col: int) -> int:
+    """v1's boards wire each LED in the order of its switch: down the six rows of each column, then along the last row.
+
+    The camera found all 60 keys' LEDs there on Dec 6 2026. Another board design needs its own rule.
+    """
+    half, row_in_half = divmod(row, 7)
+    return half * 49 + (6 * col + row_in_half if row_in_half < 6 else 42 + col)
+
+
+def write_leds() -> None:
+    keys = [
+        key for wiring in WIRING.values() for key in [(r, c) for r in wiring.finger_rows for c in wiring.finger_cols] + wiring.thumbs
+    ]
+    LEDS_JSON.write_text(json.dumps({f"{row},{col}": led_of(row, col) for row, col in keys}, indent=2, sort_keys=True) + "\n")
+
+
 if __name__ == "__main__":
     write_keymap()
+    write_leds()
     write_matrix()

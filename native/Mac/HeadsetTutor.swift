@@ -10,28 +10,31 @@ extension Station {
     /// name stays put: the thumb keys are layer keys, and on December 7 every press turned the whole drawing's
     /// labels over to another layer and back.
     var screen: TutorScreen {
-        let testing = (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil
-        let layer = testing ? 0 : currentLayer
+        let layer = drilling ? 0 : currentLayer
         var labels: [String: String] = [:]
-        for key in drawing?.keys ?? [] {
+        let blank = blankKeys
+        for key in drawing?.keys ?? [] where !blank.contains(key.id) {
             let label = targetLabels[key.id] ?? label(row: key.row, col: key.col, layer: layer)
             if !label.isEmpty { labels[key.id] = label }
         }
-        let layers = ["Base", "Nav", "Sym", "Mouse"]
+        let layers = ["Nav", "Sym", "Mouse"], held = layer - 1
+        let tests: Activity.Tests? = thumbRun.map { $0.phase != .done } == true ? .reach : currentActivity?.tests
         return TutorScreen(
-            instruction: [lessonRun != nil || !lessonStep.isEmpty ? lessonStep : thumbStep, holdProblemDuringTest].compactMap { $0 }
-                .filter { !$0.isEmpty }.joined(separator: " "),
-            layer: layers.indices.contains(layer) ? layers[layer] + " layer" : "Layer \(layer)",
+            instruction: stopping ? "Keep holding Esc to stop." : [[activityNote, seatStep, wristStep, holdStep, arrowStep, typingStep, lessonStep, thumbStep].first { !$0.isEmpty }, holdProblemDuringTest].compactMap { $0 }
+                .filter { !$0.isEmpty }.joined(separator: " ").ifEmpty(keyboardConnected ? "" : "Plug in the keyboard."),
+            layer: layer == 0 ? "" : layers.indices.contains(held) ? layers[held] : "Layer \(layer)",
             targets: targets.sorted(), dimTargets: dimTargets.sorted(), otherTargets: otherTargets.sorted(),
-            pressed: pressedKeys.sorted(), labels: labels, running: thumbRun != nil || lessonRun != nil, keysHeld: keysHeld,
-            targetColors: targetColors.isEmpty ? nil : targetColors
-        )
+            pressed: pressedKeys.sorted(), labels: labels, running: lessonResult == nil && (thumbRun != nil || busy || activityTask != nil), keysHeld: keysHeld,
+            targetColors: targetColors.isEmpty ? nil : targetColors, typing: typingLine,
+            wrongKey: lessonRun?.slipped ?? holdRun?.slipped, prompt: introPrompt ?? seatPrompt ?? lessonPrompt ?? arrowPrompt, promptTyped: lessonTyped, bumps: ["F", "J"].compactMap(lessonPosition),
+            next: nextStep, wrists: wristPicture, progress: lessonRun?.share ?? arrowRun?.share ?? holdRun?.share ?? thumbRun.map { Double($0.index) / Double(max(1, $0.plan.count)) }, result: lessonResult, leaning: leanCue, seat: seatShown, chair: chairLean, canSetAside: canSetAside, asksToCount: canSetAside && stoppedEarly, promptWrong: lessonWrong, board: arrowBoard, asksComfort: asksComfort != nil
+        ).following(tests, urgent: stopping ? "Keep holding Esc to stop." : holdProblemDuringTest ?? [wristRun == nil ? "" : wristStep, thumbStep].first { !$0.isEmpty })
     }
 
     /// Said in the headset's line while a test runs without practice mode, since the person cannot see the Mac's
     /// window from inside the headset.
     var holdProblemDuringTest: String? {
-        guard (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil, !keysHeld else { return nil }
+        guard drilling, !keysHeld else { return nil }
         return practiceProblem
     }
 
@@ -63,7 +66,7 @@ extension Station {
     }
 
     /// The links a headset's controls may run: starting and stopping a recorded run. Anything else is refused.
-    static let headsetCommands: Set<String> = ["session/start", "session/stop", "thumb/start", "thumb/stop"]
+    static let headsetCommands: Set<String> = ["begin", "halt", "posture/show", "posture/confirm", "posture/skip", "lesson/setaside", "lesson/count", "arrows/comfort"]
 
     func runHeadsetCommand(_ text: String, from row: DeviceRow) {
         guard row.role == .headset, let url = URL(string: text), url.scheme == "keyfit",
@@ -73,11 +76,17 @@ extension Station {
             return
         }
         recorder?.note("headsetCommand", ["device": row.key.name, "url": text])
+        askedFromHeadset = true
         open(url)
+        askedFromHeadset = false
     }
 
     /// Every recorded session includes the headset's hands, so any run doubles as the worn comparison.
     func startHeadsets() {
         for row in headsets where row.camera?.running != true { start(row) }
     }
+}
+
+private extension String {
+    func ifEmpty(_ other: String) -> String { isEmpty ? other : self }
 }

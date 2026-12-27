@@ -30,7 +30,8 @@ public enum Link {
 
     /// TCP with TLS on a pre-shared key: only a peer holding this device's key can connect, and the stream is
     /// encrypted. Each device has its own key, named by its device ID.
-    public static func parameters(for key: LinkKey) -> NWParameters {
+    /// `direct` also allows Apple's device-to-device wireless.
+    public static func parameters(for key: LinkKey, direct: Bool = true) -> NWParameters {
         let tls = NWProtocolTLS.Options()
         let psk = HMAC<SHA256>.authenticationCode(for: Data(key.deviceID.utf8), using: SymmetricKey(data: key.secret))
         let pskData = Data(psk).withUnsafeBytes { DispatchData(bytes: $0) }
@@ -39,6 +40,9 @@ public enum Link {
         sec_protocol_options_append_tls_ciphersuite(
             tls.securityProtocolOptions, tls_ciphersuite_t(rawValue: UInt16(TLS_PSK_WITH_AES_128_GCM_SHA256))!
         )
+        // Every connection proves its key afresh: a resumed session was let in on an earlier one's, whatever key it brought.
+        sec_protocol_options_set_tls_resumption_enabled(tls.securityProtocolOptions, false)
+        sec_protocol_options_set_tls_tickets_enabled(tls.securityProtocolOptions, false)
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true
         tcp.enableKeepalive = true
@@ -47,7 +51,7 @@ public enum Link {
         tcp.keepaliveCount = 3
         tcp.connectionDropTime = 5
         let parameters = NWParameters(tls: tls, tcp: tcp)
-        parameters.includePeerToPeer = true
+        parameters.includePeerToPeer = direct
         return parameters
     }
 
@@ -146,6 +150,9 @@ public final class DeviceLink: @unchecked Sendable {
     private let queue = DispatchQueue(label: "keyfit.link.device")
     private var listener: NWListener?
     private var stream: LinkStream<MacMessage, DeviceMessage>?
+    /// Connections that have not proved their key yet.
+    private var callers: [LinkStream<MacMessage, DeviceMessage>] = []
+    private static let callersKept = 4
     private var standing: [String: DeviceMessage] = [:]
     private let onCommand: @Sendable (MacMessage) -> Void
     /// Called on the link's queue with the listening port once it is ready, and with a note on each change.
@@ -167,6 +174,7 @@ public final class DeviceLink: @unchecked Sendable {
         queue.async { [self] in
             listener?.cancel()
             listener = nil
+            callers.forEach { $0.cancel() }
             stream?.cancel()
             stream = nil
         }
@@ -208,12 +216,18 @@ public final class DeviceLink: @unchecked Sendable {
     }
 
     private func accept(_ connection: NWConnection) {
-        stream?.cancel()
+        // The Mac that is connected stays until the new one has proved its key.
+        if callers.count >= Self.callersKept { callers.removeFirst().cancel() }
         let next = LinkStream<MacMessage, DeviceMessage>(connection)
         next.onReady = { [self, weak next] in
+            guard let next else { return }
+            callers.removeAll { $0 === next }
+            let last = stream
+            stream = next
+            last?.cancel()
             onEvent?("Mac connected")
             let order = ["hello", "inventory", "deviceState", "camera"]
-            for kind in order { if let message = standing[kind] { next?.send(message) } }
+            for kind in order { if let message = standing[kind] { next.send(message) } }
         }
         next.onMessage = { [self, weak next] message in
             if case let .clock(macSentMs) = message {
@@ -231,10 +245,14 @@ public final class DeviceLink: @unchecked Sendable {
                 onCommand(.pictures(false))
                 onCommand(.watch(nil))
             }
+            callers.removeAll { $0 === next }
             onEvent?("Mac disconnected: \(reason)")
         }
-        stream = next
+        callers.append(next)
         next.start(on: queue)
+        queue.asyncAfter(deadline: .now() + MacLink.giveUpAfter) { [self, weak next] in
+            if let next, callers.contains(where: { $0 === next }) { next.cancel() }
+        }
     }
 }
 
@@ -261,6 +279,24 @@ public final class MacLink: @unchecked Sendable {
 
     public static let pingEvery: TimeInterval = 0.5
     public static let retryAfter: TimeInterval = 2
+    /// A try that has not connected by then is given up for the next.
+    static let giveUpAfter: TimeInterval = 6
+    /// The network first: over the device-to-device link an iPhone's pictures fell six seconds behind. That link is for when there is no
+    /// network between them, so only every third try in a row may take it.
+    static func mayGoDirect(failures: Int) -> Bool { failures % 3 == 2 }
+    private var failures = 0
+    /// Its app was just opened: tries follow close on each other until then, and none is waited for long.
+    private var hurriedUntil = Date.distantPast
+    private var hurried: Bool { Date() < hurriedUntil }
+
+    /// The app on the other side has just been opened. Without this a try begun while it was away held up the next by as much as eight seconds.
+    public func hurry(for seconds: TimeInterval = 15) {
+        queue.async { [self] in
+            guard running, !connected else { return }
+            hurriedUntil = Date() + seconds
+            if let stream { stream.cancel() } else { connect() }
+        }
+    }
 
     public init(key: LinkKey, endpoint: NWEndpoint? = nil) {
         self.key = key
@@ -294,9 +330,10 @@ public final class MacLink: @unchecked Sendable {
 
     private func connect() {
         guard running, stream == nil else { return }
-        let next = LinkStream<DeviceMessage, MacMessage>(NWConnection(to: endpoint, using: Link.parameters(for: key)))
+        let next = LinkStream<DeviceMessage, MacMessage>(NWConnection(to: endpoint, using: Link.parameters(for: key, direct: Self.mayGoDirect(failures: failures))))
         next.onReady = { [self] in
             connected = true
+            failures = 0
             clock = ClockEstimator()
             latestEstimate.withLock { published = nil }
             onConnection?(true, "connected")
@@ -318,12 +355,15 @@ public final class MacLink: @unchecked Sendable {
             stream = nil
             pinging?.cancel()
             pinging = nil
-            if connected { onConnection?(false, reason) }
+            if connected { onConnection?(false, reason) } else { failures += 1 }
             connected = false
-            queue.asyncAfter(deadline: .now() + Self.retryAfter) { [self] in connect() }
+            queue.asyncAfter(deadline: .now() + (hurried ? 0.3 : Self.retryAfter)) { [self] in connect() }
         }
         stream = next
         next.start(on: queue)
+        queue.asyncAfter(deadline: .now() + (hurried ? 2 : Self.giveUpAfter)) { [self, weak next] in
+            if let next, stream === next, !connected { next.cancel() }
+        }
     }
 
     private func startPinging() {

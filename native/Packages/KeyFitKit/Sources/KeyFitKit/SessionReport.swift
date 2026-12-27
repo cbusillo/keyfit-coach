@@ -1,9 +1,28 @@
 import Foundation
 
 /// Where a camera looks from. The front camera sees the thumb tip go down to the key; the one above sees it stop.
-/// The headset sees the hands in 3D and times a press by the tip's lowest height.
+/// The headset sees the hands in 3D and times a press by the tip's lowest height. From a side or from behind it sees how the person
+/// sits, and any hand it happens to find there is never evidence about keys.
 public enum CameraRole: String, Codable, CaseIterable, Sendable {
-    case front, above, headset
+    case front, above, headset, left, right, behind
+
+    public var title: String {
+        switch self {
+        case .front: "Front"
+        case .above: "Above"
+        case .headset: "Headset"
+        case .left: "Left side"
+        case .right: "Right side"
+        case .behind: "Behind"
+        }
+    }
+
+    public var watchesHands: Bool {
+        switch self {
+        case .front, .above, .headset: true
+        case .left, .right, .behind: false
+        }
+    }
 }
 
 /// A summary of some measurements: the middle value and the middle half, or the mean and its spread.
@@ -240,7 +259,7 @@ extension SessionReport {
         sounds: [SessionSound] = [], sides: [String: HandSides] = [:], keySide: (Key) -> HandSides.Side? = { _ in nil }
     ) {
         self.session = session
-        let sortedCameras = cameras.mapValues { $0.sorted { $0.macMs < $1.macMs } }
+        let sortedCameras = cameras.filter { roles[$0.key]?.watchesHands ?? true }.mapValues { $0.sorted { $0.macMs < $1.macMs } }
         let sortedSounds = sounds.sorted { $0.macMs < $1.macMs }
         let byKey = Dictionary(grouping: presses, by: \.key)
         keys = byKey.keys.sorted().map { key in
@@ -328,6 +347,7 @@ extension SessionReport {
                     return (hypot(tb[0] - ta[0], tb[1] - ta[1]) / dt, b.macMs)
                 }
                 if let stop = speeds.min(by: { $0.0 < $1.0 }) { timings.append(stop.1 - press) }
+            case .left, .right, .behind: break
             }
         }
         var view = View(camera: camera, role: role, seen: seen, timingMs: Spread(timings))
@@ -336,7 +356,7 @@ extension SessionReport {
         switch role {
         case .above?: view.timingWarning = "unreliable: the slowest moment near the press is often the thumb resting before it"
         case .front?, .headset?: view.timingWarning = "unreliable until checked against the switch click"
-        case nil: break
+        case .left?, .right?, .behind?, nil: break
         }
         view.base = Spread(postures.map(\.flexion.base))
         view.middle = Spread(postures.map(\.flexion.middle))

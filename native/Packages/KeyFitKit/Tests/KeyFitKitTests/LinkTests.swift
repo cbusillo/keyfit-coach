@@ -112,12 +112,24 @@ private func waitFor(seconds: Double = 10, _ condition: () -> Bool) async -> Boo
     stranger.start()
     try await Task.sleep(for: .seconds(1))
     #expect(strangerGot.all.isEmpty)
+    // It also leaves the Mac that is connected alone.
+    #expect(mac.connected && !commands.all.contains(.pictures(false)))
     stranger.stop()
     mac.stop()
     device.stop()
 }
 
 struct CaptureSettingsDecodingTests {
+    /// Breaks when a camera comes back aimed another way than it was left, or with an experiment's exposure.
+    @Test func aCameraComesBackAsItWasAimed() {
+        let used = CaptureSettings(arguments: ["-lens", "ultraWide", "-zoom", "1.3", "-fps", "60", "-previewWidth", "800", "-shutter", "0.01", "-iso", "400"])
+        for hands in [true, false] {
+            let kept = used.remembered(watchesHands: hands)
+            #expect(kept.lens == .ultraWide && kept.zoom == 1.3 && kept.framesPerSecond == 60 && kept.shutter == nil && kept.iso == nil)
+            #expect((kept.previewWidth == 800) == !hands)
+        }
+    }
+
     @Test func settingsFromAnOlderMacStillDecode() throws {
         // A start from a build that knew none of the newer fields.
         let older = #"{"lens":"wide","framesPerSecond":120,"zoom":1,"pickUp":0.7,"autostart":false,"sound":true,"shutter":0.002}"#
@@ -137,4 +149,10 @@ struct CaptureSettingsDecodingTests {
         let again = try JSONDecoder().decode(CaptureSettings.self, from: JSONEncoder().encode(settings))
         #expect(again == settings)
     }
+}
+
+/// Breaks when a device can end up on the slow device-to-device link at once, or can never use it where there is no network.
+@Test func theNetworkIsTriedBeforeTheDirectLink() {
+    #expect(!MacLink.mayGoDirect(failures: 0) && !MacLink.mayGoDirect(failures: 1))
+    #expect((0 ..< 6).contains { MacLink.mayGoDirect(failures: $0) })
 }

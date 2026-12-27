@@ -2,20 +2,33 @@ import Foundation
 import KeyFitKit
 import os
 
-/// The last second of each hand's world points, written by the hand stream and read when a press arrives.
+/// The last second of each hand's world points and wrist bend, written by the hand stream and read when a press
+/// arrives or the wrists are shown.
 final class HandHistory: Sendable {
-    private let frames = OSAllocatedUnfairLock<[HandSides.Side: [(ms: Double, points: [[Double]])]]>(initialState: [:])
+    private struct Kept {
+        var ms: Double
+        var points: [[Double]]
+        var bend: WristBend?
+    }
+
+    private let frames = OSAllocatedUnfairLock<[HandSides.Side: [Kept]]>(initialState: [:])
     private static let keepMs = 1000.0
 
-    func add(side: HandSides.Side, ms: Double, points: [[Double]]) {
+    func add(side: HandSides.Side, ms: Double, points: [[Double]], bend: WristBend?) {
         frames.withLock { frames in
-            frames[side, default: []].append((ms, points))
+            frames[side, default: []].append(Kept(ms: ms, points: points, bend: bend))
             frames[side]?.removeAll { $0.ms < ms - Self.keepMs }
         }
     }
 
     func recent(side: HandSides.Side) -> [(ms: Double, points: [[Double]])] {
-        frames.withLock { $0[side] ?? [] }
+        frames.withLock { ($0[side] ?? []).map { ($0.ms, $0.points) } }
+    }
+
+    /// Empty once the hand has been out of sight for a second.
+    func recentBends(side: HandSides.Side) -> [WristBend] {
+        let now = Date().timeIntervalSince1970 * 1000
+        return frames.withLock { ($0[side] ?? []).filter { $0.ms > now - Self.keepMs }.compactMap(\.bend) }
     }
 }
 

@@ -1,16 +1,52 @@
 import Foundation
 
-/// The lessons' game layer (cbusillo/keyfit-coach#32): a set score, personal bests, a daily streak, the stages as
-/// levels, and an end-of-set line naming what improved. All of it comes from real progress. Accuracy comes first:
-/// a wrong key scores nothing, and the score is a share of tries, so typing faster for more tries does not raise it.
+/// The lessons' game layer (cbusillo/keyfit-coach#32): speed and accuracy, personal bests, a daily streak, the stages as
+/// levels, and what a finished lesson shows. All of it comes from real progress, and none of it depends on when the light comes.
 extension Lessons {
-    /// The set's score out of 100: each try after the warm-up counts 1 when its first key beat the glow with no wrong
-    /// key, a half when clean but after the glow, nothing with a wrong key. nil before any scored try.
-    public static func score(_ trials: [Trial]) -> Int? {
-        let scored = trials.filter { $0.block != "warm-up" }
-        guard !scored.isEmpty else { return nil }
-        let points = scored.reduce(0.0) { $0 + ($1.beforeGlow ? 1 : $1.wrong.isEmpty ? 0.5 : 0) }
-        return Int((100 * points / Double(scored.count)).rounded())
+    /// One finished lesson in the graph. Speed and accuracy are worked out as the typing test's are (TypingTest.Result), so the old keyboard's
+    /// speed can stand beside them.
+    public struct Speed: Codable, Equatable, Sendable {
+        public var session: String?
+        public var endedMs: Double
+        public var wpm: Double?
+        public var accuracy: Double
+
+        public init(session: String?, endedMs: Double, wpm: Double?, accuracy: Double) {
+            self.session = session
+            self.endedMs = endedMs
+            self.wpm = wpm
+            self.accuracy = accuracy
+        }
+    }
+
+    /// Fewer words than this give no speed.
+    static let enoughWords = 10
+
+    /// Words a minute over the words of a lesson, time spent fixing included: five characters to a word, each from its first key to its last.
+    public static func wordsPerMinute(_ trials: [Trial]) -> Double? {
+        let words = trials.filter { $0.taught != true }.compactMap { trial -> (characters: Int, ms: Double)? in
+            guard let first = trial.firstMacMs, let keys = trial.pressed?.count, keys > 1 else { return nil }
+            return (keys - 1, trial.doneMacMs - first)
+        }
+        let ms = words.map(\.ms).reduce(0, +)
+        guard words.count >= enoughWords, ms > 0 else { return nil }
+        return Double(words.map(\.characters).reduce(0, +)) / 5 / (ms / 60000)
+    }
+
+    /// Of everything typed, the share that was right. nil before anything was.
+    public static func accuracy(_ all: [Trial]) -> Double? {
+        let trials = all.filter { $0.taught != true }
+        let right = trials.compactMap(\.pressed?.count).reduce(0, +), wrong = trials.map(\.wrong.count).reduce(0, +)
+        return right + wrong > 0 ? Double(right) / Double(right + wrong) : nil
+    }
+
+    /// The keys missed most, at most three: each more than once, and more than one time in twenty.
+    public static func missedMost(_ all: [Trial]) -> [String] {
+        let trials = all.filter { $0.taught != true }
+        let missed = Dictionary(grouping: trials.flatMap { $0.missed ?? [] }) { $0 }.mapValues(\.count)
+        let right = Dictionary(grouping: trials.flatMap { $0.pressed ?? [] }) { $0 }.mapValues(\.count)
+        return Array(missed.filter { $0.value > 1 && Double($0.value) > 0.05 * Double($0.value + (right[$0.key] ?? 0)) }
+            .sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map(\.key).prefix(3))
     }
 
     /// Where the learner is: the last open stage is the level being worked, with how many of its items are learned.
@@ -39,12 +75,12 @@ extension Lessons {
                      next: open < stages.count ? stages[open].name : nil)
     }
 
-    /// What is kept across sets for the game: the streak and the last set's score.
+    /// What is kept across sets for the game.
     public struct Record: Codable, Equatable, Sendable {
         public var streakDays = 0
         public var streakDay: String?
-        public var lastScore: Int?
-        public var bestScore: Int?
+        /// When the latest sets ended, for the day's plan.
+        public var finishedMs: [Double]?
 
         public init() {}
 
@@ -61,16 +97,6 @@ extension Lessons {
         }
     }
 
-    /// The finger the headset saw only becomes a gentle note, and only when it differs and the headset is fairly sure:
-    /// the call is not proven yet, so it never changes the score, a best or the glow.
-    public static let fingerNoteConfidence = 0.7
-
-    public static func fingerNote(_ trial: Trial) -> String? {
-        guard let meant = trial.finger, let seen = trial.fingerSeen, seen != meant,
-              (trial.fingerConfidence ?? 0) >= fingerNoteConfidence else { return nil }
-        return "The headset thinks your \(seen) finger pressed that; it's meant for your \(meant) (still checking this)"
-    }
-
     /// "2026-12-08" → "2026-12-07".
     public static func dayBefore(_ day: String) -> String? {
         let format = DateFormatter()
@@ -85,25 +111,44 @@ extension Lessons {
         run.block == "practice" || (run.done && run.trials.contains { $0.block == "measure" })
     }
 
-    /// The end-of-set line: what improved, from the score, new bests, newly learned items and a new level.
-    public static func improved(score: Int?, record: Record, newBests: [(id: String, ms: Double)],
-                                newlyLearned: [String], levelUp: String?, prompt: (String) -> String) -> String {
-        var parts: [String] = []
-        if let score {
-            if let last = record.lastScore, score > last {
-                parts.append("Score \(score), up from \(last)")
-            } else if let best = record.bestScore, score > best {
-                parts.append("Score \(score), your best set")
-            } else {
-                parts.append("Score \(score)")
-            }
+    /// What a finished lesson shows: speed, accuracy, the lessons before it, and the keys missed most, with the rest behind Details.
+    public struct Result: Codable, Equatable, Sendable {
+        /// This lesson's last.
+        public var speeds: [Speed]
+        /// The old keyboard's speed; nil before its test.
+        public var goal: Double?
+        public var missedMost: [String]
+        public var details: [String]
+        /// The share of the time the head was over the shoulder, and in the lesson before; nil when it could not be told.
+        public var headOver: Double?
+        public var headOverBefore: Double?
+        /// How often the head went down to the keys; nil when it could not be told.
+        public var lookedDown: Int?
+    }
+
+    public static func result(_ trials: [Trial], speeds: [Speed], goal: Double?, newBests: [(id: String, ms: Double)],
+                              newlyLearned: [String], levelUp: String?, prompt: (String) -> String) -> Result {
+        let hardest = Dictionary(grouping: trials, by: \.item).map { (item: $0.key, slips: $0.value.count { !$0.wrong.isEmpty }, of: $0.value.count) }
+            .filter { $0.slips > 1 }.max { ($0.slips, $1.item) < ($1.slips, $0.item) }
+        var details: [String] = []
+        if let levelUp { details.append("New level: \(levelUp)") }
+        if !newlyLearned.isEmpty { details.append("Learned: " + newlyLearned.map(prompt).joined(separator: ", ")) }
+        if let hardest { details.append("Most slips: \(prompt(hardest.item)), \(hardest.slips) of \(hardest.of)") }
+        let bests = Set(newBests.map(\.id)).count
+        if bests > 0 { details.append("New bests: \(bests)") }
+        if speeds.last?.wpm != nil { details.append("WPM here is from single words, each from its first letter to its space. The Logi's is from whole sentences.") }
+        return Result(speeds: speeds, goal: goal, missedMost: missedMost(trials), details: details)
+    }
+}
+
+extension Lessons {
+    /// Parts a file of one JSON object a line into what stays and what belongs to one lesson. A line that cannot be read stays.
+    public static func setAside(_ text: String, lesson: String) -> (kept: String, aside: String) {
+        struct Line: Decodable { var lesson: String? }
+        var kept = "", aside = ""
+        for line in text.split(separator: "\n") {
+            if (try? JSONDecoder().decode(Line.self, from: Data(line.utf8)))?.lesson == lesson { aside += line + "\n" } else { kept += line + "\n" }
         }
-        if let levelUp { parts.append("Level up: \(levelUp) is open") }
-        if !newlyLearned.isEmpty { parts.append("Learned: " + newlyLearned.map(prompt).joined(separator: ", ")) }
-        var seen = Set<String>()
-        let bests = newBests.map(\.id).filter { seen.insert($0).inserted }
-        if !bests.isEmpty { parts.append("New bests: " + bests.map(prompt).joined(separator: ", ")) }
-        if parts.count <= 1 { parts.append("A steady set") }
-        return parts.joined(separator: ". ") + "."
+        return (kept, aside)
     }
 }
