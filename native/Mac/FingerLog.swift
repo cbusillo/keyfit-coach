@@ -18,6 +18,11 @@ extension Station {
         })
     }
 
+    /// Kept in the session only: not shown before it has been checked against known angles.
+    func noteTwists() {
+        for (side, twist) in headsets.first?.recent.twists ?? [:] { recorder?.note("forearmTwist", ["side": side.rawValue, "degrees": twist.degrees, "from": twist.from, "to": twist.to]) }
+    }
+
     func clearFingerLog() {
         fingerLog = []
         fingerLogAbove = []
@@ -36,6 +41,7 @@ extension Station {
 
     /// What has been logged since the last clear, leaving the log empty for whatever comes next.
     func takeFingerLog() -> FingerPresses {
+        noteTwists()
         defer { clearFingerLog() }
         return FingerPresses(headset: fingerLog, above: fingerLogAbove, session: recorder?.folder.lastPathComponent)
     }

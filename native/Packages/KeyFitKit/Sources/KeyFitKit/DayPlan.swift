@@ -43,8 +43,11 @@ public struct NextStep: Codable, Equatable, Sendable {
     public var activity: Activity?
     public var title: String
     public var reason: String
+    /// Beside Start, in a few words: what the next lesson is, and from when it is best. nil where the button says it already.
+    public var quiet: String?
 
-    public init(activity: Activity?, title: String, reason: String) {
+    public init(activity: Activity?, title: String, reason: String, quiet: String? = nil) {
+        self.quiet = quiet
         self.activity = activity
         self.title = title
         self.reason = reason
@@ -90,7 +93,7 @@ public enum DayPlan {
 
     public static func next(_ day: Day) -> NextStep {
         let lessons = day.lessonEndsMs.count
-        let title = day.level.map { "\($0) lesson" } ?? "Lesson"
+        let title = day.level.map { "\($0) lesson" } ?? "Lesson", what = day.level?.replacing("letter row", with: "row") ?? "Lesson"
         // Tests come before practice, so tired or warmed-up hands do not change them.
         if lessons == 0 {
             if day.sinceLogi != 0, day.logiDays < baselineDays || (day.sinceLogi ?? retestDays) >= retestDays {
@@ -107,13 +110,16 @@ public enum DayPlan {
             }
         }
         if lessons >= lessonsADay {
-            return NextStep(activity: .lesson, title: title, reason: "\(lessons) lessons done today. The next is best tomorrow.")
+            return NextStep(activity: .lesson, title: title, reason: "\(lessons) lessons done today. The next is best tomorrow.", quiet: "\(what), best tomorrow")
         }
         if let last = day.lessonEndsMs.max(), day.nowMs - last < restMinutes * 60000 {
             let best = Date(timeIntervalSince1970: last / 1000 + restMinutes * 60)
-            return NextStep(activity: .lesson, title: title, reason: "Best after \(best.formatted(date: .omitted, time: .shortened)).")
+            // Once a day, and only with every letter shown. Nothing of it is followed or kept.
+            let real = day.lettersTaught && lessons == 1 ? " Until then, type something real on the split keyboard for 5 minutes." : "", time = best.formatted(date: .omitted, time: .shortened)
+            return NextStep(activity: .lesson, title: title, reason: "Best after \(time)." + real,
+                            quiet: "\(what), after \(time)" + (real.isEmpty ? "" : ". Until then, 5 minutes of real typing"))
         }
         return NextStep(activity: .lesson, title: title,
-                        reason: "Lesson \(lessons + 1) of up to \(lessonsADay). " + (lessons == 0 ? "Wear the headset for this one." : "No headset needed."))
+                        reason: "Lesson \(lessons + 1) of up to \(lessonsADay). " + (lessons == 0 ? "Wear the headset for this one." : "No headset needed."), quiet: what)
     }
 }

@@ -84,4 +84,52 @@ struct LessonMovesTests {
         #expect(!zip(practice, practice.dropFirst()).contains { $0 == $1 })
         #expect(practice.allSatisfy { run.item($0) != nil })
     }
+
+    /// `wanted` tries of a letter, of which `slips` hit another one.
+    private func mixed(_ letter: String, for other: String, _ slips: Int, of wanted: Int) -> [Lessons.Trial] {
+        (0 ..< wanted).map { i in
+            var one = trial("key \(letter)", missedAt: i < slips ? 0 : nil)
+            if i < slips { one.wrong = item("key \(other)").keys }
+            return one
+        }
+    }
+
+    /// Breaks when two keys taken for each other are practised as a missed move or a slow key, or a few chance slips are taken for that.
+    @Test func twoKeysTakenForEachOtherAreAMixUp() {
+        var slips = said
+        for i in slips.indices where !slips[i].wrong.isEmpty { slips[i].wrong = item("key o").keys }
+        let focus = Lessons.focus(slips + Array(repeating: trial("key i"), count: 6) + mixed("o", for: "i", 2, of: 12), items: items)
+        #expect(focus.mixup == Lessons.Mixup(letters: ["i", "o"], piece: "ai", word: "said") && focus.moves.isEmpty && focus.keys.isEmpty)
+        #expect(Lessons.focus(mixed("i", for: "o", 2, of: 12) + mixed("o", for: "i", 2, of: 12), items: items).mixup == nil)
+        // Often, but seldom for how much it is typed.
+        #expect(Lessons.focus(mixed("i", for: "o", 6, of: 60), items: items).mixup == nil)
+        // Another hand's key, or one next to it: whichever was hit.
+        #expect(Lessons.focus(mixed("r", for: "t", 5, of: 20), items: items).mixup?.letters == ["r", "t"])
+    }
+
+    /// Breaks when which of the two comes next can be guessed, the same word comes over and over, or their time is held against them.
+    @Test func aMixUpCannotBeGuessed() {
+        var random = LessonsTests.Fixed()
+        let mixup = Lessons.Mixup(letters: ["i", "o"], piece: "ai", word: "said")
+        var run = Lessons.Run(items: items, progress: [:], at: 0, today: "d", light: .own, focus: Lessons.Focus(mixup: mixup)), at = 0.0
+        run.next(at: at, using: &random)
+        while let item = run.current {
+            for key in item.keys { at += 400; _ = run.press(key, at: at) }
+            run.next(at: at, using: &random)
+        }
+        let practice = run.trials.filter { $0.block == "practice" }, deck = practice.filter { $0.unhurried == true }, letters = deck.map(\.item).filter { $0 == "key i" || $0 == "key o" }
+        #expect(letters.count == 18 && letters.count { $0 == "key i" } == 9)
+        // Of the times one follows the other or itself, neither is the rule.
+        let turns = zip(letters, letters.dropFirst()).count { $0 != $1 }
+        #expect((4 ... 13).contains(turns), "\(turns)")
+        let gaps = zip(practice.indices.filter { practice[$0].unhurried == true }, practice.indices.filter { practice[$0].unhurried == true }.dropFirst()).map { $1 - $0 }
+        #expect(Set(gaps).count > 2)
+        let words = Dictionary(grouping: deck.filter { $0.item.hasPrefix("word ") }, by: \.item).mapValues(\.count)
+        #expect(words.count >= 16 && words["word said"] == 2 && words.filter { $0.key != "word said" }.allSatisfy { $0.value == 1 })
+        #expect(practice.count { $0.item == "word said" || $0.item == "piece ai" } == 5)
+        #expect(!zip(practice, practice.dropFirst()).contains { $0.item == $1.item })
+        // Never lit from the start, and in no measure of speed.
+        #expect(deck.allSatisfy { $0.taught == false && $0.waitMs == Lessons.coldGlowMs } && run.progress["word said"]?.bestMs == nil)
+        #expect(Lessons.wordsPerMinute(deck) == nil && deck.allSatisfy { run.item($0.item) != nil })
+    }
 }

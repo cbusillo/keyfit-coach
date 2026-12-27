@@ -10,6 +10,8 @@ extension Lessons {
         public var endedMs: Double
         public var wpm: Double?
         public var accuracy: Double
+        /// The share right within sentences; nil in a lesson without enough of them.
+        public var sentences: Double?
 
         public init(session: String?, endedMs: Double, wpm: Double?, accuracy: Double) {
             self.session = session
@@ -22,15 +24,23 @@ extension Lessons {
     /// Fewer words than this give no speed.
     static let enoughWords = 10
 
-    /// Words a minute over the words of a lesson, time spent fixing included: five characters to a word, pieces of words left out, each from its first key to its last.
-    public static func wordsPerMinute(_ trials: [Trial]) -> Double? {
-        let words = trials.filter { $0.taught != true && !$0.item.hasPrefix(piecePrefix) }.compactMap { trial -> (characters: Int, ms: Double)? in
+    /// Words a minute over the words of a lesson, time spent fixing included: five characters to a word, pieces of words left out, and those with no hurry, each from its first key to its last.
+    public static func wordsPerMinute(_ all: [Trial]) -> Double? {
+        // Once there are sentences they say it alone, as in the typing test.
+        let sentences = all.filter { $0.item.hasPrefix("sentence ") }, trials = sentenceAccuracy(all) == nil ? all : sentences
+        let words = trials.filter { $0.taught != true && !$0.item.hasPrefix(piecePrefix) && $0.unhurried != true }.compactMap { trial -> (characters: Int, ms: Double)? in
             guard let first = trial.firstMacMs, let keys = trial.pressed?.count, keys > 1 else { return nil }
             return (keys - 1, trial.doneMacMs - first)
         }
         let ms = words.map(\.ms).reduce(0, +)
-        guard words.count >= enoughWords, ms > 0 else { return nil }
+        guard words.count >= enoughWords || trials.count == sentences.count && !sentences.isEmpty, ms > 0 else { return nil }
         return Double(words.map(\.characters).reduce(0, +)) / 5 / (ms / 60000)
+    }
+
+    /// Of what was typed in sentences, the share that was right; nil for fewer than some ten words of them.
+    public static func sentenceAccuracy(_ trials: [Trial]) -> Double? {
+        let sentences = trials.filter { $0.item.hasPrefix("sentence ") }
+        return sentences.compactMap(\.pressed?.count).reduce(0, +) >= 50 ? accuracy(sentences) : nil
     }
 
     /// Of everything typed, the share that was right. nil before anything was.
@@ -49,20 +59,20 @@ extension Lessons {
             .sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map(\.key).prefix(3))
     }
 
-    /// Where the learner is: the last open stage is the level being worked, with how many of its items are learned.
+    /// Where the learner is: the last open stage is the level being worked, with how many of its items go well, which is what opens the next.
     public struct Level: Equatable, Sendable {
         public var number: Int
         public var count: Int
         public var name: String
         public var learned: Int
         public var items: Int
-        /// The stage that opens when this one is learned; nil at the last level.
+        /// The stage that opens once all of this one goes well; nil at the last level.
         public var next: String?
 
         public var line: String {
             let head = "Level \(number) of \(count): \(name)"
-            guard let next else { return "\(head), \(learned) of \(items) learned" }
-            return "\(head). Next: \(next), \(learned) of \(items) learned"
+            guard let next else { return "\(head), \(learned) of \(items) going well" }
+            return "\(head). Next: \(next), \(learned) of \(items) going well"
         }
     }
 
@@ -71,7 +81,7 @@ extension Lessons {
         let open = openStages(stages, progress: progress)
         let stage = stages[open - 1]
         return Level(number: open, count: stages.count, name: stage.name,
-                     learned: stage.items.filter { learned(progress[$0.id]) }.count, items: stage.items.count,
+                     learned: stage.items.filter { goingWell(progress[$0.id]) }.count, items: stage.items.count,
                      next: open < stages.count ? stages[open].name : nil)
     }
 
@@ -108,7 +118,7 @@ extension Lessons {
 
     /// Whether the set got through its measured block, so the day counts toward the streak.
     public static func measured(_ run: Run) -> Bool {
-        run.block == "practice" || (run.done && run.trials.contains { $0.block == "measure" })
+        !["warm-up", "measure"].contains(run.block) || (run.done && run.trials.contains { $0.block == "measure" })
     }
 
     /// What a finished lesson shows: speed, accuracy, the lessons before it, and the keys missed most, with the rest behind Details.
@@ -122,6 +132,8 @@ extension Lessons {
         /// The share of the time the head was over the shoulder, and in the lesson before; nil when it could not be told.
         public var headOver: Double?
         public var headOverBefore: Double?
+        /// The ear was behind hair, so nothing is said of the head.
+        public var hidEar: Bool?
         /// How often the head went down to the keys; nil when it could not be told.
         public var lookedDown: Int?
         /// The wrong finger used most, in a few words; nil when there was none to speak of, or it could not be told.
@@ -138,7 +150,7 @@ extension Lessons {
         if let hardest { details.append("Most slips: \(prompt(hardest.item)), \(hardest.slips) of \(hardest.of)") }
         let bests = Set(newBests.map(\.id)).count
         if bests > 0 { details.append("New bests: \(bests)") }
-        if speeds.last?.wpm != nil { details.append("WPM here is from single words, each from its first letter to its space. The Logi's is from whole sentences.") }
+        if speeds.last?.wpm != nil { details.append(speeds.last?.sentences == nil ? "WPM here is from single words, each from its first letter to its space. The Logi's is from whole sentences." : "WPM is from the sentences.") }
         return Result(speeds: speeds, goal: goal, missedMost: missedMost(trials), details: details)
     }
 }
