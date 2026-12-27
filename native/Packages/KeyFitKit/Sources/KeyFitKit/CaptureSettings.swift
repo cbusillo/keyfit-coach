@@ -11,6 +11,8 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
     /// Locked ISO; used only with a locked shutter. Nil keeps the current ISO.
     public var iso: Double?
     public var zoom = 1.0
+    /// A 4:3 picture instead of 16:9: as wide, a third taller. From above the keys it is what brings the forearms in.
+    public var tall = false
     /// Focus locked at this lens position (0 near to 1 far); nil leaves autofocus running. Autofocus follows what is
     /// nearest or largest, such as hands coming and going over the keys, so a fixtured camera locks it.
     public var focus: Double?
@@ -82,8 +84,26 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
         return kept
     }
 
+    public struct Format: Equatable, Sendable {
+        public var width: Int
+        public var height: Int
+        public var maxFps: Double
+
+        public init(width: Int, height: Int, maxFps: Double) { (self.width, self.height, self.maxFps) = (width, height, maxFps) }
+
+        public var isTall: Bool { width * 3 == height * 4 }
+    }
+
+    /// Which of a camera's formats to run: the widest no wider than `width` that is quick enough, in the shape asked for where there is one,
+    /// else the quickest of all. nil only when there are none.
+    public func pick(_ formats: [Format], width: Int) -> Int? {
+        let fit = formats.indices.filter { formats[$0].maxFps >= Double(framesPerSecond) && formats[$0].width <= width }
+        let shaped = fit.filter { formats[$0].isTall == tall }
+        return (shaped.isEmpty ? fit : shaped).max { formats[$0].width < formats[$1].width } ?? formats.indices.max { formats[$0].maxFps < formats[$1].maxFps }
+    }
+
     private enum CodingKeys: String, CodingKey {
-        case lens, framesPerSecond, shutter, iso, zoom, focus, pickUp, autostart, previewWidth, previewQuality, trackCrop, dimScreen, track, trackRate, pressWindow, bufferWidth, sound, measureSharpness, trackWidth, engine
+        case lens, framesPerSecond, shutter, iso, zoom, tall, focus, pickUp, autostart, previewWidth, previewQuality, trackCrop, dimScreen, track, trackRate, pressWindow, bufferWidth, sound, measureSharpness, trackWidth, engine
     }
 
     /// Every field is optional on the wire and falls back to its default, so a Mac and a device built from different
@@ -96,6 +116,7 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
         if let value = try container.decodeIfPresent(Double.self, forKey: .shutter) { shutter = value }
         if let value = try container.decodeIfPresent(Double.self, forKey: .iso) { iso = value }
         if let value = try container.decodeIfPresent(Double.self, forKey: .zoom) { zoom = value }
+        if let value = try container.decodeIfPresent(Bool.self, forKey: .tall) { tall = value }
         if let value = try container.decodeIfPresent(Double.self, forKey: .focus) { focus = value }
         if let value = try container.decodeIfPresent(Double.self, forKey: .pickUp) { pickUp = value }
         if let value = try container.decodeIfPresent(Bool.self, forKey: .autostart) { autostart = value }
@@ -123,6 +144,7 @@ public struct CaptureSettings: Codable, Equatable, Sendable {
         shutter = value("-shutter").flatMap(Double.init)
         iso = value("-iso").flatMap(Double.init)
         if let zoom = value("-zoom").flatMap(Double.init) { self.zoom = zoom }
+        if let tall = value("-tall") { self.tall = tall == "true" }
         focus = value("-focus").flatMap(Double.init)
         if let width = value("-previewWidth").flatMap(Double.init) { previewWidth = width }
         if let quality = value("-previewQuality").flatMap(Double.init) { previewQuality = quality }

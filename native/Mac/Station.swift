@@ -684,6 +684,9 @@ final class Station {
         settings.dimScreen = !camerasShown
         // From above, a still hand scored just under the usual pick-up limit and went unseen for a minute and a half, though it
         // was then tracked without a break. A region taken for a hand by mistake still has to pass the landmark model.
+        settings.tall = row.role == .above
+        // Handed the camera's own 1920 by 1440 frame, the hand tracker never answered, on the iPhone; a copy of it, as large, it takes.
+        if settings.tall { settings.trackWidth = settings.trackWidth ?? 1920 }
         if row.role == .above { settings.pickUp = min(settings.pickUp, 0.4) }
         row.link.send(.start(settings))
         recorder?.note("start", ["device": row.key.name, "settings": Self.describe(settings)])
@@ -1132,7 +1135,7 @@ final class Station {
     }
 
     static func describe(_ settings: CaptureSettings) -> [String: Any] {
-        var fields: [String: Any] = ["lens": settings.lens.rawValue, "fps": settings.framesPerSecond, "zoom": settings.zoom]
+        var fields: [String: Any] = ["lens": settings.lens.rawValue, "fps": settings.framesPerSecond, "zoom": settings.zoom, "tall": settings.tall]
         if let shutter = settings.shutter { fields["shutter"] = shutter }
         if let iso = settings.iso { fields["iso"] = iso }
         if settings.sound { fields["sound"] = true }

@@ -101,6 +101,7 @@ final class PressWindowTracker: @unchecked Sendable {
                     hands: HandTracker.hands(in: result, crop: nil, aspect: aspect)
                 )
                 record.window = label
+                record.aspect = Double(CVPixelBufferGetWidth(frame.pixels)) / Double(CVPixelBufferGetHeight(frame.pixels))
                 onFrame(record)
             } catch {
                 Self.log.error("window frame failed: \(error.localizedDescription, privacy: .public)")
@@ -119,6 +120,7 @@ final class PressWindowTracker: @unchecked Sendable {
                 )
                 record.trackMs = (CMClockGetTime(CMClockGetHostTimeClock()).seconds - started) * 1000
                 record.window = label
+                record.aspect = Double(CVPixelBufferGetWidth(frame.pixels)) / Double(CVPixelBufferGetHeight(frame.pixels))
                 record.engine = "neural"
                 onFrame(record)
             } catch {

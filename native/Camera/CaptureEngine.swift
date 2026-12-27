@@ -52,7 +52,7 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
     /// The last tracked hand's bounding box in picture coordinates, for its sharpness.
     private var lastHandBox: CGRect?
     private static let statsEverySeconds = 1.0
-    private static let wantedWidth: Int32 = 1920
+    private static let wantedWidth = 1920
 
     static let discovery = AVCaptureDevice.DiscoverySession(
         deviceTypes: [
@@ -270,7 +270,7 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
     private func apply(_ wanted: CaptureSettings, to device: AVCaptureDevice) {
         guard (try? device.lockForConfiguration()) != nil else { return }
         defer { device.unlockForConfiguration() }
-        if let format = Self.bestFormat(of: device, framesPerSecond: wanted.framesPerSecond) {
+        if let format = Self.bestFormat(of: device, for: wanted) {
             device.activeFormat = format
             let maxFps = format.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 30
             let fps = min(Double(wanted.framesPerSecond), maxFps)
@@ -298,12 +298,12 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
         }
     }
 
-    /// The largest format no wider than 1920 pixels that reaches the wanted frame rate, else the fastest one.
-    static func bestFormat(of device: AVCaptureDevice, framesPerSecond: Int) -> AVCaptureDevice.Format? {
-        let maxFps = { (format: AVCaptureDevice.Format) in format.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0 }
-        let width = { (format: AVCaptureDevice.Format) in CMVideoFormatDescriptionGetDimensions(format.formatDescription).width }
-        let fastEnough = device.formats.filter { maxFps($0) >= Double(framesPerSecond) && width($0) <= wantedWidth }
-        return fastEnough.max { width($0) < width($1) } ?? device.formats.max { maxFps($0) < maxFps($1) }
+    static func bestFormat(of device: AVCaptureDevice, for wanted: CaptureSettings) -> AVCaptureDevice.Format? {
+        let formats = device.formats.map { format in
+            let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+            return CaptureSettings.Format(width: Int(size.width), height: Int(size.height), maxFps: format.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0)
+        }
+        return wanted.pick(formats, width: wantedWidth).map { device.formats[$0] }
     }
 
     private func trackerFinished(_ result: HandTracker.Result) {
@@ -319,6 +319,7 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
                 hands: result.hands
             )
             record.engine = result.engine
+            record.aspect = result.pixels.map { Double(CVPixelBufferGetWidth($0)) / Double(CVPixelBufferGetHeight($0)) }
             outbox.send(.frame(record))
             // With both engines on the same frames, the counts, the drawing and the preview follow MediaPipe's.
             guard settings.engine != .both || result.engine == "mediaPipe" else { return }
