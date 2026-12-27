@@ -152,6 +152,10 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
         }
         configureSound(wanted.sound)
         apply(wanted, to: chosen)
+        // The pixels themselves are turned, so the tracker, the pictures and every point are the right way up.
+        if let connection = output.connection(with: .video), connection.isVideoRotationAngleSupported(wanted.turned ? 180 : 0) {
+            connection.videoRotationAngle = wanted.turned ? 180 : 0
+        }
         frames = FrameStats()
         tracked = FrameStats()
         withHand = FrameStats()

@@ -604,6 +604,7 @@ final class Station {
             switch message {
             case let .frame(frame):
                 recent.add(frame, offsetMs: clock?.offsetMs)
+                if recent.takeWrongWayUp() { Task { @MainActor [weak row, weak self] in row.map { self?.turnView($0) } } }
                 if frame.hands?.first?.forearm != nil, wrists.wanted { Task { @MainActor [weak self] in self?.followWrists(frame) } }
             case let .grid(grid):
                 Task { @MainActor [weak self] in
@@ -685,11 +686,30 @@ final class Station {
         // From above, a still hand scored just under the usual pick-up limit and went unseen for a minute and a half, though it
         // was then tracked without a break. A region taken for a hand by mistake still has to pass the landmark model.
         settings.tall = row.role == .above
+        settings.turned = row.role == .above && turnedCameras.contains(row.id)
         // Handed the camera's own 1920 by 1440 frame, the hand tracker never answered, on the iPhone; a copy of it, as large, it takes.
         if settings.tall { settings.trackWidth = settings.trackWidth ?? 1920 }
         if row.role == .above { settings.pickUp = min(settings.pickUp, 0.4) }
         row.link.send(.start(settings))
         recorder?.note("start", ["device": row.key.name, "settings": Self.describe(settings)])
+    }
+
+    /// The cameras mounted the other way round, remembered for each device.
+    private var turnedCameras: Set<String> {
+        get { Set(Self.stored.stringArray(forKey: "turnedCameras") ?? []) }
+        set { Self.stored.set(newValue.sorted(), forKey: "turnedCameras") }
+    }
+
+    /// Its hands come in from the top: the picture is turned, for as long as the phone hangs that way. Never in the middle of an activity; it is noticed
+    /// again right after.
+    func turnView(_ row: DeviceRow) {
+        guard row.role == .above, currentActivity == nil || introPrompt != nil else { return }
+        turnedCameras.formSymmetricDifference([row.id])
+        cameraPlaces[row.id] = nil
+        row.moved = false
+        row.recent.forget()
+        recorder?.note("viewTurned", ["device": row.key.name, "turned": turnedCameras.contains(row.id)])
+        start(row)
     }
 
     func stop(_ row: DeviceRow) {
@@ -1135,7 +1155,7 @@ final class Station {
     }
 
     static func describe(_ settings: CaptureSettings) -> [String: Any] {
-        var fields: [String: Any] = ["lens": settings.lens.rawValue, "fps": settings.framesPerSecond, "zoom": settings.zoom, "tall": settings.tall]
+        var fields: [String: Any] = ["lens": settings.lens.rawValue, "fps": settings.framesPerSecond, "zoom": settings.zoom, "tall": settings.tall, "turned": settings.turned]
         if let shutter = settings.shutter { fields["shutter"] = shutter }
         if let iso = settings.iso { fields["iso"] = iso }
         if settings.sound { fields["sound"] = true }

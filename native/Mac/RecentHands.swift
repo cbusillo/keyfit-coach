@@ -12,6 +12,8 @@ final class RecentHands: @unchecked Sendable {
         var joints: [HandSides.Side: [[Double]]] = [:]
         var latestMacMs: Double?
         var world: [HandSides.Side: [ThumbHands.Frame]] = [:]
+        var turn = ViewTurn()
+        var wrongWayUp = false
         var above: [(macMs: Double, hands: [HandSides.Side: [[Double]]])] = []
     }
 
@@ -54,11 +56,23 @@ final class RecentHands: @unchecked Sendable {
             guard now.role == .above, let macMs, let sides = now.sides else { return }
             // In picture heights, as FingerReview.flattened takes them.
             let aspect = frame.aspect ?? 16 / 9
+            // The wrong way up, left is right: nothing is taken for a finger until it has been turned.
+            let points = hands.map(\.landmarks).filter { $0.count == 21 }
+            if now.turn.add(points, aspect: aspect, ms: arrivedMs) { now.wrongWayUp = true }
+            guard !points.contains(where: { ViewTurn.pointsDown($0, aspect: aspect) }) else { return }
             let flat = HandSides.Side.allCases.reduce(into: [HandSides.Side: [[Double]]]()) { found, side in
                 if let hand = sides.pick(side, from: hands), hand.landmarks.count == 21 { found[side] = hand.landmarks.map { [$0[0] * aspect, $0[1]] } }
             }
             if !flat.isEmpty { now.above.append((macMs, flat)) }
             if now.above.count > 2 * Self.kept { now.above.removeFirst(Self.kept) }
+        }
+    }
+
+    /// True once, when the picture has been seen to be the wrong way up.
+    func takeWrongWayUp() -> Bool {
+        lock.withLock {
+            defer { now.wrongWayUp = false }
+            return now.wrongWayUp
         }
     }
 
