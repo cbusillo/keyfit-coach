@@ -52,8 +52,13 @@ extension Station {
             .compactMap { $0.at.flatMap { ISO8601DateFormatter().date(from: $0) } }
     }
 
+    /// When each finished short test was taken.
+    func shortTestDays(_ keyboard: TypingTestSetup.Keyboard) -> [Date] {
+        earlierTests.filter { $0.keyboard == keyboard && $0.sentences.count == TypingTest.shortScored }.compactMap { $0.at.flatMap { ISO8601DateFormatter().date(from: $0) } }
+    }
+
     /// keyfit://typing/start?keyboard=logi|split, typing/stop.
-    func startTypingTest(on keyboard: TypingTestSetup.Keyboard) {
+    func startTypingTest(on keyboard: TypingTestSetup.Keyboard, short: Bool = false) {
         guard !busy else { return }
         if keyboard == .split, lessonPosition("a") == nil || lessonPosition("Enter") == nil {
             notice = "The typing test needs the keyboard's keymap and drawing: is the keyboard plugged in, and the firmware folder set?"
@@ -70,7 +75,7 @@ extension Station {
         let ownsSession = recorder == nil
         startSession()
         var random = SystemRandomNumberGenerator()
-        let numbers = TypingTest.pick(earlier: earlierTests.flatMap { $0.sentences.map(\.number) }, using: &random)
+        let numbers = TypingTest.pick(earlier: earlierTests.flatMap { $0.sentences.map(\.number) }, short: short, using: &random)
         typingSetup = TypingTestSetup(keyboard: keyboard, session: recorder?.folder.lastPathComponent, ownsSession: ownsSession)
         typingRun = TypingTest.Run(numbers: numbers)
         recorder?.note("typingStart", ["keyboard": keyboard.rawValue, "sentences": numbers])
@@ -160,13 +165,12 @@ extension Station {
 
     /// Each keyboard's finished tests: the middle speed, and the range once there are several.
     func refreshTypingHistory() {
-        let tests = earlierTests.filter { $0.sentences.count == TypingTest.scored && $0.view == Self.typingView }
-        typingHistory = TypingTestSetup.Keyboard.allCases.compactMap { keyboard in
-            let speeds = tests.filter { $0.keyboard == keyboard }.map(\.wordsPerMinute).sorted()
+        typingHistory = [TypingTest.scored, TypingTest.shortScored].flatMap { size in TypingTestSetup.Keyboard.allCases.map { (size, $0) } }.compactMap { size, keyboard in
+            let speeds = earlierTests.filter { $0.sentences.count == size && $0.view == Self.typingView && $0.keyboard == keyboard }.map(\.wordsPerMinute).sorted()
             guard let first = speeds.first, let last = speeds.last else { return nil }
-            let name = keyboard.name.prefix(1).uppercased() + keyboard.name.dropFirst()
-            return speeds.count == 1 ? String(format: "%@: %.0f words a minute (1 test)", name, first)
-                : String(format: "%@: %.0f words a minute (middle of %d tests, %.0f to %.0f)", name, speeds[speeds.count / 2], speeds.count, first, last)
+            let name = (size == TypingTest.scored ? "" : "Short, ") + keyboard.name
+            return speeds.count == 1 ? String(format: "%@: %.0f WPM (1 test)", name, first)
+                : String(format: "%@: %.0f WPM (middle of %d tests, %.0f to %.0f)", name, speeds[speeds.count / 2], speeds.count, first, last)
         }.joined(separator: ". ")
     }
 
@@ -176,8 +180,8 @@ extension Station {
             return typingResult.map { [$0.line, $0.fingers?.line ?? ""].filter { !$0.isEmpty }.joined(separator: " ") } ?? ""
         }
         if run.ended { return "Done. Working out the result." }
-        if run.finished.isEmpty { return "Type this on the \(typingSetup?.keyboard.name ?? "keyboard"), then press Enter." }
-        return run.warmingUp ? "Warm-up \(run.finished.count + 1) of \(TypingTest.warmUps)" : "\(run.finished.count - TypingTest.warmUps + 1) of \(TypingTest.scored)"
+        if run.finished.isEmpty { return "Type this on the \(typingSetup?.keyboard.name ?? "keyboard"), then press \(run.isShort ? "Space" : "Enter")." }
+        return run.warmingUp ? "Warm-up \(run.finished.count + 1) of \(run.warmUps)" : "\(run.finished.count - run.warmUps + 1) of \(run.scored)"
     }
 
     /// The sentence on screen, with a warning in place of the instruction when one is due.

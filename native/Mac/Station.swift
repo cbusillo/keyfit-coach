@@ -221,6 +221,9 @@ final class Station {
     var leanCue: Bool?
     /// What to put right before a lesson, while it waits.
     var setupFix: SetupCheck.Fix?
+    /// The device whose camera stands elsewhere than at the last lesson, and each one's last picture.
+    var cameraMoved: String?
+    @ObservationIgnored var cameraPlaces: [String: Data] = [:]
     @ObservationIgnored var timesLeaned: Int?
     /// One for each device.
     @ObservationIgnored var stillsTasks: [String: Task<Void, Never>] = [:]

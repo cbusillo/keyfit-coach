@@ -14,10 +14,11 @@ public enum TypingTest {
 
     /// The sentences for a test: the ones typed least often so far, in random order. `earlier` lists the sentence
     /// numbers of every test before it.
-    public static func pick(earlier: [Int], using random: inout some RandomNumberGenerator) -> [Int] {
+    public static func pick(earlier: [Int], short isShort: Bool = false, using random: inout some RandomNumberGenerator) -> [Int] {
         let times = Dictionary(earlier.map { ($0, 1) }, uniquingKeysWith: +)
-        return Array(sentences.indices.shuffled(using: &random).sorted { times[$0, default: 0] < times[$1, default: 0] }
-            .prefix(warmUps + scored))
+        let all = isShort ? short.indices.map { $0 + shortFrom } : Array(sentences.indices)
+        return Array(all.shuffled(using: &random).sorted { times[$0, default: 0] < times[$1, default: 0] }
+            .prefix(isShort ? shortWarmUps + shortScored : warmUps + scored))
     }
 
     /// The character a split-keyboard key types, from its base-layer label; nil for keys that type none.
@@ -118,8 +119,11 @@ public enum TypingTest {
             ended = numbers.isEmpty
         }
 
-        public var target: String { ended ? "" : TypingTest.sentences[numbers[finished.count]] }
-        public var warmingUp: Bool { finished.count < TypingTest.warmUps }
+        public var target: String { ended ? "" : TypingTest.sentence(numbers[finished.count]) }
+        public var isShort: Bool { (numbers.first ?? 0) >= TypingTest.shortFrom }
+        public var warmUps: Int { isShort ? TypingTest.shortWarmUps : TypingTest.warmUps }
+        public var scored: Int { numbers.count - warmUps }
+        public var warmingUp: Bool { finished.count < warmUps }
         private var right: [Bool] { TypingTest.rightness(target, typed: typed.map(\.character)) }
         public var line: Line? { ended ? nil : TypingTest.line(target, typed: typed.map(\.character)) }
         public var handLooksShifted: Bool {
@@ -134,6 +138,11 @@ public enum TypingTest {
 
         public mutating func type(_ character: Character, capsLock: Bool = false, at: Double) {
             guard !ended else { return }
+            // Its last word as long as it should be, right or wrong: the space after it is the end.
+            if isShort, character == " ", let word = String(typed.map(\.character)).split(separator: " ", omittingEmptySubsequences: false).last,
+               typed.filter({ $0.character == " " }).count == target.filter({ $0 == " " }).count, word.count >= (target.split(separator: " ").last?.count ?? 0) {
+                return enter()
+            }
             touched(at: at)
             self.capsLock = capsLock
             typed.append((character, capsLock))
@@ -182,7 +191,7 @@ public enum TypingTest {
 
         /// The result over the scored sentences; nil before any.
         public var result: Result? {
-            let sentences = Array(finished.dropFirst(TypingTest.warmUps))
+            let sentences = Array(finished.dropFirst(warmUps))
             return sentences.isEmpty ? nil : Result(sentences: sentences)
         }
     }
@@ -209,7 +218,7 @@ public enum TypingTest {
         public var capsLock: Int { sentences.map(\.capsLock).reduce(0, +) }
 
         public var line: String {
-            String(format: "%.0f words a minute. Mistakes: %.1f%% left in, %.1f%% erased.", wordsPerMinute, leftWrong * 100, erased * 100)
+            String(format: "%.0f WPM, %.0f%% accuracy.", wordsPerMinute, (1 - leftWrong - erased) * 100)
                 + (capsLock > 0 ? " Caps Lock was on for \(capsLock) letters; those are not counted as mistakes." : "")
         }
     }

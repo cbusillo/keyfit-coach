@@ -20,13 +20,24 @@ extension Station {
             leaning = false
             leanCue = nil
             setupFix = nil
+            cameraMoved = nil
         }
-        var setup = SetupCheck(camera: role)
+        var setup = SetupCheck(camera: role), placeChecked = false
         while !Task.isCancelled {
             // While a lesson waits for its first tap: one thing to put right, gone as soon as it is.
             if introPrompt != nil {
                 if let taken = row.pictureMacMs, taken > lastPictureMs, Self.nowMs - taken < 2000 {
                     lastPictureMs = taken
+                    // Against where it stood at the last lesson. The picture is kept in memory only.
+                    if !placeChecked, let now = row.picture {
+                        placeChecked = true
+                        if let before = cameraPlaces[row.id] {
+                            let shift = await Task.detached { CameraPlace.shift(from: before, to: now) }.value
+                            cameraMoved = shift.map { $0 > CameraPlace.noticeable } == true ? row.key.name : nil
+                            recorder?.note("cameraPlace", ["device": row.key.name, "shift": shift ?? NSNull()])
+                        }
+                        cameraPlaces[row.id] = now
+                    }
                     if let body = row.body { setup.add(body, wristUp: body.wristUpDegrees(hands: row.pictureHands.map(\.landmarks), camera: role)) }
                 }
                 if setupFix != setup.fix {
@@ -37,6 +48,7 @@ extension Station {
                 continue
             }
             setupFix = nil
+            cameraMoved = nil
             if introPrompt == nil, !preparing, let taken = row.pictureMacMs, taken > lastPictureMs, Self.nowMs - taken < 2000 {
                 lastPictureMs = taken
                 if let view = row.body.flatMap(SideView.init) {

@@ -50,7 +50,7 @@ extension Station {
     }
 
     private func run(_ activity: Activity) async {
-        if [.lesson, .splitTest, .wristCheck].contains(activity) {
+        if [.lesson, .shortSplit, .splitTest, .wristCheck].contains(activity) {
             guard let home = lessonPosition("F") else {
                 activityNote = "This starts with a tap on F, and KeyFit does not know where F is yet. Is the keyboard plugged in?"
                 return
@@ -65,7 +65,7 @@ extension Station {
             drillTap = nil
             while drillTap?.key != home {
                 // The keyboard is still the Mac's own here, so a tap of F counts only where it types nothing.
-                let first = waitsFree && !NSApp.isActive ? "Click KeyFit's window first. " : setupFix.map { $0.words + " " } ?? ""
+                let first = waitsFree && !NSApp.isActive ? "Click KeyFit's window first. " : cameraMoved.map { "The \($0) has moved. " } ?? setupFix.map { $0.words + " " } ?? ""
                 let note = first + ask
                 if activityNote != note { activityNote = note }
                 try? await Task.sleep(for: .milliseconds(20))
@@ -80,6 +80,8 @@ extension Station {
         }
         switch activity {
         case .lesson: startLesson()
+        case .shortLogi: startTypingTest(on: .logi, short: true)
+        case .shortSplit: startTypingTest(on: .split, short: true)
         case .logiTest: startTypingTest(on: .logi)
         case .splitTest: startTypingTest(on: .split)
         case .wristCheck: startWristCheck()
@@ -116,14 +118,19 @@ extension Station {
         }
         let stages = lessonStages, progress = loadLessonProgress()
         let logi = typingTestDays(.logi).map(daysAgo), split = typingTestDays(.split).map(daysAgo)
-        let next = DayPlan.next(DayPlan.Day(
+        var day = DayPlan.Day(
             nowMs: now.timeIntervalSince1970 * 1000,
             lessonEndsMs: (loadLessonRecord().finishedMs ?? []).filter { daysAgo(Date(timeIntervalSince1970: $0 / 1000)) == 0 },
             logiDays: Set(logi).count, sinceLogi: logi.min(),
             level: Lessons.level(stages, progress: progress)?.name,
             // The last stage is words only, open once every letter has been learned.
             lettersTaught: Lessons.openStages(stages, progress: progress) == stages.count, sinceSplit: split.min()
-        ))
+        )
+        // The stage after the home and top rows' words is open once those are learned.
+        day.shortReady = Lessons.openStages(stages, progress: progress) > 4
+        day.sinceShortLogi = shortTestDays(.logi).map(daysAgo).min()
+        day.sinceShortSplit = shortTestDays(.split).map(daysAgo).min()
+        let next = DayPlan.next(day)
         if next != nextStep { nextStep = next }
     }
 }

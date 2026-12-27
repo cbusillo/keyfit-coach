@@ -1,14 +1,14 @@
 import Foundation
 
 /// How the person sits as a lesson waits to begin, from the camera at their side: one thing to put right, or none. Its limits lie outside every
-/// setup typed in so far, so it speaks only when something is clearly off. It cannot see the back against the chair, since the armrest hides
-/// the hip.
+/// setup typed in so far, so it speaks only when something is clearly off.
 public struct SetupCheck: Sendable {
     public enum Fix: String, Sendable {
-        case closer, farther, chairDown, chairUp, headBack, wrists
+        case sitBack, closer, farther, chairDown, chairUp, headBack, wrists
 
         public var words: String {
             switch self {
+            case .sitBack: "Sit back."
             case .closer: "Bring the keyboard closer."
             case .farther: "Move the keyboard back a little."
             case .chairDown: "Lower your chair a little."
@@ -19,6 +19,9 @@ public struct SetupCheck: Sendable {
         }
     }
 
+    /// How far the elbow is ahead of the shoulder, seen from it. Someone who leans in with their elbow at the keyboard brings the shoulder over or
+    /// past it: of the saved pictures labelled by eye, those leaning had -4 to 0 and those sitting back 1 to 15, but for one of each.
+    public static let elbowAheadDegrees = 0.0
     public static let elbowDegrees = 75.0 ... 120.0
     /// From the elbow to the hand, up being positive.
     public static let forearmDegrees = -14.0 ... 14.0
@@ -31,7 +34,7 @@ public struct SetupCheck: Sendable {
 
     /// Toward the screen, in the picture.
     private let forward: Double
-    private var seen: [(elbow: Double, forearm: Double, head: Double)] = []
+    private var seen: [(elbow: Double, forearm: Double, head: Double, ahead: Double)] = []
     private var wrists: [Double] = []
 
     public init(camera: CameraRole) { forward = camera == .left ? -1 : 1 }
@@ -44,15 +47,17 @@ public struct SetupCheck: Sendable {
         let arm = hypot(shoulder[0] - elbow[0], (shoulder[1] - elbow[1]) * body.tall)
         guard arm > 0 else { return }
         let slope = atan2((elbow[1] - wrist[1]) * body.tall, (wrist[0] - elbow[0]) * forward) * 180 / .pi
-        seen.append((bend, slope, (ear[0] - shoulder[0]) * forward / arm))
+        let ahead = atan2((elbow[0] - shoulder[0]) * forward, (elbow[1] - shoulder[1]) * body.tall) * 180 / .pi
+        seen.append((bend, slope, (ear[0] - shoulder[0]) * forward / arm, ahead))
         if seen.count > Self.looks { seen.removeFirst() }
     }
 
-    /// The first of these that is off: reach, then height, then the head. nil when all is well, or too little has been seen.
+    /// The first of these that is off: the back, reach, then height, then the head. nil when all is well, or too little has been seen.
     public var fix: Fix? {
         guard seen.count == Self.looks else { return nil }
         func middle(_ values: [Double]) -> Double { values.sorted()[values.count / 2] }
         let elbow = middle(seen.map(\.elbow)), forearm = middle(seen.map(\.forearm)), head = middle(seen.map(\.head))
+        if middle(seen.map(\.ahead)) < Self.elbowAheadDegrees { return .sitBack }
         if elbow > Self.elbowDegrees.upperBound { return .closer }
         if elbow < Self.elbowDegrees.lowerBound { return .farther }
         if forearm < Self.forearmDegrees.lowerBound { return .chairDown }

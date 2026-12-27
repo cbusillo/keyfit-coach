@@ -2,11 +2,13 @@ import Foundation
 
 /// Everything the coach can run. Each waits for the person rather than a clock, and ends with one result and the next step.
 public enum Activity: String, Codable, CaseIterable, Sendable {
-    case lesson, logiTest, splitTest, wristCheck, compareShift, compareCommand, compareArrows
+    case lesson, shortLogi, shortSplit, logiTest, splitTest, wristCheck, compareShift, compareCommand, compareArrows
 
     public var title: String {
         switch self {
         case .lesson: "Lesson"
+        case .shortLogi: "Short test, Logi"
+        case .shortSplit: "Short test, split keyboard"
         case .logiTest: "Typing test, Logi"
         case .splitTest: "Typing test, split keyboard"
         case .wristCheck: "Wrist check"
@@ -52,6 +54,10 @@ public enum DayPlan {
         public var level: String?
         public var lettersTaught: Bool
         public var sinceSplit: Int?
+        /// Whether the letters of the short test are known, and days since it was last taken on each keyboard.
+        public var shortReady = false
+        public var sinceShortLogi: Int?
+        public var sinceShortSplit: Int?
 
         public init(nowMs: Double, lessonEndsMs: [Double], logiDays: Int, sinceLogi: Int?, level: String?, lettersTaught: Bool, sinceSplit: Int?) {
             self.nowMs = nowMs
@@ -71,6 +77,12 @@ public enum DayPlan {
         if lessons == 0 {
             if day.sinceLogi != 0, day.logiDays < baselineDays || (day.sinceLogi ?? retestDays) >= retestDays {
                 return NextStep(activity: .logiTest, title: Activity.logiTest.title, reason: "About 3 minutes, before you practice.")
+            }
+            if day.shortReady, !day.lettersTaught {
+                // The new keyboard first, before the old one's habits are warm.
+                for (since, activity) in [(day.sinceShortSplit, Activity.shortSplit), (day.sinceShortLogi, .shortLogi)] where (since ?? retestDays) >= retestDays {
+                    return NextStep(activity: activity, title: activity.title, reason: "Once a week, on both keyboards.")
+                }
             }
             if day.lettersTaught, (day.sinceSplit ?? retestDays) >= retestDays {
                 return NextStep(activity: .splitTest, title: Activity.splitTest.title, reason: "Once a week, to compare with the Logi.")

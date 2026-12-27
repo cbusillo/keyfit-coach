@@ -16,13 +16,14 @@ struct SetupCheckTests {
     }
 
     @Test(arguments: [CameraRole.left, .right]) func theSetupsTypedInArePassed(camera: CameraRole) {
-        for (elbow, forearm) in [(112.0, -8.0), (96, -3), (93, -1), (90, -2)] { #expect(fix(camera, elbow: elbow, forearm: forearm) == nil) }
+        for (elbow, forearm) in [(112.0, -8.0), (96, -3), (95, -1)] { #expect(fix(camera, elbow: elbow, forearm: forearm) == nil) }
     }
 
     @Test(arguments: [CameraRole.left, .right]) func eachFaultGetsItsOwnAdvice(camera: CameraRole) {
         #expect(fix(camera, elbow: 140, forearm: 0) == .closer)
-        #expect(fix(camera, elbow: 60, forearm: 0) == .farther)
-        #expect(fix(camera, elbow: 95, forearm: -25) == .chairDown)
+        #expect(fix(camera, elbow: 70, forearm: 25) == .farther)
+        #expect(fix(camera, elbow: 118, forearm: -25) == .chairDown)
+        #expect(fix(camera, elbow: 84, forearm: 0) == .sitBack)
         #expect(fix(camera, elbow: 95, forearm: 25) == .chairUp)
         #expect(fix(camera, elbow: 95, forearm: 0, head: 0.6) == .headBack)
     }

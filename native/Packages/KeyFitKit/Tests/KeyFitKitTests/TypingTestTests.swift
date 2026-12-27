@@ -119,4 +119,20 @@ struct TypingTestTests {
         #expect(TypingTest.character(label: "Esc", shift: false) == nil)
         #expect(TypingTest.character(label: "2", shift: true) == "@")
     }
+
+    /// Breaks when a short sentence needs a key that is not taught by then, Space no longer ends one, or its speed is worked out another way.
+    @Test func theShortTestNeedsOnlyTheFirstTwoRows() throws {
+        let taught = Set(Lessons.plan.prefix(4).flatMap(\.keys).filter { $0.count == 1 }.joined() + " ")
+        #expect(TypingTest.short.allSatisfy { Set($0).isSubset(of: taught) } && Set(TypingTest.short).count == TypingTest.short.count)
+        var random = LessonsTests.Fixed()
+        let numbers = TypingTest.pick(earlier: [], short: true, using: &random)
+        #expect(numbers.count == TypingTest.shortWarmUps + TypingTest.shortScored && numbers.allSatisfy { $0 >= TypingTest.shortFrom })
+        var run = TypingTest.Run(numbers: numbers), at = 0.0
+        while !run.ended {
+            for character in run.target + " " { at += 100; run.type(character, at: at) }
+        }
+        let result = try #require(run.result)
+        #expect(result.sentences.count == TypingTest.shortScored && result.erased == 0 && result.leftWrong == 0)
+        #expect(abs(result.wordsPerMinute - 120) < 0.01)
+    }
 }
