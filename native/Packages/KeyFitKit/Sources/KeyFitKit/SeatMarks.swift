@@ -19,8 +19,8 @@ public struct SeatMarks: Equatable, Sendable {
         var limits: ClosedRange<Double> {
             switch self {
             // A head behind the shoulder is how it sits on a back that leans back.
-            case .head: -.infinity ... 8
-            case .upperArm: -10 ... 20
+            case .head: -.infinity ... 5
+            case .upperArm: -8 ... 15
             case .elbow: 90 ... 120
             case .forearm: -8 ... 8
             }

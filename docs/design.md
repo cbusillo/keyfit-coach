@@ -50,12 +50,10 @@ The guidance is OSHA's [Good Working Positions](https://www.osha.gov/etools/comp
 | On the live picture | Orange outside | Where the number comes from |
 | --- | --- | --- |
 | Elbow | 90 to 120 degrees | Published: OSHA |
-| Upper arm, forward | 20 degrees | Published: the best range in [RULA](http://ergo.human.cornell.edu/Pub/AHquest/RULAworksheet.pdf) |
-| Upper arm, back | 10 degrees | KeyFit's own. RULA allows 20; from about 12 someone is visibly off the chair's back |
+| Upper arm | 15 degrees forward, 8 back | KeyFit's own, inside the best range in [RULA](http://ergo.human.cornell.edu/Pub/AHquest/RULAworksheet.pdf), 20 either way |
 | Forearm | 8 degrees from level | KeyFit's own. OSHA says "roughly parallel to the floor" |
-| Head ahead of the shoulder | 8 degrees | KeyFit's own, for now: in the third round of examples sitting tall was at most 6, slouching and leaning from 11. In an earlier round sitting tall was 10 to 12 |
+| Head ahead of the shoulder | 5 degrees; the aim is 0 | KeyFit's own, not published. At 8 the Director could feel it was too far forward |
 
-- The published angle for the head is another one, the craniovertebral angle, from the bone at the base of the neck to the ear. It has no agreed limit: papers use from 44 to 54 degrees, and 98 healthy young adults averaged 47.8 sitting ([Titcomb and others](https://pmc.ncbi.nlm.nih.gov/articles/PMC11042887/)).
 - The wrist is not judged from the side: against a worn headset the camera was 5 degrees low in one session and 10 high in another.
 - With the shoulders ahead of the elbows and the hands on the keys, it is the body that has to move back, so the figure lights the torso.
 - In the figure one part is orange, with an arrow the way it has to move. No words while typing.
