@@ -9,7 +9,7 @@ import os
 /// Runs ARKit hand tracking while the immersive space is open and sends every hand update to the Mac as a frame.
 @MainActor @Observable
 final class HandModel {
-    static let spaceID = "hands"
+    static let spaceID = "hands", windowID = "main"
 
     /// The Mac's (or the button's) wish; the window opens or closes the space to match. It outlives the space, which
     /// the system closes when the headset comes off.
@@ -19,6 +19,7 @@ final class HandModel {
     /// Changes whenever the space should be opened or closed again.
     private(set) var spaceRequest = 0
     private(set) var spaceOpen = false
+    @ObservationIgnored private var windowInFront = false
     private(set) var status = "Waiting to start."
     private(set) var linkNote = "Not approved on the Mac yet."
     let outbox = Outbox()
@@ -42,11 +43,19 @@ final class HandModel {
     /// The lit keys drawn over the real keyboard.
     @ObservationIgnored let overlay = KeyOverlay()
     private var power = DevicePower()
+    /// The check against the printed block, while it runs.
+    var slopeCheck: SlopeCheckRunner?
+    @ObservationIgnored let inbox = HandInbox()
+    #if targetEnvironment(simulator)
+    @ObservationIgnored let pretend = PretendRoom()
+    @ObservationIgnored private var pretending: Task<Void, Never>?
+    #endif
     @ObservationIgnored private let worn = WornWatch()
 
     init(arguments: [String] = ProcessInfo.processInfo.arguments) {
         // Tracking starts at launch unless told otherwise, so nothing on the headset needs a tap.
         wantsTracking = !arguments.contains("-noautostart")
+        if arguments.contains("-slopecheck") { slopeCheck = SlopeCheckRunner(inbox: inbox) { [weak self] in self?.slopeCheck = nil } }
         Task { await readAuthorization() }
         report("launch")
         reportTracking()
@@ -136,11 +145,53 @@ final class HandModel {
         spaceOpen = true
         HandSides.Side.allCases.forEach(forgetPlacement)
         status = "Waiting to be worn."
+        #if targetEnvironment(simulator)
+        if slopeCheck != nil { return pretendToBeWorn() }
+        #endif
         // No hands from a headset nobody is wearing: one on the desk took something for a hand.
-        worn.start(changed: { [weak self] in $0 ? self?.start() : self?.takenOff() }, problem: { [weak self] in
+        worn.start(changed: { [weak self] in
+            guard $0 else { self?.takenOff(); return }
+            self?.start()
+            self?.slopeCheck?.worn()
+        }, problem: { [weak self] in
             self?.note($0)
             self?.start()
         })
+    }
+
+    #if targetEnvironment(simulator)
+    private func pretendToBeWorn() {
+        slopeCheck?.worn()
+        slopeCheck?.stand(before: PretendRoom.head)
+        worn.start(changed: { _ in }, problem: { [weak self] in self?.note($0) })
+        pretending?.cancel()
+        pretending = Task { [weak self] in
+            guard let self else { return }
+            await pretend.run(into: inbox, pinched: { words in
+                guard let runner = self.slopeCheck else { return }
+                switch words {
+                case "Start" where runner.check == nil: runner.start()
+                case "Next" where runner.check?.offersNext == true: runner.next()
+                case "Stop", "Close": runner.close()
+                default: break
+                }
+            }, worn: { worn in
+                guard worn else { return }
+                self.slopeCheck?.worn()
+                self.slopeCheck?.stand(before: PretendRoom.head)
+            }, eyes: { self.worn.head })
+        }
+    }
+    #endif
+
+    /// The panel goes in front of the head as soon as that is known.
+    func standPanel() async {
+        while !Task.isCancelled, let slopeCheck {
+            #if !targetEnvironment(simulator)
+            if slopeCheck.place == nil, let head = worn.head { slopeCheck.stand(before: head) }
+            #endif
+            try? await Task.sleep(for: .milliseconds(200))
+        }
     }
 
     private func takenOff() {
@@ -159,15 +210,27 @@ final class HandModel {
 
     func spaceClosed() {
         spaceOpen = false
+        #if targetEnvironment(simulator)
+        pretending?.cancel()
+        #endif
         worn.stop()
         stopHands()
         status = wantsTracking ? "The system closed the space; it opens again when the app is in front." : "Stopped."
         reportTracking()
         report("space closed")
+        // KeyFit may be in front again before the old space has quite closed; what asked for a new one then found this one still open.
+        Task { [weak self] in
+            for _ in 0 ..< 5 {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, wantsTracking, !spaceOpen else { return }
+                if windowInFront { spaceRequest += 1 }
+            }
+        }
     }
 
     /// Back in front with tracking wanted: open the space again.
     func phaseChanged(_ phase: String) {
+        windowInFront = phase == "active"
         report("scene \(phase)")
         if phase == "active", wantsTracking, !spaceOpen { spaceRequest += 1 }
     }
@@ -199,7 +262,7 @@ final class HandModel {
             status = "Tracking."
             reportTracking()
             report("tracking")
-            let stream = HandStream(outbox: outbox, history: history)
+            let stream = HandStream(outbox: outbox, history: history, inbox: inbox)
             sender = Task.detached {
                 // Stats go out every second whether or not any hand arrives, so "no hand" reads as no hand, not silence.
                 async let stats: Void = stream.reportEverySecond()
@@ -249,6 +312,7 @@ final class HandModel {
 private final class HandStream: Sendable {
     let outbox: Outbox
     let history: HandHistory
+    let inbox: HandInbox
 
     private struct Counts {
         var cadence: [HandSides.Side: FrameStats] = [.left: FrameStats(), .right: FrameStats()]
@@ -259,8 +323,9 @@ private final class HandStream: Sendable {
 
     private let counts = OSAllocatedUnfairLock(initialState: Counts())
 
-    init(outbox: Outbox, history: HandHistory) {
+    init(outbox: Outbox, history: HandHistory, inbox: HandInbox) {
         self.outbox = outbox
+        self.inbox = inbox
         self.history = history
     }
 
@@ -306,6 +371,7 @@ private final class HandStream: Sendable {
             if let hand = hands.first, let world = hand.world {
                 history.add(side: side, ms: wallMs, points: world, bend: hand.forearm.flatMap { WristBend(side: side, points: world, forearm: $0) })
             }
+            if let hand = hands.first, let world = hand.world, let forearm = hand.forearm { inbox.add(side, .init(ms: wallMs, points: world, forearm: forearm)) }
             let tracked = !hands.isEmpty
             counts.withLock {
                 $0.updates += 1
