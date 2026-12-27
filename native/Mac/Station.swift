@@ -822,6 +822,11 @@ final class Station {
                                      save: query["save"] != "0")
                 }
             }
+        case "leds/measure":
+            Task {
+                await measureLights(device: query["device"] ?? "iPhone", spots: Station.parseIndices(query["spots"] ?? ""),
+                                    cases: (query["cases"] ?? "").split(separator: ";").map(String.init))
+            }
         case "lesson/start":
             startLesson()
         case "lesson/stop":
