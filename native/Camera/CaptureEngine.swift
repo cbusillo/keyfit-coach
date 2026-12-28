@@ -184,8 +184,18 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
     }
 
     func sendPictures(_ on: Bool) {
-        queue.async { [self] in picturesOn = on }
+        queue.async { [self] in
+            picturesOn = on
+            if !on { flow.forget() }
+        }
     }
+
+    func pictureArrived(captureS: Double) {
+        queue.async { [self] in flow.arrived(captureS: captureS, ms: Self.nowMs) }
+    }
+
+    private var flow = PictureFlow()
+    private static var nowMs: Double { ProcessInfo.processInfo.systemUptime * 1000 }
 
     /// At most one picture in flight: a frame is skipped while the last one is still being made.
     private var pictureInFlight = false
@@ -193,14 +203,14 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
     /// Makes a preview picture from the frame the tracker just finished, with that frame's hands: the drawing on the
     /// Mac then shows exactly what the tracker saw in that picture.
     private func sendPictureIfDue(_ result: HandTracker.Result) {
-        guard picturesOn, !pictureInFlight, result.captureS - lastPictureS >= Self.pictureEverySeconds,
+        guard picturesOn, !pictureInFlight, flow.isFree(ms: Self.nowMs), result.captureS - lastPictureS >= Self.pictureEverySeconds,
               let pixels = result.pixels
         else { return }
         lastPictureS = result.captureS
         pictureInFlight = true
         nonisolated(unsafe) let pixelBuffer = pixels
         let hands = result.hands
-        let width = settings.previewWidth, quality = settings.previewQuality
+        let width = settings.previewWidth * flow.scale, quality = settings.previewQuality
         pictureQueue.async { [self] in
             let image = CIImage(cvPixelBuffer: pixelBuffer)
             let scale = width / image.extent.width
@@ -210,7 +220,11 @@ final class CaptureEngine: NSObject, @unchecked Sendable {
                 options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: quality]
             )
             if let jpeg {
-                queue.async { [self] in picturesSent.add(frameAt: result.captureS) }
+                // Said to be on its way before it is, so its arrival cannot come first.
+                queue.sync {
+                    picturesSent.add(frameAt: result.captureS)
+                    flow.sent(captureS: result.captureS, ms: Self.nowMs)
+                }
                 outbox.send(.picture(CameraPicture(jpeg: jpeg, captureS: result.captureS, wallMs: result.wallMs, hands: hands, tilt: tilt.degrees)))
             }
             queue.async { [self] in pictureInFlight = false }

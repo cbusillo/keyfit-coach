@@ -283,6 +283,8 @@ public enum MacMessage: Codable, Equatable, Sendable {
     case clock(macSentMs: Double)
     /// Send live pictures (true) or stop (false). The device also stops when the Mac disconnects.
     case pictures(Bool)
+    /// This picture has arrived, so the next may be made.
+    case pictureArrived(captureS: Double)
     /// Measure regions and grids for the LED flicker test, or stop with nil.
     case watch(WatchRequest?)
     /// Track the buffered frames around a key press at full rate.

@@ -607,10 +607,12 @@ final class Station {
         let recording = recording, recent = row.recent, wrists = wristsWanted
         let name = key.name
         row.link.onMessage = { [weak row] message, received, clock in
-            recording.current?.record(message, from: name, receivedMacMs: received, offsetMs: clock?.offsetMs)
+            // A clock that is unsure would put a hand at the wrong key, so nothing is placed by it.
+            let offsetMs = clock.flatMap { $0.isSure ? $0.offsetMs : nil }
+            recording.current?.record(message, from: name, receivedMacMs: received, offsetMs: offsetMs)
             switch message {
             case let .frame(frame):
-                recent.add(frame, offsetMs: clock?.offsetMs)
+                recent.add(frame, offsetMs: offsetMs)
                 if recent.takeWrongWayUp() { Task { @MainActor [weak row, weak self] in row.map { self?.turnView($0) } } }
                 if frame.hands?.first?.forearm != nil, wrists.wanted { Task { @MainActor [weak self] in self?.followWrists(frame) } }
             case let .grid(grid):
@@ -693,10 +695,7 @@ final class Station {
         settings.dimScreen = !camerasShown
         // From above, a still hand scored just under the usual pick-up limit and went unseen for a minute and a half, though it
         // was then tracked without a break. A region taken for a hand by mistake still has to pass the landmark model.
-        settings.tall = row.role == .above
         settings.turned = row.role == .above && turnedCameras.contains(row.id)
-        // Handed the camera's own 1920 by 1440 frame, the hand tracker never answered, on the iPhone; a copy of it, as large, it takes.
-        if settings.tall { settings.trackWidth = settings.trackWidth ?? 1920 }
         if row.role == .above { settings.pickUp = min(settings.pickUp, 0.4) }
         row.link.send(.start(settings))
         recorder?.note("start", ["device": row.key.name, "settings": Self.describe(settings)])
@@ -1041,6 +1040,9 @@ final class Station {
             showsPostureCue = query["on"] == "1"
         case "stills/stop":
             stillsTasks.values.forEach { $0.cancel() }
+        case "link/slow":
+            // keyfit://link/slow?device=iPhone&bytes=300000, or without bytes to end it.
+            for row in targets { row.link.slow(to: query["bytes"].flatMap(Double.init)) }
         case "debug/picture":
             // One picture and the hands found in it, written to the given folder for an alignment check; the caller
             // deletes them right after. Never part of a session.

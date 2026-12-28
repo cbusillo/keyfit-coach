@@ -123,6 +123,7 @@ final class CameraModel {
             start()
         case .stop:
             stop()
+        case let .pictureArrived(captureS): engine.pictureArrived(captureS: captureS)
         case let .pictures(on):
             engine.sendPictures(on)
         case let .watch(request):
