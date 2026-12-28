@@ -1,32 +1,67 @@
 import Foundation
 
-/// Checks, against a printed block with a slope of 30 and one of 60 degrees, how well the headset tells how far each palm is tipped
-/// (cbusillo/keyfit-coach#43). Four holds with both hands at once. It goes on by itself: a hold begins once both hands lie still where they
-/// belong, and is taken again if they move. Nothing is read or typed by the person.
+/// Checks how well the headset tells how far each palm is tipped, against a sheet leaned at an angle a gauge has read (cbusillo/keyfit-coach#43).
+/// Four holds: both palms flat, the right on the sheet, the left on it, both flat again. The gauge's number goes in before the palm goes on. After that
+/// it goes on by itself: a hold begins once the hands asked for lie still where they belong, and is taken again if they move.
 public struct SlopeCheck: Sendable {
     public enum Step: Int, CaseIterable, Codable, Sendable {
-        case flat, thirtyLeft, thirtyRight, flatAgain
+        case flat, right, left, flatAgain
 
-        public var words: String {
+        /// The hand on the sheet; nil while both lie on the desk.
+        public var onSheet: HandSides.Side? { self == .right ? .right : self == .left ? .left : nil }
+        public var hands: [HandSides.Side] { onSheet.map { [$0] } ?? HandSides.Side.allCases }
+
+        /// Said and shown while the hands are to be laid down.
+        var words: String {
             switch self {
             case .flat: "Both palms flat on the desk, fingers straight ahead."
-            case .thirtyLeft: "Put the block in front of you, 30 on the left. Lay a palm on each side, fingers straight ahead."
-            case .thirtyRight: "Turn the block round, so 30 is on the right. Lay a palm on each side again."
-            case .flatAgain: "Move the block away. Both palms flat on the desk again."
+            case .right: "Take the gauge off. Right palm flat on the sheet, fingers straight ahead."
+            case .left: "Take the gauge off. Left palm flat on the sheet, fingers straight ahead."
+            case .flatAgain: "Move the sheet away. Both palms flat on the desk again."
             }
         }
 
-        /// The slope under each palm.
-        public func slope(_ side: HandSides.Side) -> Double {
+        /// Said and shown while the sheet is set up.
+        var setup: String? {
             switch self {
-            case .flat, .flatAgain: 0
-            case .thirtyLeft: side == .left ? 30 : 60
-            case .thirtyRight: side == .left ? 60 : 30
+            case .flat, .flatAgain: nil
+            case .right: "Lean the sheet on the book, high side on your left. Put the gauge on it and enter what it shows."
+            case .left: "Turn the sheet round, high side on your right. Enter what the gauge shows now."
             }
         }
+    }
 
-        public var usesBlock: Bool { self == .thirtyLeft || self == .thirtyRight }
-        var turned: Step? { self == .thirtyLeft ? .thirtyRight : self == .thirtyRight ? .thirtyLeft : nil }
+    /// Any slope in here will do.
+    public static let slopes = 25.0 ... 50.0
+
+    /// The number being entered. The last one stays until the first digit takes its place.
+    public struct Entry: Equatable, Sendable {
+        public private(set) var text: String
+        private var kept: Bool
+
+        init(_ last: Double?) {
+            text = last.map { $0.formatted(.number.precision(.fractionLength(0 ... 1)).locale(Locale(identifier: "en_US_POSIX"))) } ?? ""
+            kept = true
+        }
+
+        public static let keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "⌫"]
+
+        mutating func press(_ key: String) {
+            if key == "⌫" {
+                text = kept ? "" : String(text.dropLast())
+                kept = false
+                return
+            }
+            if kept { (text, kept) = ("", false) }
+            let next = text + key
+            // Two digits, and one after the point.
+            guard next.wholeMatch(of: /[0-9]{1,2}(\.[0-9]?)?/) != nil else { return }
+            text = next
+        }
+
+        public var degrees: Double? { Double(text).flatMap { SlopeCheck.slopes.contains($0) ? $0 : nil } }
+        /// Whole enough to be judged, and no slope that will do.
+        public var isOut: Bool { degrees == nil && text.count >= 2 }
     }
 
     /// One look at one hand: how it lies in the room.
@@ -74,6 +109,8 @@ public struct SlopeCheck: Sendable {
     public struct Hold: Codable, Equatable, Sendable {
         public var step: Step
         public var side: HandSides.Side
+        /// What the gauge read; 0 on the desk.
+        public var known: Double
         /// How far the palm is tipped from the first flat hold, as read.
         public var slope: Double
         /// Nine in ten looks lie within this of it.
@@ -86,7 +123,7 @@ public struct SlopeCheck: Sendable {
     }
 
     public enum Event: Equatable, Sendable { case say(String), done }
-    public enum Phase: Equatable, Sendable { case waiting, holding(share: Double), done }
+    public enum Phase: Equatable, Sendable { case setting, waiting, holding(share: Double), done }
 
     public private(set) var step = Step.flat
     public private(set) var phase = Phase.waiting
@@ -94,6 +131,11 @@ public struct SlopeCheck: Sendable {
     /// What the picture's hands show at once, so nobody wonders whether they are noticed.
     public enum Sight: Equatable, Sendable { case unseen, seen, right }
     public private(set) var sights: [HandSides.Side: Sight] = [:]
+    public private(set) var entry = Entry(nil)
+    /// The slope the sheet has now.
+    public private(set) var angle: Double?
+    /// What to do, as shown.
+    public var words: String { phase == .setting ? step.setup ?? step.words : step.words }
     /// Offered once the hands have lain still a while without looking right.
     public private(set) var offersNext = false
     public private(set) var holds: [Hold] = []
@@ -110,31 +152,56 @@ public struct SlopeCheck: Sendable {
     static let holdMs = 3000.0, stillMs = 1000.0, leastMs = 1500.0, lostMs = 400.0
     /// The line across a flat hand's knuckles slopes some 8 degrees on the hands seen so far. Only for telling whether the first hold is near flat; never for the result.
     static let usualFlat = 8.0
-    /// How far from its slope a palm may read and still be taken to lie there: enough to tell 30 from 60, and far more than the result allows.
+    /// How far from its slope a palm may read and still be taken to lie there: enough to tell the sheet from the desk, and far more than the result allows.
     static let near = 15.0
+    /// On the sheet, further off than this, the number is asked about first: typed wrong it would look like the headset's mistake. What the result
+    /// allows is less, so a reading that is off still fails.
+    static let asksAbove = 8.0
     static let nextAfterMs = 10_000.0
 
-    public init() {}
+    /// `last`: the slope entered the time before.
+    public init(last: Double? = nil) { angle = last }
 
     public mutating func add(_ side: HandSides.Side, _ look: Look) {
         looks[side, default: []].append(look)
         looks[side]?.removeAll { $0.ms < look.ms - Self.holdMs - 1500 }
     }
 
-    /// Next was pinched: the hands lie as asked, whatever it looks like from here.
+    public mutating func press(_ key: String) { if phase == .setting { entry.press(key) } }
+
+    /// Done was pinched: the sheet stands, and this is its slope.
+    public mutating func enter(ms: Double) -> [Event] {
+        guard phase == .setting, let degrees = entry.degrees else { return [] }
+        (angle, phase, stepFrom) = (degrees, .waiting, ms)
+        return [.say(step.words)]
+    }
+
+    /// The number was wrong, or the sheet has been moved since.
+    public mutating func change(ms: Double) -> [Event] {
+        guard phase == .waiting, step.setup != nil else { return [] }
+        (phase, stepFrom, stillFrom, hint, hintFrom, saidHint, offersNext, saidSo) = (.setting, ms, nil, "", nil, "", false, false)
+        return [.say("Enter what the gauge shows.")]
+    }
+
+    /// Next was pinched: the hands lie as asked, whatever it looks like from here. On the sheet the other hand pinches.
     public mutating func next(ms: Double) -> [Event] {
         guard phase == .waiting, offersNext else { return [] }
         (saidSo, offersNext, stillFrom, hint, hintFrom) = (true, false, nil, "", nil)
         stepFrom = ms
-        return [.say(step.usesBlock ? "Hands back on the block, and hold still." : "Hands back on the desk, and hold still.")]
+        return [.say(step.onSheet.map { "Leave your \($0.rawValue) hand there." } ?? "Hands back on the desk, and hold still.")]
     }
 
     /// The words again, such as after the headset was off.
     public mutating func again(ms: Double) -> [Event] {
         guard phase != .done else { return [] }
-        (phase, holdFrom, stepFrom, stillFrom, hint, hintFrom) = (.waiting, nil, ms, nil, "", nil)
-        return [.say(step.words)]
+        if phase != .setting { phase = .waiting }
+        (holdFrom, stepFrom, stillFrom, hint, hintFrom) = (nil, ms, nil, "", nil)
+        return [.say(words)]
     }
+
+    private func fits(_ side: HandSides.Side, _ slope: Double) -> Bool { abs(slope - known(side)) < (step.onSheet == nil ? Self.near : Self.asksAbove) }
+
+    private func known(_ side: HandSides.Side) -> Double { step.onSheet == side ? angle ?? 0 : 0 }
 
     /// Called many times a second. Hints wait while something is being said; a hold does not, and whoever speaks breaks off for it.
     public mutating func tick(ms: Double, speaking: Bool = false) -> [Event] {
@@ -143,20 +210,21 @@ public struct SlopeCheck: Sendable {
             stepFrom = ms
             return [.say(step.words)]
         }
-        for side in HandSides.Side.allCases {
+        guard phase != .setting else { return [] }
+        for side in step.hands {
             // Only once it lies still: a hand on its way there passes through the right slope too.
-            let now = still(side, ms: ms) && looks[side]?.last.map { abs(slope(side, $0) - step.slope(side)) < Self.near } ?? false
+            let now = still(side, ms: ms) && looks[side]?.last.map { fits(side, slope(side, $0)) } ?? false
             sights[side] = !sees(side, ms: ms) ? .unseen : now || holdFrom != nil ? .right : .seen
         }
         if let from = holdFrom { return hold(from: from, ms: ms) }
-        let unseen = HandSides.Side.allCases.filter { !sees($0, ms: ms) }
+        let unseen = step.hands.filter { !sees($0, ms: ms) }
         guard unseen.isEmpty else {
             stillFrom = nil
             return wait(unseen.count == 2 ? "Can't see your hands." : "Can't see your \(unseen[0].rawValue) hand.", after: 5000, ms: ms, speaking: speaking)
         }
-        guard HandSides.Side.allCases.allSatisfy({ still($0, ms: ms) }) else {
+        guard step.hands.allSatisfy({ still($0, ms: ms) }) else {
             stillFrom = nil
-            return ms - since > 12_000 ? wait("Hold both hands still.", after: 6000, ms: ms, speaking: speaking) : clear()
+            return ms - since > 12_000 ? wait(step.onSheet.map { "Hold your \($0.rawValue) hand still." } ?? "Hold both hands still.", after: 6000, ms: ms, speaking: speaking) : clear()
         }
         stillFrom = stillFrom ?? ms
         if !saidSo, let wrong = wrong(ms: ms) {
@@ -169,7 +237,7 @@ public struct SlopeCheck: Sendable {
     }
 
     private mutating func hold(from: Double, ms: Double) -> [Event] {
-        let kept = HandSides.Side.allCases.map { side in (side, (looks[side] ?? []).filter { $0.ms >= from - 200 }) }
+        let kept = step.hands.map { side in (side, (looks[side] ?? []).filter { $0.ms >= from - 200 }) }
         for (side, looks) in kept where !sees(side, ms: ms) || !steady(side, looks, slope: 6, wrist: 0.025) {
             (holdFrom, phase, stillFrom) = (nil, .waiting, nil)
             hint = sees(side, ms: ms) ? "Once more. Hold still." : "Can't see your \(side.rawValue) hand."
@@ -186,15 +254,16 @@ public struct SlopeCheck: Sendable {
             }
             let slopes = looks.map { slope(side, $0) }.sorted(), middle = slopes[slopes.count / 2]
             let off = slopes.map { abs($0 - middle) }.sorted()
-            holds.append(Hold(step: step, side: side, slope: middle, spread: off[off.count * 9 / 10], looks: slopes.count, fromMs: from, toMs: ms, saidSo: saidSo))
+            holds.append(Hold(step: step, side: side, known: known(side), slope: middle, spread: off[off.count * 9 / 10], looks: slopes.count, fromMs: from, toMs: ms, saidSo: saidSo))
         }
         (holdFrom, stillFrom, saidSo, saidHint, hint) = (nil, nil, false, "", "")
         guard let following = Step(rawValue: step.rawValue + 1) else {
             phase = .done
             return [.say("Good. That's all, thank you."), .done]
         }
-        (step, phase, stepFrom) = (following, .waiting, ms)
-        return [.say("Good. " + following.words)]
+        (step, phase, stepFrom, sights) = (following, following.setup == nil ? .waiting : .setting, ms, [:])
+        entry = Entry(angle)
+        return [.say("Good. " + words)]
     }
 
     /// Shows a hint once it has been so for a while, and says it once.
@@ -232,17 +301,12 @@ public struct SlopeCheck: Sendable {
 
     /// What looks wrong about hands that lie still, if anything.
     private func wrong(ms: Double) -> String? {
-        var slopes: [HandSides.Side: Double] = [:]
-        for side in HandSides.Side.allCases {
-            let recent = (looks[side] ?? []).filter { $0.ms > ms - Self.stillMs }.map { slope(side, $0) }.sorted()
-            slopes[side] = recent[recent.count / 2]
-        }
-        func fits(_ step: Step) -> Bool {
-            HandSides.Side.allCases.allSatisfy { abs(slopes[$0]! - step.slope($0)) < Self.near }
-        }
-        guard fits(step) else {
-            if let turned = step.turned, fits(turned) { return step == .thirtyLeft ? "30 goes on the left. Turn the block round." : "30 goes on the right. Turn the block round." }
-            return step.usesBlock ? "Lay a palm on each side of the block." : "Lay both palms flat on the desk."
+        for side in step.hands {
+            let recent = (looks[side] ?? []).filter { $0.ms > ms - Self.stillMs }.map { slope(side, $0) }.sorted(), now = recent[recent.count / 2]
+            if fits(side, now) { continue }
+            guard let hand = step.onSheet else { return "Lay both palms flat on the desk." }
+            // Tipped the other way, or not at all, or by another slope than was entered.
+            return now < -Self.near ? "The high side goes on your \(hand == .right ? "left" : "right")." : now < Self.near ? "Lay your \(hand.rawValue) palm on the sheet." : "Does the gauge show \(entry.text)°?"
         }
         return nil
     }
@@ -264,14 +328,14 @@ public struct SlopeCheck: Sendable {
         public var passed: Bool
     }
 
-    /// Each arm by itself, by the rule written before the run: both slopes within 5 degrees, flat again within 3, and nine in ten looks of
+    /// Each arm by itself, by the rule written before the run: the slope within 5 degrees, flat again within 3, and nine in ten looks of
     /// every hold within 3 of its middle. An arm with a hold missing has not passed.
     public static func results(_ holds: [Hold]) -> [Result] {
         HandSides.Side.allCases.compactMap { side in
             let own = holds.filter { $0.side == side }
             guard !own.isEmpty else { return nil }
-            let rows = own.map { Row(step: $0.step, known: $0.step.slope(side), read: $0.slope, spread: $0.spread) }
-            let passed = Set(rows.map(\.step)) == Set(Step.allCases) && rows.allSatisfy { abs($0.read - $0.known) <= ($0.step.usesBlock ? 5 : 3) && $0.spread <= 3 }
+            let rows = own.map { Row(step: $0.step, known: $0.known, read: $0.slope, spread: $0.spread) }
+            let passed = Set(rows.map(\.step)) == Set(Step.allCases.filter { $0.hands.contains(side) }) && rows.allSatisfy { abs($0.read - $0.known) <= ($0.step.onSheet == nil ? 3 : 5) && $0.spread <= 3 }
             return Result(side: side, rows: rows, passed: passed)
         }
     }

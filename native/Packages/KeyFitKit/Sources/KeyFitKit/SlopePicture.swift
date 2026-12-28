@@ -1,25 +1,30 @@
 import SwiftUI
 
-/// The desk as the person sees it from their chair, with the block and both hands where a step wants them.
+/// The desk as the person sees it from their chair, with the sheet and the hands where a step wants them.
 public struct SlopePicture: View {
     let step: SlopeCheck.Step
     let sights: [HandSides.Side: SlopeCheck.Sight]
+    /// While the sheet is set up the gauge lies on it, and no hand.
+    let gauge: Bool
 
     /// A hand is faint until the headset sees it, and green once it lies right.
-    public init(step: SlopeCheck.Step, sights: [HandSides.Side: SlopeCheck.Sight] = [:]) { (self.step, self.sights) = (step, sights) }
+    public init(step: SlopeCheck.Step, sights: [HandSides.Side: SlopeCheck.Sight] = [:], gauge: Bool = false) { (self.step, self.sights, self.gauge) = (step, sights, gauge) }
 
-    // Millimetres: right, up, and away from the person. The block is the printed one.
-    private static let wide = 190.0, high = 82.3, near = 300.0, long = 150.0
-    private var ridge: Double { step == .thirtyRight ? -Self.wide / 2 + 47.5 : Self.wide / 2 - 47.5 }
+    // Millimetres: right, up, and away from the person.
+    private static let wide = 210.0, near = 290.0, long = 190.0, lean = 35.0 * .pi / 180
+    /// Toward the sheet's low side: right for the right hand.
+    private var low: Double { step.onSheet == .left ? -1 : 1 }
+    /// A place on the sheet, from its low edge up its slope.
+    private static func up(_ along: Double) -> (across: Double, high: Double) { (Self.wide / 2 * cos(Self.lean) - along * cos(Self.lean), along * sin(Self.lean)) }
 
     public var body: some View {
         Canvas { context, size in
-            let scale = min(size.width / 520, size.height / 262) * 700
+            let scale = min(size.width / 520, size.height / 262) * (step.onSheet == nil ? 700 : 640)
             func at(_ x: Double, _ y: Double, _ z: Double) -> CGPoint {
                 // The eyes are above and behind the hands, looking down at them.
                 let down = 0.72, dy = y - 430, dz = z + 130
                 let depth = dz * cos(down) - dy * sin(down), rise = dy * cos(down) + dz * sin(down)
-                return CGPoint(x: size.width / 2 + x / depth * scale, y: size.height * 0.5 - (rise + (step.usesBlock ? -22 : 12)) / depth * scale)
+                return CGPoint(x: size.width / 2 + x / depth * scale, y: size.height * 0.5 - (rise + (step.onSheet == nil ? 12 : -52)) / depth * scale)
             }
             func fill(_ points: [CGPoint], _ color: Color, line: Color) {
                 var path = Path()
@@ -28,27 +33,33 @@ public struct SlopePicture: View {
                 context.fill(path, with: .color(color))
                 context.stroke(path, with: .color(line), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
             }
-            if step.usesBlock {
-                let half = Self.wide / 2, far = Self.near + Self.long, line = Color.black.opacity(0.65)
-                for (x, shade) in [(-half, 0.86), (half, 0.74)] {
-                    fill([at(x, 0, Self.near), at(ridge, Self.high, Self.near), at(ridge, Self.high, far), at(x, 0, far)], Color(white: shade), line: line)
-                }
-                fill([at(-half, 0, Self.near), at(half, 0, Self.near), at(ridge, Self.high, Self.near)], Color(white: 0.95), line: line)
-                for side in HandSides.Side.allCases {
-                    let slope = step.slope(side), out = side == .left ? -1.0 : 1.0
-                    context.draw(Text("\(Int(slope))").font(.system(size: scale / (slope == 30 ? 24 : 27), weight: .bold)).foregroundStyle(.black),
-                                 at: at(out * half - out * (slope == 30 ? 104 : 28), slope == 30 ? 24 : 17, Self.near))
+            if step.onSheet != nil {
+                let far = Self.near + Self.long, line = Color.black.opacity(0.65)
+                /// A place on the sheet or beside it, `across` toward its low side.
+                func place(_ across: Double, _ high: Double, _ z: Double) -> CGPoint { at(across * low, high, z) }
+                let top = Self.up(Self.wide), rest = Self.up(Self.wide * 0.86), back = rest.across - 60, book = Color(red: 0.55, green: 0.36, blue: 0.3)
+                fill([place(back, rest.high, Self.near + 15), place(rest.across, rest.high, Self.near + 15), place(rest.across, rest.high, far - 15), place(back, rest.high, far - 15)], book.opacity(0.8), line: line)
+                fill([place(back, 0, Self.near + 15), place(rest.across, 0, Self.near + 15), place(rest.across, rest.high, Self.near + 15), place(back, rest.high, Self.near + 15)], book, line: line)
+                let foot = Self.up(0)
+                fill([place(foot.across, 0, Self.near), place(top.across, top.high, Self.near), place(top.across, top.high, far), place(foot.across, 0, far)], Color(white: 0.82), line: line)
+                if gauge {
+                    let a = Self.up(Self.wide * 0.3), b = Self.up(Self.wide * 0.62)
+                    for (from, to, color) in [(0.0, 26.0, Color(white: 0.2)), (6, 20, Color(red: 0.75, green: 0.9, blue: 0.75))] {
+                        let inset = from
+                        fill([place(a.across - inset, a.high + from, Self.near + 70), place(b.across + inset, b.high + from, Self.near + 70), place(b.across + inset, b.high + to, Self.near + 70), place(a.across - inset, a.high + to, Self.near + 70)], color, line: line)
+                    }
                 }
             }
-            for side in HandSides.Side.allCases { hand(side, at: at, fill: fill) }
+            guard !gauge else { return }
+            for side in step.hands { hand(side, at: at, fill: fill) }
         }
         .accessibilityHidden(true)
     }
 
     private func hand(_ side: HandSides.Side, at: (Double, Double, Double) -> CGPoint, fill: ([CGPoint], Color, Color) -> Void) {
-        let out = side == .left ? -1.0 : 1.0, slope = step.slope(side) * .pi / 180
-        // The palm's middle: halfway up its side of the block, or on the desk.
-        let foot = out * Self.wide / 2, middle = step.usesBlock ? ((foot + ridge) / 2, Self.high / 2) : (out * 95, 0)
+        let out = side == .left ? -1.0 : 1.0, slope = step.onSheet == nil ? 0 : Self.lean, half = Self.up(Self.wide * 0.48)
+        // The palm's middle: halfway up the sheet, or on the desk.
+        let middle = step.onSheet == nil ? (out * 95, 0) : (half.across * low, half.high)
         /// `u` from the little finger's side to the index finger's, `v` away from the person.
         func point(_ u: Double, _ v: Double) -> CGPoint {
             let x: Double = middle.0 - out * u * cos(slope) + out * 9 * sin(slope)
@@ -81,43 +92,73 @@ public struct SlopePicture: View {
 
 /// What the headset shows during the check: what to do, the picture of it, and how the hold is going.
 public struct SlopePanel: View {
+    /// What can be pinched.
+    public struct Actions {
+        var start, next, stop, enter, change: () -> Void
+        var press: (String) -> Void
+
+        public init(start: @escaping () -> Void, next: @escaping () -> Void, stop: @escaping () -> Void, enter: @escaping () -> Void, change: @escaping () -> Void, press: @escaping (String) -> Void) {
+            (self.start, self.next, self.stop, self.enter, self.change, self.press) = (start, next, stop, enter, change, press)
+        }
+    }
+
     let check: SlopeCheck?
-    let start: () -> Void
-    let next: () -> Void
-    let stop: () -> Void
+    let actions: Actions
 
     /// `check` is nil until Start.
-    public init(check: SlopeCheck?, start: @escaping () -> Void, next: @escaping () -> Void, stop: @escaping () -> Void) {
-        (self.check, self.start, self.next, self.stop) = (check, start, next, stop)
-    }
+    public init(check: SlopeCheck?, actions: Actions) { (self.check, self.actions) = (check, actions) }
 
     public var body: some View {
         VStack(spacing: 14) {
             if let check, check.phase != .done {
-                Text(check.step.words).font(.system(size: 30, weight: .semibold)).multilineTextAlignment(.center).frame(height: 78)
-                SlopePicture(step: check.step, sights: check.sights).frame(height: 236)
-                status(check).frame(height: 40)
+                Text(check.words).font(.system(size: 28, weight: .semibold)).multilineTextAlignment(.center).frame(height: 78)
+                if check.phase == .setting { number(check).frame(height: 306) } else {
+                    SlopePicture(step: check.step, sights: check.sights).frame(height: 252)
+                    status(check).frame(height: 40)
+                }
                 HStack {
                     Text("\(check.step.rawValue + 1) of \(SlopeCheck.Step.allCases.count)").font(.title2.monospacedDigit()).foregroundStyle(.secondary)
+                    if check.phase == .waiting, check.step.onSheet != nil { Button("Change \(check.entry.text)°", action: actions.change).font(.title2).padding(.leading, 12) }
                     Spacer()
-                    if check.offersNext { Button(action: next) { Text("Next").font(.title.bold()).padding(.horizontal, 40).padding(.vertical, 8) }.buttonStyle(.borderedProminent) }
+                    if check.offersNext { button("Next", actions.next) }
                     Spacer()
-                    Button("Stop", action: stop).font(.title2)
+                    Button("Stop", action: actions.stop).font(.title2)
                 }
                 .frame(height: 64)
             } else {
                 Spacer()
-                Text(check == nil ? "Clear the desk in front of you. Keep the block beside you." : "Done. You can take the headset off.")
+                Text(check == nil ? "Clear the desk in front of you. Keep the sheet, the book and the gauge beside you." : "Done. You can take the headset off.")
                     .font(.system(size: 34, weight: .semibold)).multilineTextAlignment(.center)
                 Spacer()
-                Button(action: check == nil ? start : stop) {
-                    Text(check == nil ? "Start" : "Close").font(.title.bold()).padding(.horizontal, 60).padding(.vertical, 10)
-                }
-                .buttonStyle(.borderedProminent)
+                button(check == nil ? "Start" : "Close", check == nil ? actions.start : actions.stop)
             }
         }
         .padding(28)
-        .frame(width: 700, height: 540)
+        .frame(width: 720, height: 560)
+    }
+
+    private func button(_ words: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Text(words).font(.title.bold()).padding(.horizontal, 44).padding(.vertical, 8) }.buttonStyle(.borderedProminent)
+    }
+
+    /// The gauge's number: what is entered, and Done, beside the keys.
+    private func number(_ check: SlopeCheck) -> some View {
+        HStack(spacing: 28) {
+            VStack(spacing: 10) {
+                SlopePicture(step: check.step, gauge: true).frame(height: 150)
+                Text(verbatim: check.entry.text.isEmpty ? "25° to 50°" : check.entry.text + "°").font(.system(size: check.entry.text.isEmpty ? 36 : 58, weight: .bold).monospacedDigit())
+                    .foregroundStyle(check.entry.isOut ? .orange : check.entry.text.isEmpty ? .secondary : .primary).frame(height: 66)
+                if check.entry.isOut { Text("Between 25 and 50").font(.title2.bold()).foregroundStyle(.orange).frame(height: 60) } else {
+                    button("Done", actions.enter).disabled(check.entry.degrees == nil).frame(height: 60)
+                }
+            }
+            .frame(width: 330)
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(88), spacing: 10), count: 3), spacing: 10) {
+                ForEach(SlopeCheck.Entry.keys, id: \.self) { key in
+                    Button { actions.press(key) } label: { Text(verbatim: key).font(.system(size: 34, weight: .semibold)).frame(width: 60, height: 50) }.buttonStyle(.bordered)
+                }
+            }
+        }
     }
 
     @ViewBuilder private func status(_ check: SlopeCheck) -> some View {

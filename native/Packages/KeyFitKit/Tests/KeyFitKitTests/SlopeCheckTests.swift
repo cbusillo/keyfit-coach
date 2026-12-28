@@ -17,19 +17,27 @@ struct SlopeCheckTests {
         return points
     }
 
-    /// The person: what each hand reads during a step, by how long the step has lasted; nil is out of sight.
-    private typealias Person = (SlopeCheck.Step, HandSides.Side, Double) -> (slope: Double, heading: Double)?
+    /// The person: what each hand reads once it is asked for, by how long that has lasted; nil is out of sight.
+    private typealias Person = (SlopeCheck.Step, HandSides.Side, Double) -> Double?
 
-    private func run(_ person: Person, seconds: Double = 90, next: Bool = false) -> (check: SlopeCheck, said: [String]) {
+    /// `gauge`: what the sheet's slope is each time. `typed`: what is entered, the same unless said.
+    private func run(_ person: Person, gauge: [Double] = [33.7, 34.2], typed: [String]? = nil, seconds: Double = 120, next: Bool = false) -> (check: SlopeCheck, said: [String]) {
         var check = SlopeCheck(), said: [String] = [], step = SlopeCheck.Step.flat, since = 0.0
         for tick in 0 ..< Int(seconds * 50) {
             let ms = Double(tick) * 20
+            var events: [SlopeCheck.Event] = []
             if check.step != step { (step, since) = (check.step, ms) }
-            for side in HandSides.Side.allCases {
-                guard let now = person(check.step, side, (ms - since) / 1000), let look = SlopeCheck.Look(ms: ms, points: hand(side, slope: now.slope + sin(ms) * 0.5, heading: now.heading)) else { continue }
+            if check.phase == .setting, ms - since > 3000 {
+                for key in typed?[step == .right ? 0 : 1] ?? String(gauge[step == .right ? 0 : 1]) { check.press(String(key)) }
+                events += check.enter(ms: ms)
+                since = ms
+            }
+            for side in step.hands where check.phase != .setting {
+                let slope = step.onSheet == nil ? 0 : gauge[step == .right ? 0 : 1]
+                guard let off = person(step, side, (ms - since) / 1000), let look = SlopeCheck.Look(ms: ms, points: hand(side, slope: slope + off + sin(ms) * 0.5)) else { continue }
                 check.add(side, look)
             }
-            var events = check.tick(ms: ms)
+            events += check.tick(ms: ms)
             if next, check.offersNext { events += check.next(ms: ms) }
             for case let .say(words) in events { said.append(words) }
             if check.phase == .done { break }
@@ -37,16 +45,15 @@ struct SlopeCheckTests {
         return (check, said)
     }
 
-    /// Hands that take two seconds to get there and then lie as asked, read with `error` degrees at each slope.
-    private func good(_ error: @escaping (SlopeCheck.Step, HandSides.Side) -> Double) -> Person {
-        { step, side, s in (step.slope(side) + error(step, side) + (s < 2 ? 40 * sin(s * 9) : 0), 0) }
-    }
+    /// Hands that take two seconds to get there and then lie as asked, read with `error` degrees.
+    private func good(_ error: @escaping (SlopeCheck.Step, HandSides.Side) -> Double) -> Person { { step, side, s in error(step, side) + (s < 2 ? 40 * sin(s * 9) : 0) } }
 
-    @Test func itGoesThroughByItselfAndPasses() {
+    @Test func itGoesOnByItselfOnceTheNumbersAreIn() {
         let (check, said) = run(good { _, _ in 0 })
-        #expect(check.phase == .done && check.holds.count == 8 && !check.offersNext)
+        #expect(check.phase == .done && check.holds.count == 6 && !check.offersNext)
         #expect(SlopeCheck.results(check.holds).map(\.passed) == [true, true])
-        #expect(said.filter { $0 == "Hold still." }.count == 4 && said.count == 9)
+        #expect(check.holds.filter { $0.step.onSheet != nil }.map(\.known) == [33.7, 34.2])
+        #expect(said.filter { $0 == "Hold still." }.count == 4)
     }
 
     /// Breaks when an arm that reads wrongly passes, or takes the other arm down with it.
@@ -54,52 +61,77 @@ struct SlopeCheckTests {
         func passed(_ error: @escaping (SlopeCheck.Step, HandSides.Side) -> Double) -> [HandSides.Side: Bool] {
             Dictionary(uniqueKeysWithValues: SlopeCheck.results(run(good(error)).check.holds).map { ($0.side, $0.passed) })
         }
-        #expect(passed { $1 == .left ? 4 * $0.slope(.left) / 60 : 0 } == [.left: true, .right: true])
-        #expect(passed { $1 == .left ? -8 * $0.slope(.left) / 60 : 0 } == [.left: false, .right: true])
-        #expect(passed { $0 == .flatAgain && $1 == .right ? 4 : 0 } == [.left: true, .right: false])
+        #expect(passed { step, _ in step == .left ? 4 : 0 } == [.left: true, .right: true])
+        #expect(passed { step, _ in step == .left ? -7 : 0 } == [.left: false, .right: true])
+        #expect(passed { step, side in step == .flatAgain && side == .right ? 4 : 0 } == [.left: true, .right: false])
     }
 
     @Test func aMissingOrRestlessHoldDoesNotPass() {
         let holds = run(good { _, _ in 0 }).check.holds
-        #expect(SlopeCheck.results(holds.filter { $0.step != .thirtyRight }).allSatisfy { !$0.passed })
+        #expect(SlopeCheck.results(holds.filter { $0.step != .right }).map(\.passed) == [true, false])
         #expect(SlopeCheck.results(holds.map { var hold = $0; hold.spread = 3.5; return hold }).allSatisfy { !$0.passed })
         #expect(SlopeCheck.results([]).isEmpty)
     }
 
-    /// Breaks when a block the wrong way round, or not turned, is taken as right.
-    @Test func aBlockTheWrongWayRoundIsSaid() {
-        let turned: Person = { step, side, s in ((step == .thirtyLeft && s < 8 ? SlopeCheck.Step.thirtyRight : step).slope(side), 0) }
-        let (check, said) = run(turned)
-        #expect(said.contains("30 goes on the left. Turn the block round.") && SlopeCheck.results(check.holds).allSatisfy(\.passed))
-        let never: Person = { step, side, _ in ((step == .thirtyRight ? SlopeCheck.Step.thirtyLeft : step).slope(side), 0) }
-        #expect(run(never).check.step == .thirtyRight)
+    /// Breaks when a slope outside the band, or no number, lets the hold begin, or the last value has to be cleared by hand.
+    @Test func theNumberIsAskedForFirst() {
+        #expect(run(good { _, _ in 0 }, typed: ["12", "12"]).check.phase == .setting)
+        var entry = SlopeCheck.Entry(33.7)
+        #expect(entry.degrees == 33.7)
+        for key in ["4", "1", ".", "6", "6"] { entry.press(key) }
+        #expect(entry.text == "41.6" && entry.degrees == 41.6)
+        entry.press("⌫")
+        entry.press("⌫")
+        #expect(entry.degrees == 41)
+        entry.press("⌫")
+        #expect(entry.degrees == nil && !entry.isOut)
+        for key in [".", ".", "2"] { entry.press(key) }
+        #expect(entry.text == "4.2" && entry.isOut)
+        #expect(SlopeCheck.Entry(34).text == "34")
+    }
+
+    @Test func aPalmOnTheDeskOrTheWrongSlopeIsSaid() {
+        #expect(run { step, _, _ in step == .right ? -33.7 : 0 }.said.contains("Lay your right palm on the sheet."))
+        #expect(run { step, _, _ in step == .right ? -67 : 0 }.said.contains("The high side goes on your left."))
+        #expect(run(good { _, _ in 0 }, gauge: [39, 39], typed: ["28", "28"]).said.contains("Does the gauge show 28°?"))
+    }
+
+    /// Breaks when a number typed wrong stays, or the one entered is lost while it is put right.
+    @Test func aNumberCanBeChangedBeforeTheHold() {
+        var check = SlopeCheck(), ms = 0.0
+        func lie(_ slope: Double, until done: (SlopeCheck) -> Bool) {
+            while !done(check), ms < 60_000 {
+                ms += 20
+                for side in HandSides.Side.allCases { check.add(side, SlopeCheck.Look(ms: ms, points: hand(side, slope: slope))!) }
+                _ = check.tick(ms: ms)
+            }
+        }
+        lie(0) { $0.phase == .setting }
+        for key in ["4", "3"] { check.press(key) }
+        #expect(check.enter(ms: ms).count == 1 && check.angle == 43 && !check.change(ms: ms).isEmpty && check.phase == .setting && check.entry.text == "43")
+        for key in ["⌫", "4"] { check.press(key) }
+        _ = check.enter(ms: ms)
+        lie(44) { $0.step == .left }
+        #expect(check.holds.last?.known == 44 && check.change(ms: ms).isEmpty)
     }
 
     @Test func aHandOutOfSightIsAskedForAndTheHoldTakenAgain() {
-        let lost: Person = { step, side, s in step == .flat && side == .left && (2.5 ..< 10).contains(s) ? nil : (step.slope(side), 0) }
-        let (check, said) = run(lost)
-        #expect(said.contains("Can't see your left hand.") && check.phase == .done && check.holds.count == 8)
+        let (check, said) = run { step, side, s in step == .flat && side == .left && (2.5 ..< 10).contains(s) ? nil : 0 }
+        #expect(said.contains("Can't see your left hand.") && check.phase == .done && check.holds.count == 6)
         #expect(run { _, _, _ in nil }.said == [SlopeCheck.Step.flat.words, "Can't see your hands."])
     }
 
     @Test func handsThatNeverRestAreAskedToAndNothingIsTaken() {
-        let (check, said) = run({ step, side, s in (step.slope(side) + 12 * sin(s * 5), 0) }, seconds: 40)
-        #expect(check.sights == [.left: .seen, .right: .seen])
-        #expect(check.holds.isEmpty && said.contains("Hold both hands still.") && said.count == 2)
+        let (check, said) = run({ _, _, s in 12 * sin(s * 5) }, seconds: 40)
+        #expect(check.sights == [.left: .seen, .right: .seen] && check.holds.isEmpty && said.contains("Hold both hands still.") && said.count == 2)
     }
 
-    /// Breaks when fingers turned in, or knuckles that run aslant, read as another slope.
-    @Test func turnedInFingersStillReadTheSlope() {
-        let check = run { step, side, _ in (step.slope(side), step.usesBlock ? (side == .left ? 15 : -15) : 0) }.check
-        #expect(SlopeCheck.results(check.holds).allSatisfy { $0.passed && $0.rows.allSatisfy { abs($0.read - $0.known) < 2 } })
-    }
-
-    /// Breaks when a reading far off keeps the person there for good, or Next takes the hold before the hands are back.
+    /// Breaks when a reading far off keeps the person there for good.
     @Test func nextGoesOnWhereTheReadingIsFarOff() {
-        let off = good { $0.usesBlock && $1 == .left ? -28 : 0 }
-        #expect(run(off).check.step == .thirtyLeft)
+        let off = good { step, _ in step == .left ? -20 : 0 }
+        #expect(run(off).check.step == .left)
         let (check, _) = run(off, next: true)
-        #expect(check.phase == .done && check.holds.filter(\.saidSo).allSatisfy { $0.step.usesBlock } && SlopeCheck.results(check.holds).map(\.passed) == [false, true])
+        #expect(check.phase == .done && check.holds.filter(\.saidSo).map(\.step) == [.left] && SlopeCheck.results(check.holds).map(\.passed) == [false, true])
     }
 
     /// Breaks when hands that lie right have to wait for the voice, or a hint talks over it.

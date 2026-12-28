@@ -5,9 +5,9 @@ import QuartzCore
 import os
 import simd
 
-/// Runs the check against the printed block (SlopeCheck in KeyFitKit) wholly in the headset: it shows and says each step, watches the hands and
-/// keeps the holds here, so the Mac may come and go. Started with the launch argument `-slopecheck`; the KeyFit window is closed meanwhile, so
-/// nothing is over the desk.
+/// Runs the check against a leaned sheet (SlopeCheck in KeyFitKit) wholly in the headset: it shows and says each step, watches the hands and
+/// keeps the holds here, so the Mac may come and go. Started with the launch argument `-slopecheck`;
+/// the KeyFit window is empty meanwhile, so nothing is over the desk.
 @MainActor @Observable
 final class SlopeCheckRunner {
     /// nil until Start is pinched.
@@ -19,8 +19,7 @@ final class SlopeCheckRunner {
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var recording: [String: [Moment]] = [:]
     @ObservationIgnored private let inbox: HandInbox
-    /// With whether it went to the end.
-    @ObservationIgnored let finished: (Bool) -> Void
+    @ObservationIgnored let finished: () -> Void
 
     struct Moment: Codable {
         var ms: Double
@@ -36,7 +35,7 @@ final class SlopeCheckRunner {
         var hands: [String: [Moment]]
     }
 
-    init(inbox: HandInbox, finished: @escaping (Bool) -> Void) {
+    init(inbox: HandInbox, finished: @escaping () -> Void) {
         (self.inbox, self.finished) = (inbox, finished)
         try? AVAudioSession.sharedInstance().setCategory(.playback, options: .duckOthers)
     }
@@ -54,7 +53,7 @@ final class SlopeCheckRunner {
     func start() {
         voice.stopSpeaking(at: .immediate)
         inbox.empty()
-        check = SlopeCheck()
+        check = SlopeCheck(last: UserDefaults.standard.object(forKey: Self.lastSlope) as? Double)
         task = Task { [weak self] in
             while !Task.isCancelled {
                 self?.look()
@@ -74,12 +73,23 @@ final class SlopeCheckRunner {
         obey(check?.tick(ms: Self.nowMs, speaking: speaking) ?? [])
     }
 
+    private static let lastSlope = "lastSlope"
+
+    func press(_ key: String) { check?.press(key) }
+
+    func change() { obey(check?.change(ms: Self.nowMs) ?? []) }
+
+    func enter() {
+        obey(check?.enter(ms: Self.nowMs) ?? [])
+        UserDefaults.standard.set(check?.angle, forKey: Self.lastSlope)
+    }
+
     func next() { obey(check?.next(ms: Self.nowMs) ?? []) }
 
     /// Put on, or worn again: the room is new, so the panel is placed anew and where it stands is said.
     func worn() {
         place = nil
-        if check == nil { say("Clear the desk in front of you. Keep the block beside you. Then pinch Start.") } else { obey(check?.again(ms: Self.nowMs) ?? []) }
+        if check == nil { say("Clear the desk in front of you. Keep the sheet, the book and the gauge beside you. Then pinch Start.") } else { obey(check?.again(ms: Self.nowMs) ?? []) }
     }
 
     /// In front of the head, close, and above where hands lie on a desk; it stays there.
@@ -119,7 +129,7 @@ final class SlopeCheckRunner {
     func close() {
         if let check, check.phase != .done { end(finished: false) }
         voice.stopSpeaking(at: .immediate)
-        finished(check?.phase == .done)
+        finished()
     }
 
     private func end(finished: Bool) {
