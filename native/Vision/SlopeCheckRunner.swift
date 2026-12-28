@@ -53,7 +53,7 @@ final class SlopeCheckRunner {
     func start() {
         voice.stopSpeaking(at: .immediate)
         inbox.empty()
-        check = SlopeCheck(last: UserDefaults.standard.object(forKey: Self.lastSlope) as? Double)
+        check = SlopeCheck()
         task = Task { [weak self] in
             while !Task.isCancelled {
                 self?.look()
@@ -73,16 +73,11 @@ final class SlopeCheckRunner {
         obey(check?.tick(ms: Self.nowMs, speaking: speaking) ?? [])
     }
 
-    private static let lastSlope = "lastSlope"
-
     func press(_ key: String) { check?.press(key) }
 
     func change() { obey(check?.change(ms: Self.nowMs) ?? []) }
 
-    func enter() {
-        obey(check?.enter(ms: Self.nowMs) ?? [])
-        UserDefaults.standard.set(check?.angle, forKey: Self.lastSlope)
-    }
+    func enter() { obey(check?.enter(ms: Self.nowMs) ?? []) }
 
     func next() { obey(check?.next(ms: Self.nowMs) ?? []) }
 

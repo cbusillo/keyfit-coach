@@ -147,7 +147,7 @@ public struct SlopePanel: View {
             VStack(spacing: 10) {
                 SlopePicture(step: check.step, gauge: true).frame(height: 150)
                 Text(verbatim: check.entry.text.isEmpty ? "25° to 50°" : check.entry.text + "°").font(.system(size: check.entry.text.isEmpty ? 36 : 58, weight: .bold).monospacedDigit())
-                    .foregroundStyle(check.entry.isOut ? .orange : check.entry.text.isEmpty ? .secondary : .primary).frame(height: 66)
+                    .foregroundStyle(check.entry.isOut ? .orange : check.entry.text.isEmpty || check.entry.kept ? .secondary : .primary).frame(height: 66)
                 if check.entry.isOut { Text("Between 25 and 50").font(.title2.bold()).foregroundStyle(.orange).frame(height: 60) } else {
                     button("Done", actions.enter).disabled(check.entry.degrees == nil).frame(height: 60)
                 }

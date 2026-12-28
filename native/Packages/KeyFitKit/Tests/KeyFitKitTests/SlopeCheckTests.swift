@@ -92,7 +92,8 @@ struct SlopeCheckTests {
 
     @Test func aPalmOnTheDeskOrTheWrongSlopeIsSaid() {
         #expect(run { step, _, _ in step == .right ? -33.7 : 0 }.said.contains("Lay your right palm on the sheet."))
-        #expect(run { step, _, _ in step == .right ? -67 : 0 }.said.contains("The high side goes on your left."))
+        let turned = run { step, _, _ in step == .right ? -67 : 0 }
+        #expect(turned.said.contains("The high side goes on your left. Turn it round and enter what the gauge shows then.") && turned.check.step == .right)
         #expect(run(good { _, _ in 0 }, gauge: [39, 39], typed: ["28", "28"]).said.contains("Does the gauge show 28°?"))
     }
 
@@ -109,7 +110,7 @@ struct SlopeCheckTests {
         lie(0) { $0.phase == .setting }
         for key in ["4", "3"] { check.press(key) }
         #expect(check.enter(ms: ms).count == 1 && check.angle == 43 && !check.change(ms: ms).isEmpty && check.phase == .setting && check.entry.text == "43")
-        for key in ["⌫", "4"] { check.press(key) }
+        for key in ["4", "4"] { check.press(key) }
         _ = check.enter(ms: ms)
         lie(44) { $0.step == .left }
         #expect(check.holds.last?.known == 44 && check.change(ms: ms).isEmpty)

@@ -37,7 +37,8 @@ public struct SlopeCheck: Sendable {
     /// The number being entered. The last one stays until the first digit takes its place.
     public struct Entry: Equatable, Sendable {
         public private(set) var text: String
-        private var kept: Bool
+        /// From before, and not yet said to be right.
+        public private(set) var kept: Bool
 
         init(_ last: Double?) {
             text = last.map { $0.formatted(.number.precision(.fractionLength(0 ... 1)).locale(Locale(identifier: "en_US_POSIX"))) } ?? ""
@@ -159,8 +160,7 @@ public struct SlopeCheck: Sendable {
     static let asksAbove = 8.0
     static let nextAfterMs = 10_000.0
 
-    /// `last`: the slope entered the time before.
-    public init(last: Double? = nil) { angle = last }
+    public init() {}
 
     public mutating func add(_ side: HandSides.Side, _ look: Look) {
         looks[side, default: []].append(look)
@@ -179,8 +179,13 @@ public struct SlopeCheck: Sendable {
     /// The number was wrong, or the sheet has been moved since.
     public mutating func change(ms: Double) -> [Event] {
         guard phase == .waiting, step.setup != nil else { return [] }
+        return askAgain("Enter what the gauge shows.", ms: ms)
+    }
+
+    private mutating func askAgain(_ words: String, ms: Double) -> [Event] {
         (phase, stepFrom, stillFrom, hint, hintFrom, saidHint, offersNext, saidSo) = (.setting, ms, nil, "", nil, "", false, false)
-        return [.say("Enter what the gauge shows.")]
+        entry = Entry(angle)
+        return [.say(words)]
     }
 
     /// Next was pinched: the hands lie as asked, whatever it looks like from here. On the sheet the other hand pinches.
@@ -228,8 +233,13 @@ public struct SlopeCheck: Sendable {
         }
         stillFrom = stillFrom ?? ms
         if !saidSo, let wrong = wrong(ms: ms) {
+            // The sheet has to be turned, and then it lies at another slope.
+            if wrong == .otherSide {
+                let events = wait(wrong.words, after: 1000, ms: ms, speaking: speaking)
+                return events.isEmpty ? [] : askAgain("The high side goes on your \(step == .right ? "left" : "right"). Turn it round and enter what the gauge shows then.", ms: ms)
+            }
             offersNext = offersNext || ms - (stillFrom ?? ms) > Self.nextAfterMs
-            return wait(wrong, after: 1000, ms: ms, speaking: speaking)
+            return wait(wrong.words, after: 1000, ms: ms, speaking: speaking)
         }
         guard ms - since >= Self.leastMs else { return [] }
         (holdFrom, phase, hint, hintFrom, offersNext) = (ms, .holding(share: 0), "", nil, false)
@@ -299,14 +309,19 @@ public struct SlopeCheck: Sendable {
         return range(looks.map { self.slope(side, $0) }) < slope && (0 ..< 3).allSatisfy { axis in range(looks.map { $0.wrist[axis] }) < wrist }
     }
 
+    private struct Wrong: Equatable {
+        var words: String
+        static let otherSide = Wrong(words: "The high side goes on the other side.")
+    }
+
     /// What looks wrong about hands that lie still, if anything.
-    private func wrong(ms: Double) -> String? {
+    private func wrong(ms: Double) -> Wrong? {
         for side in step.hands {
             let recent = (looks[side] ?? []).filter { $0.ms > ms - Self.stillMs }.map { slope(side, $0) }.sorted(), now = recent[recent.count / 2]
             if fits(side, now) { continue }
-            guard let hand = step.onSheet else { return "Lay both palms flat on the desk." }
+            guard let hand = step.onSheet else { return .init(words: "Lay both palms flat on the desk.") }
             // Tipped the other way, or not at all, or by another slope than was entered.
-            return now < -Self.near ? "The high side goes on your \(hand == .right ? "left" : "right")." : now < Self.near ? "Lay your \(hand.rawValue) palm on the sheet." : "Does the gauge show \(entry.text)°?"
+            return now < -Self.near ? .otherSide : .init(words: now < Self.near ? "Lay your \(hand.rawValue) palm on the sheet." : "Does the gauge show \(entry.text)°?")
         }
         return nil
     }
