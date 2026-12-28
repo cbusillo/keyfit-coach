@@ -21,7 +21,7 @@ struct SlopeCheckTests {
     private typealias Person = (SlopeCheck.Step, HandSides.Side, Double) -> Double?
 
     /// `gauge`: what the sheet's slope is each time. `typed`: what is entered, the same unless said.
-    private func run(_ person: Person, gauge: [Double] = [33.7, 34.2], typed: [String]? = nil, seconds: Double = 120, next: Bool = false) -> (check: SlopeCheck, said: [String]) {
+    private func run(_ person: Person, gauge: [Double] = [33.7, 34.2], typed: [String]? = nil, seconds: Double = 120, next: Bool = false, strays: Bool = false) -> (check: SlopeCheck, said: [String]) {
         var check = SlopeCheck(), said: [String] = [], step = SlopeCheck.Step.flat, since = 0.0
         for tick in 0 ..< Int(seconds * 50) {
             let ms = Double(tick) * 20
@@ -32,9 +32,10 @@ struct SlopeCheckTests {
                 events += check.enter(ms: ms)
                 since = ms
             }
-            for side in step.hands where check.phase != .setting {
+            for side in HandSides.Side.allCases where check.phase != .setting {
                 let slope = step.onSheet == nil ? 0 : gauge[step == .right ? 0 : 1]
-                guard let off = person(step, side, (ms - since) / 1000), let look = SlopeCheck.Look(ms: ms, points: hand(side, slope: slope + off + sin(ms) * 0.5)) else { continue }
+                // Off the sheet, a hand is only seen where a test puts it.
+                guard step.hands.contains(side) || strays, let off = person(step, side, (ms - since) / 1000), let look = SlopeCheck.Look(ms: ms, points: hand(side, slope: slope + off + sin(ms) * 0.5)) else { continue }
                 check.add(side, look)
             }
             events += check.tick(ms: ms)
@@ -94,7 +95,7 @@ struct SlopeCheckTests {
         #expect(run { step, _, _ in step == .right ? -33.7 : 0 }.said.contains("Lay your right palm on the sheet."))
         let turned = run { step, _, _ in step == .right ? -67 : 0 }
         #expect(turned.said.contains("The high side goes on your left. Turn it round and enter what the gauge shows then.") && turned.check.step == .right)
-        #expect(run(good { _, _ in 0 }, gauge: [39, 39], typed: ["28", "28"]).said.contains("Does the gauge show 28°?"))
+        #expect(run(good { _, _ in 0 }, gauge: [39, 39], typed: ["28", "28"]).said.contains("Does the gauge show 28°? If not, pinch Change."))
     }
 
     /// Breaks when a number typed wrong stays, or the one entered is lost while it is put right.
@@ -114,6 +115,14 @@ struct SlopeCheckTests {
         _ = check.enter(ms: ms)
         lie(44) { $0.step == .left }
         #expect(check.holds.last?.known == 44 && check.change(ms: ms).isEmpty)
+    }
+
+    /// Breaks when the wrong hand on the sheet is met with silence, or a free hand resting somewhere is taken for it.
+    @Test func theWrongHandIsSaid() {
+        let wrong = run({ step, side, _ in step == .right ? (side == .left ? -67.4 : nil) : 0 }, strays: true)
+        #expect(wrong.said.contains("That is your left hand. Use your right.") && wrong.check.step == .right)
+        let resting = run({ step, side, _ in step.hands.contains(side) ? 0 : -33.7 }, strays: true)
+        #expect(resting.check.phase == .done && !resting.said.contains { $0.hasPrefix("That is") })
     }
 
     @Test func aHandOutOfSightIsAskedForAndTheHoldTakenAgain() {

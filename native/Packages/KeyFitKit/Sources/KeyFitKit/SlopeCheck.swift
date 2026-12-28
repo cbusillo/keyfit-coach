@@ -222,6 +222,12 @@ public struct SlopeCheck: Sendable {
             sights[side] = !sees(side, ms: ms) ? .unseen : now || holdFrom != nil ? .right : .seen
         }
         if let from = holdFrom { return hold(from: from, ms: ms) }
+        // The other hand lies on the sheet, so tipped the other way by as much. Said at once: the words have been taken wrongly.
+        if let hand = step.onSheet, sights[hand] != .right, let other = HandSides.Side.allCases.first(where: { $0 != hand }), still(other, ms: ms),
+           let last = looks[other]?.last, abs(slope(other, last) + (angle ?? 0)) < Self.asksAbove {
+            stillFrom = nil
+            return wait("That is your \(other.rawValue) hand. Use your \(hand.rawValue).", after: 500, ms: ms, speaking: false)
+        }
         let unseen = step.hands.filter { !sees($0, ms: ms) }
         guard unseen.isEmpty else {
             stillFrom = nil
@@ -235,11 +241,11 @@ public struct SlopeCheck: Sendable {
         if !saidSo, let wrong = wrong(ms: ms) {
             // The sheet has to be turned, and then it lies at another slope.
             if wrong == .otherSide {
-                let events = wait(wrong.words, after: 1000, ms: ms, speaking: speaking)
+                let events = wait(wrong.words, after: 1000, ms: ms, speaking: false)
                 return events.isEmpty ? [] : askAgain("The high side goes on your \(step == .right ? "left" : "right"). Turn it round and enter what the gauge shows then.", ms: ms)
             }
             offersNext = offersNext || ms - (stillFrom ?? ms) > Self.nextAfterMs
-            return wait(wrong.words, after: 1000, ms: ms, speaking: speaking)
+            return wait(wrong.words, after: 1000, ms: ms, speaking: speaking && !wrong.isNumber)
         }
         guard ms - since >= Self.leastMs else { return [] }
         (holdFrom, phase, hint, hintFrom, offersNext) = (ms, .holding(share: 0), "", nil, false)
@@ -311,6 +317,8 @@ public struct SlopeCheck: Sendable {
 
     private struct Wrong: Equatable {
         var words: String
+        /// The palm lies on the sheet, so nothing more has to be heard first.
+        var isNumber = false
         static let otherSide = Wrong(words: "The high side goes on the other side.")
     }
 
@@ -321,7 +329,7 @@ public struct SlopeCheck: Sendable {
             if fits(side, now) { continue }
             guard let hand = step.onSheet else { return .init(words: "Lay both palms flat on the desk.") }
             // Tipped the other way, or not at all, or by another slope than was entered.
-            return now < -Self.near ? .otherSide : .init(words: now < Self.near ? "Lay your \(hand.rawValue) palm on the sheet." : "Does the gauge show \(entry.text)°?")
+            return now < -Self.near ? .otherSide : now < Self.near ? .init(words: "Lay your \(hand.rawValue) palm on the sheet.") : .init(words: "Does the gauge show \(entry.text)°? If not, pinch Change.", isNumber: true)
         }
         return nil
     }

@@ -113,7 +113,7 @@ final class SlopeCheckRunner {
         speaksUntil = max(PretendRoom.ms, words == "Hold still." ? 0 : speaksUntil) + 500 + Double(words.split(separator: " ").count) * 370
         PretendRoom.heard(words)
         #else
-        if words == "Hold still." || words.hasPrefix("Once more") || words.hasPrefix("Can't see") { voice.stopSpeaking(at: .immediate) }
+        if words == "Hold still." || words.hasPrefix("Once more") || words.hasPrefix("Can't see") || words.hasPrefix("That is") || words.hasPrefix("Does the") || words.hasPrefix("The high") { voice.stopSpeaking(at: .immediate) }
         let line = AVSpeechUtterance(string: words)
         line.voice = AVSpeechSynthesisVoice(language: "en-US")
         voice.speak(line)
