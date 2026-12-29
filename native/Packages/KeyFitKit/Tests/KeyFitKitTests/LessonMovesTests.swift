@@ -107,6 +107,15 @@ struct LessonMovesTests {
         #expect(Lessons.focus(mixed("r", for: "t", 5, of: 20), items: items).mixup?.letters == ["r", "t"])
     }
 
+    /// Breaks when only the worst pair is practised while others are missed as often, or what is hit for them is drilled for that.
+    @Test func lettersMissedTogetherArePractisedTogether() throws {
+        let tries = mixed("r", for: "t", 6, of: 20) + mixed("e", for: "r", 5, of: 22) + mixed("w", for: "e", 3, of: 14) + mixed("u", for: "y", 2, of: 30)
+        let mixup = try #require(Lessons.focus([], items: items, lately: tries).mixup)
+        #expect(Set(mixup.letters) == ["r", "e", "w"])
+        let deck = Lessons.deck(mixup, items: items)
+        for letter in mixup.letters { #expect(deck.count { $0.prompt == letter } == 6) }
+    }
+
     /// Breaks when which of the two comes next can be guessed, the same word comes over and over, or their time is held against them.
     @Test func aMixUpCannotBeGuessed() {
         var random = LessonsTests.Fixed()

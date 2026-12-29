@@ -79,7 +79,8 @@ extension Station {
                 return
             }
             introPrompt = activity == .lesson ? nextLessonTitle : activity.title
-            let ask = activity == .wristCheck ? "It keeps 4 pictures of your hands on this Mac for a day. Tap F if that is all right." : "Tap F to start."
+            let cue = activity == .lesson ? lessonCue.map { $0 + " " } ?? "" : ""
+            let ask = cue + (activity == .wristCheck ? "It keeps 4 pictures of your hands on this Mac for a day. Tap F if that is all right." : "Tap F to start.")
             activityNote = ask
             let quiet = waitsFree ? quietWaitingKeys() : nil
             defer { if let quiet { endQuiet(quiet) } }

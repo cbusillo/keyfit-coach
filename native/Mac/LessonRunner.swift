@@ -87,15 +87,25 @@ extension Station {
         let day = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate])
         lessonRun = Lessons.Run(items: items, progress: progress, at: Self.nowMs, today: day, sameAs: lessonSameKeys(),
                                 eraseKey: lessonPosition("Bksp"), habits: Set(oldKeyboardHabits.map { "key \($0)" }), light: lessonLight,
-                                focus: Lessons.focus(latestLessonTrials(), items: items), plan: plan, shiftKeys: lessonShiftKeys)
+                                focus: Lessons.focus(latestLessonTrials(2), items: items, lately: latestLessonTrials(4)), plan: plan, shiftKeys: lessonShiftKeys)
         lessonStageNames = stages.prefix(open).map(\.name)
         recorder?.note("lessonStart", ["stages": lessonStageNames, "items": items.count, "course": plan.course.rawValue, "newKeys": plan.newKeys.map(\.prompt), "light": lessonLight.rawValue])
         nextLessonItem()
         Task { await lessonClock() }
     }
 
-    /// The tries of the latest two lessons that got somewhere, for what practice works on.
-    private func latestLessonTrials() -> [Lessons.Trial] {
+    /// Said before the first tap, for the letters this lesson mixes: "C with the middle finger, V straight down."
+    var lessonCue: String? {
+        let progress = loadLessonProgress(), items = Lessons.plan(lessonStages, progress: progress, speeds: lessonSpeeds).items
+        guard let letters = Lessons.focus([], items: items, lately: latestLessonTrials(4)).mixup?.letters else { return nil }
+        let reviews = ((try? String(contentsOf: sessionsRoot.appendingPathComponent("finger-reviews.jsonl"), encoding: .utf8)) ?? "").split(separator: "\n").suffix(4)
+            .compactMap { try? JSONDecoder().decode(FingerReview.Result.self, from: Data($0.utf8)) }
+        let cues = FingerReview.cues(for: letters.sorted(), from: reviews)
+        return cues.isEmpty ? nil : cues.joined(separator: ", ") + "."
+    }
+
+    /// The tries of the latest lessons that got somewhere, for what practice works on.
+    private func latestLessonTrials(_ lessons: Int) -> [Lessons.Trial] {
         struct Line: Decodable { var lesson: String? }
         let lines = ((try? String(contentsOf: sessionsRoot.appendingPathComponent("lesson-runs.jsonl"), encoding: .utf8)) ?? "").split(separator: "\n").suffix(1500)
         let all = lines.compactMap { line -> (lesson: String, trial: Lessons.Trial)? in
@@ -103,7 +113,7 @@ extension Station {
             guard let lesson = (try? JSONDecoder().decode(Line.self, from: data))?.lesson, let trial = try? JSONDecoder().decode(Lessons.Trial.self, from: data) else { return nil }
             return (lesson, trial)
         }
-        let counted = Dictionary(grouping: all, by: \.lesson).filter { $0.value.contains { $0.trial.block == "practice" } }.keys.sorted().suffix(2)
+        let counted = Dictionary(grouping: all, by: \.lesson).filter { $0.value.contains { $0.trial.block == "practice" } }.keys.sorted().suffix(lessons)
         return all.filter { counted.contains($0.lesson) }.map(\.trial)
     }
 
