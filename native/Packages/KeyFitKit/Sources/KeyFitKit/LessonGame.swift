@@ -136,6 +136,8 @@ extension Lessons {
         /// The share of the time the head was over the shoulder, and in the lesson before; nil when it could not be told.
         public var headOver: Double?
         public var headOverBefore: Double?
+        /// The camera at the side could not see how they sat.
+        public var postureUnseen: Bool?
         /// The ear was behind hair, so nothing is said of the head.
         public var hidEar: Bool?
         /// Suggested once, after several lessons in one position.

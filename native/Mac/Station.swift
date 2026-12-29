@@ -290,6 +290,8 @@ final class Station {
     /// Where the near hand was when a step that needs it on the keys was right.
     @ObservationIgnored var seatHand: [Double]?
     var leanCue: Bool?
+    /// The side camera has not been able to judge for a while.
+    var seatUnseen = false
     /// What to put right before a lesson, while it waits.
     var setupFix: SetupCheck.Fix?
     /// The device whose camera stands elsewhere than at the last lesson, and each one's last picture.
@@ -297,6 +299,7 @@ final class Station {
     /// When each camera app was last opened again by itself.
     @ObservationIgnored var reopenedMs: [String: Double] = [:]
     @ObservationIgnored var seatTally: SeatSteps.Tally?
+    @ObservationIgnored let replaying = Replay()
     @ObservationIgnored var roomTally: RoomView.Tally?
     @ObservationIgnored var roomBusy = false
     @ObservationIgnored var roomLookMs = 0.0
@@ -604,7 +607,7 @@ final class Station {
 
     private func add(_ key: LinkKey, wanted: CaptureSettings) {
         let row = DeviceRow(key: key, wanted: wanted)
-        let recording = recording, recent = row.recent, wrists = wristsWanted
+        let recording = recording, replaying = replaying, recent = row.recent, wrists = wristsWanted
         let name = key.name
         row.link.onMessage = { [weak row] message, received, clock in
             // A clock that is unsure would put a hand at the wrong key, so nothing is placed by it.
@@ -623,7 +626,8 @@ final class Station {
                 Task { @MainActor [weak self] in
                     if self?.ledWatch?.device == name { self?.ledWatch?.take(sample) }
                 }
-            case let .picture(picture):
+            case let .picture(taken):
+                let picture = replaying.stand(in: taken, for: name)
                 let delay = clock.map { received - (picture.wallMs - $0.offsetMs) }
                 Task { @MainActor [weak row, weak self] in
                     // Set together, so the joints drawn are the ones in this very picture.
@@ -1040,6 +1044,13 @@ final class Station {
             showsPostureCue = query["on"] == "1"
         case "stills/stop":
             stillsTasks.values.forEach { $0.cancel() }
+        case "debug/replay":
+            // keyfit://debug/replay?device=iPad&folder=<saved pictures>: they stand in for the live ones, to see what KeyFit makes of them.
+            // Without a folder it ends.
+            replaying.play(query["folder"].map { URL(fileURLWithPath: $0) }, as: query["device"] ?? "")
+        case "debug/tap":
+            // The tap on F that begins an activity, for a trial with nobody there.
+            if introPrompt != nil, let home = lessonPosition("F") { drillTap = (home, Self.nowMs) }
         case "link/slow":
             // keyfit://link/slow?device=iPhone&bytes=300000, or without bytes to end it.
             for row in targets { row.link.slow(to: query["bytes"].flatMap(Double.init)) }

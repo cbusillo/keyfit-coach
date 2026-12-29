@@ -352,9 +352,22 @@ public enum Lessons {
             let shown = plan.newKeys.filter { asked.contains($0.id) }, still = Set(plan.newKeys.filter { !asked.contains($0.id) }.flatMap(\.keys))
             // Its second showing right after one other thing.
             if let again = shown.last, again.id != last, trials.count(where: { $0.item == again.id }) < Lessons.showings { return again }
-            let words = plan.newWords.filter { $0.id != last && still.isDisjoint(with: $0.keys) }, keys = shown.filter { $0.id != last }
-            if let word = words.randomElement(using: &random), keys.isEmpty || Double.random(in: 0 ..< 1, using: &random) < 0.5 { return word }
-            return keys.randomElement(using: &random) ?? items.filter { $0.id != last }.randomElement(using: &random)
+            let used = Dictionary(grouping: trials.filter { $0.block == "new keys" }.flatMap { $0.pressed ?? [] }) { $0 }.mapValues(\.count)
+            func isIn(_ key: Item) -> Bool {
+                used[key.keys[0], default: 0] >= Lessons.usedEnough || trials.count { $0.item == key.id } >= Lessons.aloneAtMost && !plan.newWords.contains { $0.keys.contains(key.keys[0]) }
+            }
+            if still.isEmpty, shown.allSatisfy(isIn) { return nil }
+            // Those whose keys have been used least go first, and none twice while there are others.
+            let wanting = Set(shown.filter { !isIn($0) }.flatMap(\.keys))
+            let open = plan.newWords.filter { $0.id != last && still.isDisjoint(with: $0.keys) && !wanting.isDisjoint(with: $0.keys) }, once = open.filter { !asked.contains($0.id) }
+            let words = once.isEmpty ? open : once, keys = shown.filter { key in key.id != last && trials.count { $0.item == key.id } < Lessons.aloneAtMost }
+            if let word = words.randomElement(using: &random), keys.isEmpty || Double.random(in: 0 ..< 1, using: &random) < 0.5 {
+                asked.insert(word.id)
+                return word
+            }
+            if let key = keys.randomElement(using: &random) { return key }
+            // Something known, between those still to come.
+            return items.filter { $0.id != last }.randomElement(using: &random)
         }
 
         /// One not met yet, or met least.

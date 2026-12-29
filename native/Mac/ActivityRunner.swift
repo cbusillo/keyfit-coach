@@ -90,6 +90,8 @@ extension Station {
                 // The keyboard is still the Mac's own here, so a tap of F counts only where it types nothing.
                 var first: String? = waitsFree && !NSApp.isActive ? "Click KeyFit's window first." : nil
                 if first == nil { first = rows.compactMap(\.asks).first }
+                // Before a view that has moved: it says what to do about it.
+                if first == nil, setupFix == .headOut, let row = sideCamera { first = "Tip the \(row.key.name) up: your head is out of the picture." }
                 if first == nil, let row = rows.first(where: { $0.connected && $0.moved }) { first = "The \(row.key.name)'s view has moved." }
                 if first == nil { first = setupFix?.words }
                 let note = first.map { $0 + " " + ask } ?? ask

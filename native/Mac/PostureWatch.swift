@@ -42,6 +42,7 @@ extension Station {
         return row.moved ? [:] : row.body.flatMap { SeatLook($0, camera: role) }.flatMap { seatJudge?.off($0) } ?? [:]
     }
 
+    private static let unseenAfterMs = 8000.0
     private static let seatLessonsFile = "posture-lessons.jsonl"
     /// How the lessons so far went, oldest first.
     var seatLessons: [SeatLesson] {
@@ -76,9 +77,10 @@ extension Station {
             seatMarks = nil
             seatShown = nil
             leanCue = nil
+            seatUnseen = false
             setupFix = nil
         }
-        var setup = SetupCheck(camera: role), placeChecked = false, seenMs = 0.0, hairMs: Double?
+        var setup = SetupCheck(camera: role), placeChecked = false, seenMs = 0.0, judgedMs = 0.0, hairMs: Double?
         startRoom()
         while !Task.isCancelled {
             lookAtRoom(row)
@@ -115,11 +117,13 @@ extension Station {
                     }
                     recorder?.note("setup", ["fix": setupFix?.rawValue ?? NSNull()])
                 }
-                try? await Task.sleep(for: .milliseconds(500))
+                // The first looks quickly: someone ready taps within two or three seconds.
+                try? await Task.sleep(for: .milliseconds(setup.sawEnough ? 500 : 150))
                 continue
             }
             if !cueReady, introPrompt == nil, !preparing {
                 cueReady = true
+                judgedMs = setup.headOut ? 0 : Self.nowMs
                 // Learned anew each time: carried from one session to the next, it called level shoulders raised.
                 acceptView(row)
                 // A headset hides the ear: such a lesson teaches nothing here and is not counted.
@@ -138,6 +142,7 @@ extension Station {
                 lastPictureMs = taken
                 if let look = row.body.flatMap({ SeatLook($0, camera: role) }) {
                     seenMs = taken
+                    judgedMs = Self.nowMs
                     let was = cue.now, view = look.view
                     // Under a headset nothing is learned: its band moves the ear.
                     cue.add(wearsHeadset ? SeatJudge(camera: role).off(look) : seatJudge?.add(look, ms: taken) ?? [:], ms: taken)
@@ -166,6 +171,12 @@ extension Station {
                     // Sitting back clears it at once; it comes on between tries.
                     if showsPostureCue, cue.now == nil || (was == nil && lessonRun == nil) { showLean() }
                 }
+            }
+            // Also when its picture has stopped coming.
+            let unseen = cueReady && showsPostureCue && canJudgeSeat && currentActivity == .lesson && Self.nowMs - judgedMs > Self.unseenAfterMs
+            if seatUnseen != unseen {
+                seatUnseen = unseen
+                recorder?.note("seatUnseen", ["unseen": unseen])
             }
             if seatNow != nil, Self.nowMs - seenMs > SeatCue.gapMs {
                 cue.lost()

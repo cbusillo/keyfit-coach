@@ -38,6 +38,12 @@ extension Lessons {
 
     /// The bottom row a few keys at a time. The next ones come whether or not these are perfect yet.
     static let newKeyGroups = [["z", "x", "c", "v"], ["b", "n", "m"], [",", ".", "/"], ["'", "Enter", "Tab", "Esc"]]
+    /// Fewer everyday sentences than this can be typed yet: those of the first two rows are taken.
+    static let enoughSentences = 20
+    /// How often a new key comes by itself in the lesson that brings it in, its two showings among them. After that it comes in words.
+    static let aloneAtMost = 6
+    /// Used this often, alone or in words, a new key has been brought in, and the sentences get the time that is left.
+    static let usedEnough = 12
     /// The share of the first two rows' letters that have to go well before the bottom row comes in.
     static let rowsReady = 0.8
     /// Sentences go well at this accuracy in so many lessons running.
@@ -83,8 +89,16 @@ extension Lessons {
         }
         plan.items = known.filter { !fresh.contains($0.id) } + all.filter { $0.word != nil && $0.keys.allSatisfy(Set(known.flatMap(\.keys)).contains) }
         let letters = Set(plan.newKeys.compactMap { $0.prompt.count == 1 ? Character($0.prompt) : nil })
-        plan.newWords = letters.isEmpty ? [] : bottomRowWords.filter { !letters.isDisjoint(with: $0) }.compactMap { whole($0, kind: "word", ends: true) }
-        plan.sentences = (course == .bottomRow ? firstRowsSentences : everydaySentences).compactMap { whole($0, kind: "sentence", ends: false) }
+        // A mark never comes alone in real typing: it ends a word, or stands inside one.
+        let ended = letters.intersection(",.").sorted().flatMap { mark in bottomRowWords.map { $0 + String(mark) } }
+        plan.newWords = letters.isEmpty ? [] : (bottomRowWords + ended + markedWords).filter { !letters.isDisjoint(with: $0) }.compactMap { whole($0, kind: "word", ends: true) }
+        // Letters shown in the last lessons stay in use, in words and in sentences.
+        let some = bottomRowWords.enumerated().filter { $0.offset % 12 == 0 }.map(\.element)
+        let kept = (bottomRowWords + some.map { $0 + "," } + some.map { $0 + "." } + markedWords).compactMap { whole($0, kind: "word", ends: true) }
+            .filter { Set($0.keys).isDisjoint(with: plan.newKeys.flatMap(\.keys)) }
+        plan.items += kept
+        let everyday = everydaySentences.compactMap { whole($0, kind: "sentence", ends: false) }.filter { Set($0.keys).isDisjoint(with: plan.newKeys.flatMap(\.keys)) }
+        plan.sentences = everyday.count >= enoughSentences ? everyday : firstRowsSentences.compactMap { whole($0, kind: "sentence", ends: false) }
         return plan
     }
 }

@@ -165,6 +165,8 @@ public struct TutorScreen: Codable, Equatable, Sendable {
     public var leaning: Bool?
     /// What it is.
     public var seat: SeatFix?
+    /// The camera at the side cannot see how the person sits, so nothing shown would mean nothing.
+    public var seatUnseen: Bool?
     /// How far the back of the person's own chair leans, in degrees, so the figure sits in theirs.
     public var chair: Double?
     /// The lesson just finished can still be taken back; and it was stopped early, so whether it counts is asked.
