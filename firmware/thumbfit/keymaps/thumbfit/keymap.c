@@ -110,8 +110,8 @@ static bool left_scrolls = false;
 // A thumb coming off a key can brush the ball, so it is not listened to for this long after one.
 #define LEFT_QUIET_AFTER_KEY_MS 300
 static uint32_t last_key = 0;
-// A roll scrolls once it has gone this far without a pause, about 3 mm, and then from its beginning. Thumbs resting on the
-// ball while typing moved it by 142 counts at most, flicks by 281 and more.
+// A roll scrolls once it has gone this far without a pause, about 3 mm, and then from its beginning. In 12 lessons
+// a resting thumb left the ball 142 counts away at most, and one of 49 touches went past this on its way; flicks went 281 and more.
 #define LEFT_START_COUNTS 180.0f
 #define LEFT_PAUSE_MS 150
 static float    move_x = 0, move_y = 0;
