@@ -55,6 +55,16 @@ struct RoomViewTests {
         #expect(result.speeds == [speeds[2], speeds[4]])
     }
 
+    /// Breaks when the graph joins easy sentences and ordinary ones, or begins again without a word.
+    @Test func ordinarySentencesBeginANewGraph() {
+        var speeds = [speed(0, standing: nil, sentences: 0.98, wpm: 40)]
+        for hour in 1 ... 4 { var one = speed(Double(hour), standing: nil, sentences: 0.9, wpm: 24); one.everyday = true; speeds.append(one) }
+        func result(_ count: Int) -> Lessons.Result { Lessons.result([], speeds: Array(speeds.prefix(count)), goal: nil, newBests: [], newlyLearned: [], levelUp: nil, prompt: { $0 }) }
+        #expect(result(2).speeds.map(\.wpm) == [24] && result(2).newLine != nil && result(4).newLine != nil && result(5).newLine == nil && result(1).newLine == nil)
+        func typed(_ text: String) -> Lessons.Trial { .init(item: "sentence \(text)", shownMacMs: 0, doneMacMs: 1, ms: 1, beforeGlow: true, wrong: [], cold: false, block: "sentences") }
+        #expect(Lessons.everyday([typed(Lessons.everydaySentences[0])]) == true && Lessons.everyday([typed(Lessons.firstRowsSentences[0])]) == false && Lessons.everyday([]) == nil)
+    }
+
     /// Breaks when it is said after every lesson, or without knowing the position.
     @Test func theOtherPositionIsSuggestedAfterThreeInARow() {
         func said(_ standing: [Bool?]) -> String? { Lessons.otherPosition(standing.enumerated().map { speed(Double($0.offset) / 2, standing: $0.element) }) }

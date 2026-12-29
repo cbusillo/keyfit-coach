@@ -19,15 +19,10 @@ struct DayPlanTests {
         #expect(next(letters: true, sinceSplit: 2).activity == .lesson)
     }
 
-    /// Breaks when the short test is asked for before its letters are known, on one keyboard only, or again the same week.
-    @Test func theShortTestComesOnBothKeyboardsOnceItsLettersAreKnown() {
-        func next(_ ready: Bool, _ logi: Int?, _ split: Int?, letters: Bool = false) -> Activity? {
-            var day = DayPlan.Day(nowMs: 0, lessonEndsMs: [], logiDays: 5, sinceLogi: 1, level: "Home row", lettersTaught: letters, sinceSplit: 1)
-            (day.shortReady, day.sinceShortLogi, day.sinceShortSplit) = (ready, logi, split)
-            return DayPlan.next(day).activity
-        }
-        #expect(next(false, nil, nil) == .lesson && next(true, nil, nil) == .shortSplit && next(true, nil, 0) == .shortLogi)
-        #expect(next(true, 2, 2) == .lesson && next(true, 9, 9, letters: true) == .lesson)
+    /// Breaks when the old keyboard's habits are warmed up before the new one's test.
+    @Test func theSplitKeyboardIsTestedFirst() {
+        #expect(next(sinceLogi: DayPlan.retestDays, letters: true, sinceSplit: DayPlan.retestDays).activity == .splitTest)
+        #expect(next(sinceLogi: DayPlan.retestDays, letters: true, sinceSplit: 0).activity == .logiTest)
     }
 
     @Test func aRestOrTheDaysEndIsAdviceAndNeverBlocks() {

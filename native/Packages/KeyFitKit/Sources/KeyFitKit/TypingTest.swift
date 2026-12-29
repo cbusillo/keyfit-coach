@@ -14,11 +14,24 @@ public enum TypingTest {
 
     /// The sentences for a test: the ones typed least often so far, in random order. `earlier` lists the sentence
     /// numbers of every test before it.
-    public static func pick(earlier: [Int], short isShort: Bool = false, using random: inout some RandomNumberGenerator) -> [Int] {
+    public static func pick(earlier: [Int], using random: inout some RandomNumberGenerator) -> [Int] {
         let times = Dictionary(earlier.map { ($0, 1) }, uniquingKeysWith: +)
-        let all = isShort ? short.indices.map { $0 + shortFrom } : Array(sentences.indices)
-        return Array(all.shuffled(using: &random).sorted { times[$0, default: 0] < times[$1, default: 0] }
-            .prefix(isShort ? shortWarmUps + shortScored : warmUps + scored))
+        return Array(sentences.indices.shuffled(using: &random).sorted { times[$0, default: 0] < times[$1, default: 0] }
+            .prefix(warmUps + scored))
+    }
+
+    /// The middle of the last three tests: a single one says little, since two of the same typist differ by several words a minute by chance.
+    public static func middle(_ speeds: [Double]) -> Double? {
+        let last = speeds.suffix(3).sorted()
+        return last.isEmpty ? nil : last[(last.count - 1) / 2]
+    }
+
+    /// A keyboard's speed in a few words and, from six tests on, whether it moved by more than `chance`, in words a minute.
+    public static func words(_ speeds: [Double], chance: Double) -> String? {
+        guard let now = middle(speeds) else { return nil }
+        let shown = "\(Int(now.rounded())) WPM", tests = speeds.count == 1 ? "1 test" : "middle of the last \(min(3, speeds.count)) tests"
+        guard speeds.count >= 6, let before = middle(speeds.dropLast(3)) else { return "\(shown), \(tests)." }
+        return "\(shown), \(tests). " + (abs(now - before) > chance ? "Before that \(Int(before.rounded()))." : "Much as before.")
     }
 
     /// The character a split-keyboard key types, from its base-layer label; nil for keys that type none.
@@ -119,9 +132,8 @@ public enum TypingTest {
             ended = numbers.isEmpty
         }
 
-        public var target: String { ended ? "" : TypingTest.sentence(numbers[finished.count]) }
-        public var isShort: Bool { (numbers.first ?? 0) >= TypingTest.shortFrom }
-        public var warmUps: Int { isShort ? TypingTest.shortWarmUps : TypingTest.warmUps }
+        public var target: String { ended ? "" : TypingTest.sentences[numbers[finished.count]] }
+        public var warmUps: Int { TypingTest.warmUps }
         public var scored: Int { numbers.count - warmUps }
         public var warmingUp: Bool { finished.count < warmUps }
         private var right: [Bool] { TypingTest.rightness(target, typed: typed.map(\.character)) }
@@ -129,7 +141,7 @@ public enum TypingTest {
         public var line: Line? {
             guard !ended else { return nil }
             var line = TypingTest.line(target, typed: typed.map(\.character))
-            line.target += isShort ? "␣" : "⏎"
+            line.target += "⏎"
             return line
         }
         public var handLooksShifted: Bool {
@@ -153,7 +165,6 @@ public enum TypingTest {
         public mutating func type(_ character: Character, capsLock: Bool = false, at: Double) {
             guard !ended else { return }
             // Its last word as long as it should be, right or wrong: the space after it is the end.
-            if isShort, character == " ", atEnd { return enter() }
             touched(at: at)
             self.capsLock = capsLock
             typed.append((character, capsLock))
@@ -177,7 +188,7 @@ public enum TypingTest {
         public mutating func enter() {
             guard !ended else { return }
             let words = { (text: String) in text.split(separator: " ").count }
-            guard let firstAt, words(String(typed.map(\.character))) >= words(target) || isShort && atEnd else {
+            guard let firstAt, words(String(typed.map(\.character))) >= words(target) else {
                 early = true
                 return
             }
@@ -278,5 +289,39 @@ public enum TypingTest {
         "The printer is out of paper again.", "They walked home under one umbrella.", "I think we've met somewhere before.",
         "The show was funny, but a bit too long.", "Keep the receipt in case it doesn't fit.", "The road follows the coast for miles.",
         "We saved you a piece of the cake.", "The clock in the hall is five minutes fast.",
+        "The ferry leaves from the north dock.", "My sister paints the front of houses.", "He put the wrong stamp on the envelope.",
+        "We ate outside until the wasps came.", "The plumber said he would be here by two.", "Is there any more jam in the cupboard?",
+        "The judge asked for a glass of water.", "Her new glasses make her look older.", "I always forget which key fits this lock.",
+        "They sold the piano to a school nearby.", "The path gets muddy after heavy rain.", "Could you hold the ladder for a minute?",
+        "A squirrel got into the attic last winter.", "The recipe calls for six ripe tomatoes.", "We were the only guests at the hotel.",
+        "His jokes are bad, but we laugh anyway.", "The bridge will be closed until Friday.", "I saw your cousin at the bank today.",
+        "The candle burned down to nothing.", "Please sign here and write the date below.", "The twins share a room with a view of the bay.",
+        "He drove past the exit without noticing.", "Our cat hides whenever the bell rings.", "She ordered fish, and I had the pasta.",
+        "The wind took my umbrella down the street.", "There were no seats left on the last bus.", "I'd rather walk than wait for a taxi.",
+        "The nurse gave him a card with the time.", "We found a wallet under the park bench.", "The kettle makes a strange whistling noise.",
+        "Tom fixed the zipper with a pair of pliers.", "Who is going to feed the fish next week?", "The hallway smells of fresh paint.",
+        "She taught herself to juggle in a month.", "The lawyer called back just after lunch.", "We keep the spare blankets in the chest.",
+        "It took three of us to lift the desk.", "The dentist told me to floss more often.", "My uncle flew small planes in the army.",
+        "The children made a map of the island.", "He never drinks coffee after dinner.", "The concert was moved to a bigger hall.",
+        "I left a note for you by the phone.", "Her suitcase was too heavy for the scale.", "The farmer waved as we drove past.",
+        "Do you want the window open or shut?", "The last page of the book was missing.", "We played cards until the power came back.",
+        "The vase was a gift from my old boss.", "He owes me ten dollars and an apology.", "The gym opens before six on weekdays.",
+        "A stranger helped us push the car.", "The leaves turned red overnight.", "I bought two tickets, just in case.",
+        "The statue in the square needs cleaning.", "She reads the paper from back to front.", "Our train was held up by a fallen tree.",
+        "The boss liked the plan, but not the cost.", "You can see the harbor from the roof.", "He keeps his tools in perfect order.",
+        "The waiter forgot to bring the bread.", "My shoes were soaked by the time I got in.", "The zoo has a new pair of otters.",
+        "We argued about the rules of the game.", "Leave the engine running, I won't be long.", "The tailor shortened both of the sleeves.",
+        "There is a bee stuck behind the curtain.", "She sold her first painting at sixteen.", "The ice on the pond was not very thick.",
+        "Is this the queue for the front desk?", "The guide spoke four languages well.", "He burned the rice, so we ordered in.",
+        "The attic is full of my father's records.", "I need to renew my license by March.", "The puppy chewed a hole in the rug.",
+        "We stopped at a diner halfway home.", "The speaker lost her place twice.", "They planted a row of trees by the wall.",
+        "His watch is always five minutes slow.", "The soup was hot, and the bread was free.", "A thick fog hung over the airfield.",
+        "The new manager starts in the autumn.", "I heard the news on the radio first.", "She wears a scarf even in the summer.",
+        "The box was marked fragile on every side.", "Our cabin had no heat and no hot water.", "The mayor cut the ribbon at noon.",
+        "He quit his job and went back to school.", "Which of these two colors do you like?", "The boat drifted slowly toward the shore.",
+        "We hung the picture a little too high.", "The driver knew every shortcut in town.", "My phone fell behind the back seat.",
+        "The choir practices in the old chapel.", "Buy some string and a roll of brown paper.", "The neighbors are building a stone wall.",
+        "She answered every letter by hand.", "The match was over in twenty minutes.", "He found the missing page in the printer.",
+        "The jury could not agree on an answer.",
     ]
 }

@@ -94,8 +94,9 @@ struct LessonsTests {
     @Test func aWordIsKnownOnlyWhenEveryKeyBeatsItsGlow() {
         let word = Lessons.Item(id: "word as", prompt: "as", keys: ["1,0", "1,1"])
         for (second, known) in [(3500.0, true), (4500.0, false)] {
-            var random = Fixed()
-            var run = Lessons.Run(items: [word], progress: [:], at: 0, today: "d")
+            var random = Fixed(), before = Lessons.Progress()
+            (before.lastDay, before.met) = ("c", 5)
+            var run = Lessons.Run(items: [word], progress: ["word as": before], at: 0, today: "d")
             run.next(at: 0, using: &random)
             _ = run.press("1,0", at: 1000)
             _ = run.press("1,1", at: second)
@@ -174,7 +175,7 @@ struct LessonsTests {
     private func waits(_ tries: [(ms: Double, slip: Bool)], progress: [String: Lessons.Progress] = [:], word: String? = nil) -> (waits: [Double], progress: Lessons.Progress) {
         let keys = word.map { $0.map { "\($0)" } } ?? ["a"], item = Lessons.Item(id: "it", prompt: word ?? "a", keys: keys, word: word)
         var random = Fixed(), at = 0.0, waits: [Double] = []
-        var run = Lessons.Run(items: [item], progress: progress, at: 0, today: "d", light: .own)
+        var run = Lessons.Run(items: [item], progress: progress, at: 0, today: "d")
         for one in tries {
             run.next(at: at, using: &random)
             waits.append(run.glowAt - at)
@@ -234,18 +235,11 @@ struct LessonsTests {
         #expect(stages.map(\.name) == ["Home row"])
     }
 
-    /// Breaks when the glow stops coming later after clean tries, or a wrong key does not bring it back to at once.
-    @Test func theGlowComesLaterAsAnItemIsLearned() {
-        #expect(Lessons.nextDelay(0, wrong: false) == Lessons.delayStepMs)
-        #expect(Lessons.nextDelay(Lessons.delayMaxMs, wrong: false) == Lessons.delayMaxMs)
-        #expect(Lessons.nextDelay(900, wrong: true) == 0)
-    }
-
     /// Breaks when a day's practice alone makes a key count as learned, one forgotten overnight still does, or the next stage waits for the next day.
     @Test func learnedTakesARightFirstTryOfALaterDay() {
         let item = Lessons.Item(id: "key a", prompt: "a", keys: ["a"]), other = Lessons.Item(id: "key b", prompt: "b", keys: ["b"])
         func day(_ name: String, _ tries: [Double], from progress: [String: Lessons.Progress]) -> [String: Lessons.Progress] {
-            var random = Fixed(), run = Lessons.Run(items: [item, other], progress: progress, at: 0, today: name, light: .own), at = 0.0, mine = 0
+            var random = Fixed(), run = Lessons.Run(items: [item, other], progress: progress, at: 0, today: name), at = 0.0, mine = 0
             run.next(at: at, using: &random)
             while mine < tries.count, let now = run.current {
                 at += now.id == "key a" ? tries[mine] : 500
@@ -265,21 +259,17 @@ struct LessonsTests {
         #expect(Lessons.learned(day("3", [900, 900], from: day("2", [4000, 900, 900], from: first))["key a"]))
     }
 
-    /// Breaks when the first try of a day gets a glow before the cold-recall wait, or a learned item does not keep its
-    /// delay on a later try the same day.
+    /// Breaks when the first try of a day gets a glow before the cold-recall wait, or the next one waits as long.
     @Test func theFirstTryOfADayIsCold() {
         let a = Lessons.Item(id: "key a", prompt: "A", keys: ["1,0"])
-        var random = Fixed()
-        var run = Lessons.Run(items: [a], progress: [:], at: 0, today: "2026-12-08")
+        var before = Lessons.Progress(), random = Fixed()
+        (before.lastDay, before.met) = ("2026-12-07", 5)
+        var run = Lessons.Run(items: [a], progress: ["key a": before], at: 0, today: "2026-12-08")
         run.next(at: 0, using: &random)
-        #expect(run.cold)
-        #expect(!run.glowing(at: 2999))
-        let pressed1 = run.press("1,0", at: 800)
-        #expect(pressed1)
-        #expect(run.trials.last?.beforeGlow == true)
+        #expect(run.cold && !run.glowing(at: 2999) && run.glowing(at: 3000))
+        #expect(run.press("1,0", at: 800) && run.trials.last?.beforeGlow == true)
         run.next(at: 1000, using: &random)
-        #expect(!run.cold)
-        #expect(!run.glowing(at: 999 + Lessons.delayStepMs) && run.glowing(at: 1000 + Lessons.delayStepMs))
+        #expect(!run.cold && !run.glowing(at: 1000) && run.glowing(at: 1000 + Lessons.ownUnknownMs))
     }
 
     /// Breaks when a wrong key does not light the target at once, or a word does not need its keys in order.
@@ -296,7 +286,6 @@ struct LessonsTests {
         let pressed4 = run.press("1,1", at: 300)
         #expect(pressed4)
         #expect(run.trials.last?.wrong == ["1,1"])
-        #expect(run.progress["word as"]?.delayMs == 0)
     }
 
     /// Breaks when a set does not go warm-up, then each measured item once, then practice, and end at six minutes.

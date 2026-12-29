@@ -73,7 +73,7 @@ extension Station {
     }
 
     private func run(_ activity: Activity) async {
-        if [.lesson, .shortSplit, .splitTest, .wristCheck, .arrows].contains(activity) {
+        if [.lesson, .splitTest, .wristCheck, .arrows].contains(activity) {
             guard let home = lessonPosition("F") else {
                 activityNote = "This starts with a tap on F, and KeyFit does not know where F is yet. Is the keyboard plugged in?"
                 return
@@ -111,8 +111,6 @@ extension Station {
         }
         switch activity {
         case .lesson: startLesson()
-        case .shortLogi: startTypingTest(on: .logi, short: true)
-        case .shortSplit: startTypingTest(on: .split, short: true)
         case .logiTest: startTypingTest(on: .logi)
         case .splitTest: startTypingTest(on: .split)
         case .wristCheck: startWristCheck()
@@ -140,8 +138,14 @@ extension Station {
         if activityTask == nil { stopSession() }
     }
 
+    /// Once every letter has been shown it is sentences, whatever stage of letters is still open.
+    private var lessonLevelName: String? {
+        let stages = lessonStages, progress = loadLessonProgress()
+        return [.allShown, .sentences].contains(Lessons.course(stages, progress: progress, speeds: lessonSpeeds)) ? "Sentences" : Lessons.level(stages, progress: progress)?.name
+    }
+
     private var nextLessonTitle: String {
-        Lessons.level(lessonStages, progress: loadLessonProgress()).map { "\($0.name) lesson" } ?? Activity.lesson.title
+        lessonLevelName.map { "\($0) lesson" } ?? Activity.lesson.title
     }
 
     func refreshNextStep() {
@@ -152,17 +156,13 @@ extension Station {
         }
         let stages = lessonStages, progress = loadLessonProgress()
         let logi = typingTestDays(.logi).map(daysAgo), split = typingTestDays(.split).map(daysAgo)
-        var day = DayPlan.Day(
+        let day = DayPlan.Day(
             nowMs: now.timeIntervalSince1970 * 1000,
             lessonEndsMs: (loadLessonRecord().finishedMs ?? []).filter { daysAgo(Date(timeIntervalSince1970: $0 / 1000)) == 0 },
             logiDays: Set(logi).count, sinceLogi: logi.min(),
-            level: [.allShown, .sentences].contains(Lessons.course(stages, progress: progress, speeds: lessonSpeeds)) ? "Sentences" : Lessons.level(stages, progress: progress)?.name,
+            level: lessonLevelName,
             lettersTaught: [.allShown, .sentences].contains(Lessons.course(stages, progress: progress, speeds: lessonSpeeds)), sinceSplit: split.min()
         )
-        // The stage after the home and top rows' words is open once those are learned.
-        day.shortReady = Lessons.openStages(stages, progress: progress) > 4
-        day.sinceShortLogi = shortTestDays(.logi).map(daysAgo).min()
-        day.sinceShortSplit = shortTestDays(.split).map(daysAgo).min()
         let next = DayPlan.next(day)
         if next != nextStep { nextStep = next }
     }

@@ -120,49 +120,29 @@ struct TypingTestTests {
         #expect(TypingTest.character(label: "2", shift: true) == "@")
     }
 
-    /// Breaks when a short sentence needs a key that is not taught by then, Space no longer ends one, or its speed is worked out another way.
-    @Test func theShortTestNeedsOnlyTheFirstTwoRows() throws {
-        let taught = Set(Lessons.plan.prefix(4).flatMap(\.keys).filter { $0.count == 1 }.joined() + " ")
-        #expect(TypingTest.short.allSatisfy { Set($0).isSubset(of: taught) } && Set(TypingTest.short).count == TypingTest.short.count)
-        var random = LessonsTests.Fixed()
-        let numbers = TypingTest.pick(earlier: [], short: true, using: &random)
-        #expect(numbers.count == TypingTest.shortWarmUps + TypingTest.shortScored && numbers.allSatisfy { $0 >= TypingTest.shortFrom })
-        var run = TypingTest.Run(numbers: numbers), at = 0.0
-        while !run.ended {
-            for character in run.target + " " { at += 100; run.type(character, at: at) }
-        }
-        let result = try #require(run.result)
-        #expect(result.sentences.count == TypingTest.shortScored && result.erased == 0 && result.leftWrong == 0)
-        #expect(abs(result.wordsPerMinute - 120) < 0.01)
-    }
-
-    /// Breaks when a doubled or missing space leaves the short test's sentence with no way to end, or ends it a word early.
-    @Test func aSpaceTooManyOrTooFewStillEndsAShortSentence() throws {
-        var random = SystemRandomNumberGenerator()
-        for number in TypingTest.pick(earlier: [], short: true, using: &random) {
-            let target = TypingTest.sentence(number), space = try #require(target.firstIndex(of: " "))
-            var double = target, missing = target
-            double.insert(" ", at: space)
-            missing.remove(at: space)
-            for text in [target, double, missing] {
-                var run = TypingTest.Run(numbers: [number, number])
-                type(&run, text)
-                #expect(run.finished.isEmpty)
-                run.type(" ", at: 99_000)
-                #expect(run.finished.count == 1, "\(text)")
-            }
-        }
-    }
-
     /// Breaks when a line does not show the key that ends it, or that mark counts as something to type.
-    @Test(arguments: [false, true]) func aLineShowsTheKeyThatEndsIt(short: Bool) throws {
+    @Test func aLineShowsTheKeyThatEndsIt() throws {
         var random = SystemRandomNumberGenerator()
-        var run = TypingTest.Run(numbers: TypingTest.pick(earlier: [], short: short, using: &random))
+        var run = TypingTest.Run(numbers: TypingTest.pick(earlier: [], using: &random))
         while let line = run.line {
-            #expect(line.target == run.target + (short ? "␣" : "⏎"))
-            type(&run, run.target + (short ? " " : "\n"))
+            #expect(line.target == run.target + "⏎")
+            type(&run, run.target + "\n")
         }
         let result = try #require(run.result)
-        #expect(result.leftWrong == 0 && result.sentences.allSatisfy { $0.right == TypingTest.sentence($0.number).count })
+        #expect(result.leftWrong == 0 && result.sentences.allSatisfy { $0.right == TypingTest.sentences[$0.number].count })
+    }
+
+    /// Breaks when one lucky test moves the speed to reach, or a move no larger than chance is called one.
+    @Test func progressIsReadFromThreeTests() {
+        #expect(TypingTest.middle([76, 74, 80]) == 76 && TypingTest.middle([50, 76, 74, 80]) == 76 && TypingTest.middle([]) == nil)
+        #expect(TypingTest.words([76], chance: 9) == "76 WPM, 1 test." && TypingTest.words([76, 74, 80], chance: 9) == "76 WPM, middle of the last 3 tests.")
+        #expect(TypingTest.words([76, 74, 80, 82, 84, 78], chance: 9)?.hasSuffix("Much as before.") == true)
+        #expect(TypingTest.words([20, 22, 24, 31, 33, 35], chance: 4)?.hasSuffix("Before that 22.") == true)
+    }
+
+    /// Breaks when a sentence is there twice, or too long for one line.
+    @Test func everyTestSentenceIsItsOwnAndFitsOneLine() {
+        #expect(Set(TypingTest.sentences).count == TypingTest.sentences.count && TypingTest.sentences.count >= 180)
+        #expect(TypingTest.sentences.allSatisfy { (22 ... 48).contains($0.count) })
     }
 }

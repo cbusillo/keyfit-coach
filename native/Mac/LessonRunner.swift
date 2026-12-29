@@ -86,10 +86,10 @@ extension Station {
         let open = Lessons.openStages(stages, progress: progress), plan = Lessons.plan(stages, progress: progress, speeds: lessonSpeeds), items = plan.items
         let day = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate])
         lessonRun = Lessons.Run(items: items, progress: progress, at: Self.nowMs, today: day, sameAs: lessonSameKeys(),
-                                eraseKey: lessonPosition("Bksp"), habits: Set(oldKeyboardHabits.map { "key \($0)" }), light: lessonLight,
+                                eraseKey: lessonPosition("Bksp"), habits: Set(oldKeyboardHabits.map { "key \($0)" }),
                                 focus: Lessons.focus(latestLessonTrials(2), items: items, lately: latestLessonTrials(4)), plan: plan, shiftKeys: lessonShiftKeys)
         lessonStageNames = stages.prefix(open).map(\.name)
-        recorder?.note("lessonStart", ["stages": lessonStageNames, "items": items.count, "course": plan.course.rawValue, "newKeys": plan.newKeys.map(\.prompt), "light": lessonLight.rawValue])
+        recorder?.note("lessonStart", ["stages": lessonStageNames, "items": items.count, "course": plan.course.rawValue, "newKeys": plan.newKeys.map(\.prompt)])
         nextLessonItem()
         Task { await lessonClock() }
     }
@@ -211,6 +211,7 @@ extension Station {
         if let accuracy = Lessons.accuracy(run.trials) {
             var speed = Lessons.Speed(session: recorder?.folder.lastPathComponent, endedMs: Self.nowMs, wpm: Lessons.wordsPerMinute(run.trials), accuracy: accuracy)
             speed.sentences = Lessons.sentenceAccuracy(run.trials)
+            speed.everyday = Lessons.everyday(run.trials)
             let says = endRoom()
             if trustsRoom { speed.standing = says }
             speeds.append(speed)

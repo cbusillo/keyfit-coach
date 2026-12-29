@@ -120,7 +120,7 @@ struct LessonMovesTests {
     @Test func aMixUpCannotBeGuessed() {
         var random = LessonsTests.Fixed()
         let mixup = Lessons.Mixup(letters: ["i", "o"], piece: "ai", word: "said")
-        var run = Lessons.Run(items: items, progress: [:], at: 0, today: "d", light: .own, focus: Lessons.Focus(mixup: mixup)), at = 0.0
+        var run = Lessons.Run(items: items, progress: [:], at: 0, today: "d", focus: Lessons.Focus(mixup: mixup)), at = 0.0
         run.next(at: at, using: &random)
         while let item = run.current {
             for key in item.keys { at += 400; _ = run.press(key, at: at) }

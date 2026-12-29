@@ -2,13 +2,11 @@ import Foundation
 
 /// Everything the coach can run. Each waits for the person rather than a clock, and ends with one result and the next step.
 public enum Activity: String, Codable, CaseIterable, Sendable {
-    case lesson, shortLogi, shortSplit, logiTest, splitTest, wristCheck, compareShift, compareCommand, arrowsLogi, arrows
+    case lesson, logiTest, splitTest, wristCheck, compareShift, compareCommand, arrowsLogi, arrows
 
     public var title: String {
         switch self {
         case .lesson: "Lesson"
-        case .shortLogi: "Short test, Logi"
-        case .shortSplit: "Short test, split keyboard"
         case .logiTest: "Typing test, Logi"
         case .splitTest: "Typing test, split keyboard"
         case .wristCheck: "Wrist check"
@@ -31,7 +29,7 @@ extension Activity {
 
     public var tests: Tests {
         switch self {
-        case .lesson, .shortLogi, .shortSplit, .logiTest, .splitTest, .arrowsLogi, .arrows: .memory
+        case .lesson, .logiTest, .splitTest, .arrowsLogi, .arrows: .memory
         case .wristCheck, .compareShift, .compareCommand: .reach
         }
     }
@@ -75,10 +73,6 @@ public enum DayPlan {
         public var level: String?
         public var lettersTaught: Bool
         public var sinceSplit: Int?
-        /// Whether the letters of the short test are known, and days since it was last taken on each keyboard.
-        public var shortReady = false
-        public var sinceShortLogi: Int?
-        public var sinceShortSplit: Int?
 
         public init(nowMs: Double, lessonEndsMs: [Double], logiDays: Int, sinceLogi: Int?, level: String?, lettersTaught: Bool, sinceSplit: Int?) {
             self.nowMs = nowMs
@@ -96,17 +90,12 @@ public enum DayPlan {
         let title = day.level.map { "\($0) lesson" } ?? "Lesson", what = day.level?.replacing("letter row", with: "row") ?? "Lesson"
         // Tests come before practice, so tired or warmed-up hands do not change them.
         if lessons == 0 {
-            if day.sinceLogi != 0, day.logiDays < baselineDays || (day.sinceLogi ?? retestDays) >= retestDays {
-                return NextStep(activity: .logiTest, title: Activity.logiTest.title, reason: "About 3 minutes, before you practice.")
-            }
-            if day.shortReady, !day.lettersTaught {
-                // The new keyboard first, before the old one's habits are warm.
-                for (since, activity) in [(day.sinceShortSplit, Activity.shortSplit), (day.sinceShortLogi, .shortLogi)] where (since ?? retestDays) >= retestDays {
-                    return NextStep(activity: activity, title: activity.title, reason: "Once a week, on both keyboards.")
-                }
-            }
+            // The new keyboard first, before the old one's habits are warm.
             if day.lettersTaught, (day.sinceSplit ?? retestDays) >= retestDays {
                 return NextStep(activity: .splitTest, title: Activity.splitTest.title, reason: "Once a week, to compare with the Logi.")
+            }
+            if day.sinceLogi != 0, day.logiDays < baselineDays || (day.sinceLogi ?? retestDays) >= retestDays {
+                return NextStep(activity: .logiTest, title: Activity.logiTest.title, reason: "About 3 minutes, before you practice.")
             }
         }
         if lessons >= lessonsADay {

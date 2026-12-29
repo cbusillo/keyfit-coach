@@ -132,6 +132,7 @@ public struct KeyboardPictureView: View {
         .overlay(alignment: .bottomTrailing) {
             if !screen.running, let result = screen.result {
                 VStack(alignment: .trailing, spacing: 4) {
+                    if let new = result.newLine { Text(verbatim: new) }
                     if let over = result.headOver {
                         Text("Head over shoulder \(Int((over * 100).rounded()))%" + (result.headOverBefore.map { ", was \(Int(($0 * 100).rounded()))%" } ?? ""))
                     }

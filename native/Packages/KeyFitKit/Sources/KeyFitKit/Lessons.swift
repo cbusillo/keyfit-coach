@@ -74,13 +74,12 @@ public enum Lessons {
 
     /// What is remembered per item across sets: the glow delay, and the day it was last tried.
     public struct Progress: Codable, Equatable, Sendable {
-        public var delayMs: Double = 0
         public var lastDay: String?
         /// Whether each of the latest real chances to know it was a clean try with no glow, oldest first.
         public var recent: [Bool] = []
         /// The fastest clean try, shown to last key, in ms.
         public var bestMs: Double?
-        /// For the light that waits by the key's own time (LightRule.own): how often it has been tried, whether the last try slipped, and
+        /// For the light that waits by the key's own time : how often it has been tried, whether the last try slipped, and
         /// the longest wait for a key in each of the latest tries that show his own pace. nil from before they were kept.
         public var met: Int?
         public var slippedLast: Bool?
@@ -93,7 +92,6 @@ public enum Lessons {
         /// Every field may be missing: progress saved by an older build is kept, not thrown away for lacking a newer field.
         public init(from decoder: any Decoder) throws {
             let saved = try decoder.container(keyedBy: CodingKeys.self)
-            delayMs = try saved.decodeIfPresent(Double.self, forKey: .delayMs) ?? 0
             lastDay = try saved.decodeIfPresent(String.self, forKey: .lastDay)
             recent = try saved.decodeIfPresent([Bool].self, forKey: .recent) ?? []
             bestMs = try saved.decodeIfPresent(Double.self, forKey: .bestMs)
@@ -104,23 +102,18 @@ public enum Lessons {
         }
     }
 
-    /// When a key lights up. `growing`: at once at first and after a slip, then 300 ms later after each clean try. On new keys that is nearly
-    /// always before an answer from memory could come. `own`: a new key lights at once twice, to show where it is, and once after a
-    /// slip; otherwise the light waits half as long again as the key usually takes, so a far key gets longer by itself.
-    public enum LightRule: String, Codable, Sendable { case growing, own }
-
+    /// When a key lights up: a new key at once twice, to show where it is, and once after a slip; otherwise the light waits half as long again as the
+    /// key usually takes, so a far key gets longer by itself.
     static let showings = 2, ownKept = 8, ownEnough = 2
     static let ownShare = 1.5, ownUnknownMs = 1700.0, ownRange = 1000.0 ... 3000.0
 
-    /// The wait under `own` for something already shown. Only tries at the person's own pace count toward it (see Run.press), so waiting for
+    /// The wait for something already shown. Only tries at the person's own pace count toward it (see Run.press), so waiting for
     /// the light can never make the wait longer.
     static func ownWait(_ p: Progress) -> Double {
         guard let own = p.ownMs, own.count >= ownEnough else { return ownUnknownMs }
         return min(max(ownShare * own.sorted()[own.count / 2], ownRange.lowerBound), ownRange.upperBound)
     }
 
-    public static let delayStepMs = 300.0
-    public static let delayMaxMs = 1500.0
     /// Cold recall: the first try of a day lights only after this long, or after a wrong key.
     public static let coldGlowMs = 3000.0
     public static let warmUpSeconds = 60.0
@@ -132,12 +125,6 @@ public enum Lessons {
     public static let learnedOf = (enough: 3, latest: 4)
     /// The measured block takes this many items at most, so practice always gets its share of the set.
     public static let measuredItems = 12
-
-    /// The delay after a try: longer after every clean one, so the next is a little more from memory, and back to
-    /// nothing after a wrong key.
-    public static func nextDelay(_ delayMs: Double, wrong: Bool) -> Double {
-        wrong ? 0 : min(delayMs + delayStepMs, delayMaxMs)
-    }
 
     /// Going well within practice: enough to go on to what comes next, and to come up less.
     public static func goingWell(_ p: Progress?) -> Bool { (p?.recent.filter { $0 }.count ?? 0) >= learnedOf.enough }
@@ -184,7 +171,6 @@ public enum Lessons {
         public var pressed: [String]?
         /// How long the light waited, and by which rule. nil in tries from before it was kept.
         public var waitMs: Double?
-        public var light: LightRule?
         /// When its first key went down, right or wrong: a word's speed is taken from there, as a sentence's is in the typing test.
         public var firstMacMs: Double?
         /// The keys that were missed: what was wanted at each slip, but not at what was typed on after it.
@@ -218,7 +204,6 @@ public enum Lessons {
         private let sameAs: [String: Set<String>]
         private let eraseKey: String?
         private let habits: Set<String>
-        private let light: LightRule
         private let plan: Plan?
         private let shiftKeys: Set<String>
         /// When the new keys and the sentences are over, once the measured block is.
@@ -255,7 +240,7 @@ public enum Lessons {
         /// `eraseKey` is Backspace. In a word a slip stays until it is erased, as in any text; a single key's slip is not
         /// kept, and reaching for Backspace after it is not another slip. `habits` are items another finger is used to (FingerReview).
         public init(items: [Item], progress: [String: Progress], at: Double, today: String, sameAs: [String: Set<String>] = [:],
-                    eraseKey: String? = nil, habits: Set<String> = [], light: LightRule = .growing, focus: Focus = Focus(), plan: Plan? = nil,
+                    eraseKey: String? = nil, habits: Set<String> = [], focus: Focus = Focus(), plan: Plan? = nil,
                     shiftKeys: Set<String> = []) {
             self.plan = plan
             self.shiftKeys = shiftKeys
@@ -263,7 +248,6 @@ public enum Lessons {
             deckItems = focus.mixup.map { Lessons.deck($0, items: items) } ?? []
             deck = deckItems
             singles = items.filter { focus.keys.contains($0.id) }.flatMap { Array(repeating: $0, count: Self.singleTries) }
-            self.light = light
             self.eraseKey = eraseKey
             self.habits = habits
             self.items = items
@@ -321,14 +305,12 @@ public enum Lessons {
             if fromDeck {
                 // From memory every time, also after a slip: a key lit at once would say which of the two it is.
                 (cold, wait) = (cold && (p.met ?? (p.lastDay == nil ? 0 : showings)) > 0, coldGlowMs)
-            } else if light == .own {
+            } else {
                 // Anything tried before this was kept has been shown long since.
                 let met = p.met ?? (p.lastDay == nil ? 0 : showings)
                 let show = item.word == nil && (met < showings || p.slippedLast == true)
                 cold = cold && met > 0
                 wait = show ? 0 : cold ? coldGlowMs : ownWait(p)
-            } else {
-                wait = cold ? coldGlowMs : p.delayMs
             }
             longestMs = 0
             lastKeyAt = at
@@ -455,7 +437,7 @@ public enum Lessons {
             let meant = pressed == item.keys
             let beforeGlow = !aided && wrong.isEmpty
             trials.append(Trial(item: item.id, shownMacMs: shownAt, doneMacMs: at, ms: at - shownAt, beforeGlow: beforeGlow,
-                                wrong: wrong, cold: cold, block: block, pressed: pressed, waitMs: wait, light: light,
+                                wrong: wrong, cold: cold, block: block, pressed: pressed, waitMs: wait,
                                 firstMacMs: firstAt, missed: missed, missedAt: missedAt, taught: wait == 0, unhurried: fromDeck ? true : nil))
             if let climbing { ladders[climbing].done(clean: wrong.isEmpty) }
             var p = progress[item.id] ?? Progress()
@@ -467,7 +449,6 @@ public enum Lessons {
             if cold, p.lastDay != nil { p.kept = meant && beforeGlow }
             p.slippedLast = !wrong.isEmpty
             p.lastDay = today
-            p.delayMs = nextDelay(p.delayMs, wrong: !wrong.isEmpty)
             if wrong.isEmpty, wait > 0, !fromDeck {
                 let ms = at - shownAt
                 if let best = p.bestMs, ms < best { newBests.append((item.id, ms)) }

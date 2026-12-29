@@ -18,7 +18,7 @@ struct LessonCourseTests {
 
     /// A whole set, each key right after `ms`; what was asked in each block, and how long each took.
     private func set(_ plan: Lessons.Plan, _ progress: [String: Lessons.Progress], ms: Double = 350) -> (trials: [Lessons.Trial], seconds: [String: Double]) {
-        var random = LessonsTests.Fixed(), run = Lessons.Run(items: plan.items, progress: progress, at: 0, today: "2", eraseKey: "<", light: .own, plan: plan, shiftKeys: ["shift"]), at = 0.0
+        var random = LessonsTests.Fixed(), run = Lessons.Run(items: plan.items, progress: progress, at: 0, today: "2", eraseKey: "<", plan: plan, shiftKeys: ["shift"]), at = 0.0
         run.next(at: at, using: &random)
         while let item = run.current {
             for i in item.keys.indices { at += ms; _ = run.press(item.keys[i], shift: item.capitals?.contains(i) ?? false, at: at) }
