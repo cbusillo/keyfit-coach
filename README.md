@@ -43,6 +43,27 @@ by `uv run firmware/tools/gen_keycodes.py` from a QMK tree) maps keycode names t
 written by `layout/export-keys.ts` (run it from a Cosmos-Keyboards checkout; the command is at the
 top of the file). Re-export after the design changes.
 
+### Making the case again
+
+The case needs `work/thumb-fit` of [cbusillo/Cosmos-Keyboards](https://github.com/cbusillo/Cosmos-Keyboards/tree/work/thumb-fit),
+because the design links use settings only that branch has. With [Bun](https://bun.sh), from this repository's folder:
+
+```bash
+git clone -b work/thumb-fit https://github.com/cbusillo/Cosmos-Keyboards.git ../cosmos
+mkdir ../cosmos/.scratch
+cp case/* layout/design-hash-*.txt layout/export-keys.ts ../cosmos/.scratch/
+cd ../cosmos
+make npm-install ci-setup build parts parts-simple keycaps-simple2
+bun .scratch/export.ts .scratch/design-hash-right.txt right
+bun .scratch/export.ts .scratch/design-hash-left.txt left
+```
+
+Each run writes both halves. The right half comes from `right`, the left half from `left`: they differ in how far the thumb
+keys sit from the ball.
+
+`case/design.ts` makes a new design link from a hand scan and `case/base-design.txt`, and `case/check.ts` looks for parts that
+collide. The hand scan is private and is not in this repository.
+
 ## Cameras
 
 [docs/ios-camera.md](docs/ios-camera.md): macOS remote view and iPhone Mirroring blank the iPhone
