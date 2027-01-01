@@ -8,6 +8,7 @@ extension Station {
     private var roomViewsURL: URL { sessionsRoot.appendingPathComponent("room-views.json") }
     private var roomViews: [RoomView] { (try? Data(contentsOf: roomViewsURL)).flatMap { try? JSONDecoder().decode([RoomView].self, from: $0) } ?? [] }
 
+    /// Off, no lesson saved counts as standing or sitting either, whoever wrote it down.
     var trustsRoom: Bool {
         get { UserDefaults.standard.bool(forKey: "trustsRoom") }
         set { UserDefaults.standard.set(newValue, forKey: "trustsRoom") }

@@ -196,6 +196,7 @@ extension Station {
     /// The lessons that counted, oldest first.
     var lessonSpeeds: [Lessons.Speed] {
         ((try? String(contentsOf: lessonSpeedsURL, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { try? JSONDecoder().decode(Lessons.Speed.self, from: Data($0.utf8)) }
+            .map { var speed = $0; if !trustsRoom { speed.standing = nil }; return speed }
     }
 
     private var lessonSpeedsURL: URL { sessionsRoot.appendingPathComponent("lesson-speeds.jsonl") }

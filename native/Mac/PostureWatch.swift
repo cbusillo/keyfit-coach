@@ -48,6 +48,7 @@ extension Station {
     var seatLessons: [SeatLesson] {
         ((try? String(contentsOf: sessionsRoot.appendingPathComponent(Self.seatLessonsFile), encoding: .utf8)) ?? "").split(separator: "\n")
             .compactMap { try? JSONDecoder().decode(SeatLesson.self, from: Data($0.utf8)) }
+            .map { var lesson = $0; if !trustsRoom { lesson.standing = nil }; return lesson }
     }
 
     /// A lesson counted: this one's posture, and the one before it to compare with.
