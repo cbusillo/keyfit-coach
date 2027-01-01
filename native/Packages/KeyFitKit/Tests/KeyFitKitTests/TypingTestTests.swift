@@ -134,7 +134,7 @@ struct TypingTestTests {
 
     /// Breaks when one lucky test moves the speed to reach, or a move no larger than chance is called one.
     @Test func progressIsReadFromThreeTests() {
-        #expect(TypingTest.middle([76, 74, 80]) == 76 && TypingTest.middle([50, 76, 74, 80]) == 76 && TypingTest.middle([]) == nil)
+        #expect(TypingTest.middle([76, 74, 80]) == 76 && TypingTest.middle([50, 76, 74, 80]) == 76 && TypingTest.middle([60, 80]) == 70 && TypingTest.middle([]) == nil)
         #expect(TypingTest.words([76], chance: 9) == "76 WPM, 1 test." && TypingTest.words([76, 74, 80], chance: 9) == "76 WPM, middle of the last 3 tests.")
         #expect(TypingTest.words([76, 74, 80, 82, 84, 78], chance: 9)?.hasSuffix("Much as before.") == true)
         #expect(TypingTest.words([20, 22, 24, 31, 33, 35], chance: 4)?.hasSuffix("Before that 22.") == true)

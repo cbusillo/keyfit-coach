@@ -135,7 +135,8 @@ extension Station {
         stopWristCheck()
         seatTask?.cancel()
         if thumbRun != nil { stopThumbTest() }
-        if activityTask == nil { stopSession() }
+        // The flicks end their own, once they are written down.
+        if activityTask == nil, flickRun == nil { stopSession() }
     }
 
     /// Once every letter has been shown it is sentences, whatever stage of letters is still open.

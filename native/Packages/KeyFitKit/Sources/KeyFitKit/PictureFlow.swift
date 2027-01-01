@@ -29,7 +29,11 @@ public struct PictureFlow: Sendable {
 
     public func isFree(ms: Double) -> Bool { out.map { ms - $0.ms > Self.lostMs } ?? true }
 
-    public mutating func sent(captureS: Double, ms: Double) { out = (captureS, ms) }
+    public mutating func sent(captureS: Double, ms: Double) {
+        // Still no word of the last one: lost, or far too large for the link.
+        if out != nil { shrink(ms: ms) }
+        out = (captureS, ms)
+    }
 
     /// The Mac has it.
     public mutating func arrived(captureS: Double, ms: Double) {
@@ -38,13 +42,17 @@ public struct PictureFlow: Sendable {
         let took = ms - last.ms
         slow = took > Self.slowMs ? slow + 1 : 0
         quick = took < Self.quickMs ? quick + 1 : max(0, quick - 2)
-        if slow >= Self.slowInARow, size < Self.sizes.count - 1 {
-            // Too much right after growing: the next try waits longer.
-            if let grewMs, ms - grewMs < Self.grewLatelyMs { wait = min(wait + 1, Self.quickNeeded.count - 1) }
-            (size, slow, quick) = (size + 1, 0, 0)
-        } else if quick >= Self.quickNeeded[wait], size > 0 {
+        if slow >= Self.slowInARow { shrink(ms: ms) } else if quick >= Self.quickNeeded[wait], size > 0 {
             (size, quick, grewMs) = (size - 1, 0, ms)
         }
+    }
+
+    private mutating func shrink(ms: Double) {
+        (slow, quick) = (0, 0)
+        guard size < Self.sizes.count - 1 else { return }
+        // Too much right after growing: the next try waits longer.
+        if let grewMs, ms - grewMs < Self.grewLatelyMs { wait = min(wait + 1, Self.quickNeeded.count - 1) }
+        size += 1
     }
 
     /// The link is gone, and what was on it.

@@ -37,6 +37,12 @@ struct PictureFlowTests {
         #expect(flow.scale == 1)
     }
 
+    /// Breaks when a link so slow that no picture comes through in time keeps getting them at full size.
+    @Test func aLinkTooSlowForAnyGetsTheSmallest() {
+        var flow = PictureFlow(), ms = 0.0
+        #expect(run(&flow, kBytesPerMs: 0.02, seconds: 20, from: &ms).longest > PictureFlow.lostMs && 5 + 60 * flow.scale * flow.scale / 0.02 < PictureFlow.lostMs)
+    }
+
     /// Breaks when the next picture is made while one is still under way, or an older Mac that gives no word stops them for good.
     @Test func onlyOneIsEverUnderWay() {
         var flow = PictureFlow()

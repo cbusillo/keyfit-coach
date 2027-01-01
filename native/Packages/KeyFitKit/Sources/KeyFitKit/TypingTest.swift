@@ -20,10 +20,10 @@ public enum TypingTest {
             .prefix(warmUps + scored))
     }
 
-    /// The middle of the last three tests: a single one says little, since two of the same typist differ by several words a minute by chance.
+    /// The middle of the last three tests, of two halfway between: a single one says little, since two of the same typist differ by several words a minute by chance.
     public static func middle(_ speeds: [Double]) -> Double? {
         let last = speeds.suffix(3).sorted()
-        return last.isEmpty ? nil : last[(last.count - 1) / 2]
+        return last.isEmpty ? nil : (last[(last.count - 1) / 2] + last[last.count / 2]) / 2
     }
 
     /// A keyboard's speed in a few words and, from six tests on, whether it moved by more than `chance`, in words a minute.

@@ -909,7 +909,12 @@ final class Station {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let query = Dictionary(items.compactMap { item in item.value.map { (item.name, $0) } }, uniquingKeysWith: { $1 })
         let targets = rows.filter { row in query["device"].map { $0 == "all" || $0 == row.key.name } ?? true }
-        switch (url.host() ?? "") + url.path() {
+        let command = (url.host() ?? "") + url.path()
+        // Any app, and a web page, can send a link. What writes camera pictures, stands in for the person or slows a device is for trials only.
+        if command.hasPrefix("debug/") || ["stills", "link/slow"].contains(command), !UserDefaults.standard.bool(forKey: "allowsTrials") {
+            return notice = "\(command) is for trials: defaults write com.shinycomputers.keyfit allowsTrials -bool YES"
+        }
+        switch command {
         case "settings":
             // keyfit://settings?sessions=<folder>&firmware=<keyfit-coach checkout>: stored, and used from now on.
             if let folder = query["sessions"] { sessionsRoot = URL(fileURLWithPath: folder, isDirectory: true) }

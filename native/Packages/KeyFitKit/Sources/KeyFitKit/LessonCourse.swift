@@ -96,7 +96,8 @@ extension Lessons {
         let some = bottomRowWords.enumerated().filter { $0.offset % 12 == 0 }.map(\.element)
         let kept = (bottomRowWords + some.map { $0 + "," } + some.map { $0 + "." } + markedWords).compactMap { whole($0, kind: "word", ends: true) }
             .filter { Set($0.keys).isDisjoint(with: plan.newKeys.flatMap(\.keys)) }
-        plan.items += kept
+        var used: Set<String> = []
+        plan.items = (plan.items + kept).filter { used.insert($0.id).inserted }
         let everyday = everydaySentences.compactMap { whole($0, kind: "sentence", ends: false) }.filter { Set($0.keys).isDisjoint(with: plan.newKeys.flatMap(\.keys)) }
         plan.sentences = everyday.count >= enoughSentences ? everyday : firstRowsSentences.compactMap { whole($0, kind: "sentence", ends: false) }
         return plan

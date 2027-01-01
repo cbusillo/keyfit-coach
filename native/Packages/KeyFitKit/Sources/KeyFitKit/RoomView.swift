@@ -12,7 +12,7 @@ public struct RoomView: Codable, Equatable, Sendable {
     /// A desk moved by less than this share of the picture's height is where it was. Between sitting and standing it was 0.09.
     static let moved = 0.045
 
-    /// The edges in the upper left of the picture, row by row, small: no picture can be made of it.
+    /// The edges in the upper left of the picture, row by row, small. The outlines of large things could be made out from them, so they stay on the Mac.
     var edges: Data
     /// How the camera was tipped, in degrees; nil from a camera that does not say.
     var tilt: Double?

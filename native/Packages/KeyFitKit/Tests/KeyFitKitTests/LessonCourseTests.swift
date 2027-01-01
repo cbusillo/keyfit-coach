@@ -96,6 +96,8 @@ struct LessonCourseTests {
         let known = rows.merging(progress("zxcvbnm,./".map(String.init))) { $1 }, plan = Lessons.plan(stages, progress: known), trials = set(plan, known).trials
         for block in ["sentences", "practice"] { #expect(trials.contains { $0.block == block && !Set($0.item.split(separator: " ", maxSplits: 1).last!).isDisjoint(with: "cvb") }, "\(block)") }
         #expect(plan.sentences.allSatisfy { !$0.prompt.contains("'") })
+        // A word that is in two lists counts once.
+        #expect(Set(plan.items.map(\.id)).count == plan.items.count)
     }
 
     @Test func aCapitalTakesShift() throws {

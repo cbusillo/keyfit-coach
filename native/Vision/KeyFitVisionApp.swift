@@ -67,7 +67,8 @@ struct StatusView: View {
     /// waking, it took the room's drawing along and left only the voice.
     var body: some View {
         Group {
-            if model.slopeCheck == nil { shown.frame(maxWidth: .infinity, maxHeight: .infinity).glassBackgroundEffect() } else { Color.clear.persistentSystemOverlays(.hidden).allowsHitTesting(false) }
+            // Until the room is open, and when it will not open, the window is the only thing with a Stop.
+            if model.slopeCheck == nil || !model.spaceOpen { shown.frame(maxWidth: .infinity, maxHeight: .infinity).glassBackgroundEffect() } else { Color.clear.persistentSystemOverlays(.hidden).allowsHitTesting(false) }
         }
         // The Mac asks for tracking over the link; the space is opened or closed here, where SwiftUI allows it. The
         // system closes the space when the headset comes off, so each return to the front asks again.

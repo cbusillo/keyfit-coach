@@ -16,10 +16,20 @@ public enum CameraPlace {
         return last.count == 3 && last[2] - last[0] < 0.01 ? last[1] : nil
     }
 
-    /// In widths of the picture; nil when the two cannot be compared, such as after a change of lens.
+    /// In widths of the picture; nil when the two cannot be compared, such as after a change of its shape. A slow link makes pictures smaller, so the
+    /// larger one is brought down to the other.
     public static func shift(from before: Data, to now: Data) -> Double? {
         func image(_ jpeg: Data) -> CGImage? { CGImageSourceCreateWithData(jpeg as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) } }
-        guard let a = image(before), let b = image(now), a.width == b.width, a.height == b.height else { return nil }
+        guard let first = image(before), let second = image(now), let size = [first, second].min(by: { $0.width < $1.width }) else { return nil }
+        guard abs(Double(first.width * second.height) / Double(second.width * first.height) - 1) < 0.02 else { return nil }
+        func fitted(_ image: CGImage) -> CGImage? {
+            guard image.width != size.width || image.height != size.height else { return image }
+            let context = CGContext(data: nil, width: size.width, height: size.height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+            context?.interpolationQuality = .high
+            context?.draw(image, in: CGRect(x: 0, y: 0, width: size.width, height: size.height))
+            return context?.makeImage()
+        }
+        guard let a = fitted(first), let b = fitted(second) else { return nil }
         let request = VNTranslationalImageRegistrationRequest(targetedCGImage: b)
         try? VNImageRequestHandler(cgImage: a).perform([request])
         guard let found = request.results?.first as? VNImageTranslationAlignmentObservation else { return nil }

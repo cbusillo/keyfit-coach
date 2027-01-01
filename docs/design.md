@@ -75,7 +75,7 @@ Checked December 29, 2026: of 94 rules, 13 have a source. The rest are judgment,
 | 60 minutes between lessons; six minutes each | Advice, and what fits a day |
 | 3 seconds before a light for mixed-up keys and a key's first try of the day | An old habit breaks through mostly at 0.3 to 0.6 seconds (Hardwick, above). That going slowly mends it is not shown |
 | A key goes well at three of its last four; nearly all sentences after 95% in three lessons | Strict enough to move on, and nothing stops being practised |
-| Letters are practised as mixed up from 3 misses and 15% of the times they are wanted, up to three together | No study found |
+| Letters are practised as mixed up once two of them are hit for each other 5 times. Then up to three together, each missed 3 times and 15% of the times it is wanted | No study found |
 | How a lesson's time is shared out | No study found |
 | The head reminder waits 3, then 10, then 30 seconds | Sooner may work better for posture, and costs typing |
 
@@ -91,7 +91,7 @@ Checked December 29, 2026: of 94 rules, 13 have a source. The rest are judgment,
 - All of it is in the headset: every step shown large, near the hands and never over them, and spoken there. No window in the way of the desk.
 - Nothing needs the Mac's keyboard or screen, and nothing on the Mac takes the focus.
 - It goes on by itself once a hand is held still. Where something has to be set up, there is a large Next to pinch, or "next" said aloud.
-- No number is read or typed. What has to be known is built into a thing he can lay a hand on, checked beforehand with the headset off.
+- No number is read or typed. What has to be known is built into a thing he can lay a hand on, checked beforehand with the headset off. One exception, his own choice on December 27: the leaned sheet, whose angle he reads from a gauge and enters by looking and pinching.
 - As few steps as can still pass or fail.
 
 ## Before asking anyone for a run
