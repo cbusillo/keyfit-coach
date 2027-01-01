@@ -73,13 +73,14 @@ extension Station {
     }
 
     private func run(_ activity: Activity) async {
-        if [.lesson, .shortSplit, .splitTest, .wristCheck, .arrows].contains(activity) {
+        if [.lesson, .splitTest, .wristCheck, .arrows].contains(activity) {
             guard let home = lessonPosition("F") else {
                 activityNote = "This starts with a tap on F, and KeyFit does not know where F is yet. Is the keyboard plugged in?"
                 return
             }
             introPrompt = activity == .lesson ? nextLessonTitle : activity.title
-            let ask = activity == .wristCheck ? "It keeps 4 pictures of your hands on this Mac for a day. Tap F if that is all right." : "Tap F to start."
+            let cue = activity == .lesson ? lessonCue.map { $0 + " " } ?? "" : ""
+            let ask = cue + (activity == .wristCheck ? "It keeps 4 pictures of your hands on this Mac for a day. Tap F if that is all right." : "Tap F to start.")
             activityNote = ask
             let quiet = waitsFree ? quietWaitingKeys() : nil
             defer { if let quiet { endQuiet(quiet) } }
@@ -90,6 +91,8 @@ extension Station {
                 // The keyboard is still the Mac's own here, so a tap of F counts only where it types nothing.
                 var first: String? = waitsFree && !NSApp.isActive ? "Click KeyFit's window first." : nil
                 if first == nil { first = rows.compactMap(\.asks).first }
+                // Before a view that has moved: it says what to do about it.
+                if first == nil, setupFix == .headOut, let row = sideCamera { first = "Tip the \(row.key.name) up: your head is out of the picture." }
                 if first == nil, let row = rows.first(where: { $0.connected && $0.moved }) { first = "The \(row.key.name)'s view has moved." }
                 if first == nil { first = setupFix?.words }
                 let note = first.map { $0 + " " + ask } ?? ask
@@ -108,8 +111,6 @@ extension Station {
         }
         switch activity {
         case .lesson: startLesson()
-        case .shortLogi: startTypingTest(on: .logi, short: true)
-        case .shortSplit: startTypingTest(on: .split, short: true)
         case .logiTest: startTypingTest(on: .logi)
         case .splitTest: startTypingTest(on: .split)
         case .wristCheck: startWristCheck()
@@ -125,6 +126,7 @@ extension Station {
 
     /// keyfit://halt: stops whatever runs.
     func halt() {
+        stopFlicks()
         if introPrompt != nil || preparing { activityTask?.cancel() }
         stopLesson()
         stopTypingTest()
@@ -133,11 +135,18 @@ extension Station {
         stopWristCheck()
         seatTask?.cancel()
         if thumbRun != nil { stopThumbTest() }
-        if activityTask == nil { stopSession() }
+        // The flicks end their own, once they are written down.
+        if activityTask == nil, flickRun == nil { stopSession() }
+    }
+
+    /// Once every letter has been shown it is sentences, whatever stage of letters is still open.
+    private var lessonLevelName: String? {
+        let stages = lessonStages, progress = loadLessonProgress()
+        return [.allShown, .sentences].contains(Lessons.course(stages, progress: progress, speeds: lessonSpeeds)) ? "Sentences" : Lessons.level(stages, progress: progress)?.name
     }
 
     private var nextLessonTitle: String {
-        Lessons.level(lessonStages, progress: loadLessonProgress()).map { "\($0.name) lesson" } ?? Activity.lesson.title
+        lessonLevelName.map { "\($0) lesson" } ?? Activity.lesson.title
     }
 
     func refreshNextStep() {
@@ -148,17 +157,13 @@ extension Station {
         }
         let stages = lessonStages, progress = loadLessonProgress()
         let logi = typingTestDays(.logi).map(daysAgo), split = typingTestDays(.split).map(daysAgo)
-        var day = DayPlan.Day(
+        let day = DayPlan.Day(
             nowMs: now.timeIntervalSince1970 * 1000,
             lessonEndsMs: (loadLessonRecord().finishedMs ?? []).filter { daysAgo(Date(timeIntervalSince1970: $0 / 1000)) == 0 },
             logiDays: Set(logi).count, sinceLogi: logi.min(),
-            level: [.allShown, .sentences].contains(Lessons.course(stages, progress: progress, speeds: lessonSpeeds)) ? "Sentences" : Lessons.level(stages, progress: progress)?.name,
+            level: lessonLevelName,
             lettersTaught: [.allShown, .sentences].contains(Lessons.course(stages, progress: progress, speeds: lessonSpeeds)), sinceSplit: split.min()
         )
-        // The stage after the home and top rows' words is open once those are learned.
-        day.shortReady = Lessons.openStages(stages, progress: progress) > 4
-        day.sinceShortLogi = shortTestDays(.logi).map(daysAgo).min()
-        day.sinceShortSplit = shortTestDays(.split).map(daysAgo).min()
         let next = DayPlan.next(day)
         if next != nextStep { nextStep = next }
     }

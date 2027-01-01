@@ -63,8 +63,8 @@ extension Station {
 
     /// Reviews a run's presses; nil when neither the headset nor the camera above saw a hand. `run` names what was reviewed.
     func reviewFingers(_ presses: FingerPresses, spots: [String: FingerReview.Spot], halves: Bool, of run: String, lesson: String? = nil) async -> FingerReview.Result? {
-        // The headset's when it was worn. Else, or when it came off early, the camera's, on the split keyboard, which is what it looks down on.
-        let worn = FingerReview.prefers(presses.headset, to: halves ? presses.above : []), seen = worn ? presses.headset : presses.above
+        // The headset's when it was worn. Else, or when it came off early, the camera's, whichever keyboard lies under it.
+        let worn = FingerReview.prefers(presses.headset, to: presses.above), seen = worn ? presses.headset : presses.above
         // Named by what the key types, so the result reads as letters.
         let names = Dictionary(uniqueKeysWithValues: spots.keys.map { key -> (String, String) in
             let parts = key.split(separator: ",").compactMap { Int($0) }
@@ -73,8 +73,8 @@ extension Station {
         // Seconds of work over a whole lesson, so never on the main thread.
         let reviewed = await Task.detached(priority: .userInitiated) { () -> FingerReview.Result? in
             if worn { return FingerReview.result(seen, spots: spots, halves: halves) }
-            guard halves, let flat = FingerReview.flattened(seen, spots: spots) else { return nil }
-            return FingerReview.result(flat.presses, spots: flat.spots, halves: true)
+            guard let flat = FingerReview.flattened(seen, spots: spots) else { return nil }
+            return FingerReview.result(flat.presses, spots: flat.spots, halves: halves)
         }.value
         guard var result = reviewed else { return nil }
         result.pressed = result.pressed.map { Dictionary($0.map { (names[$0.key] ?? $0.key, $0.value) }, uniquingKeysWith: +) }

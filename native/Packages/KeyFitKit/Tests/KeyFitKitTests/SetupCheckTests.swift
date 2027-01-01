@@ -28,5 +28,19 @@ struct SetupCheckTests {
         #expect(fix(camera, elbow: 95, forearm: 0, head: 0.6) == .headBack)
     }
 
+    /// Breaks when a head out of the picture is met with silence, or with advice about hair.
+    @Test func aHeadOutOfThePictureIsSaidFirst() {
+        var check = SetupCheck(camera: .right)
+        let body = BodyPoints(points: [.elbow: [0.36, 0.57], .wrist: [0.56, 0.58], .shoulder: [0.38, 0.2]], tall: 0.5625)
+        for _ in 0 ..< SetupCheck.looks { check.add(body) }
+        #expect(check.fix == .headOut)
+        var hair = SetupCheck(camera: .right)
+        for _ in 0 ..< SetupCheck.looks { hair.add(BodyPoints(points: body.points.merging([.ear: [0.4, 0.1]]) { $1 }, tall: 0.5625, earSureness: 0.65)) }
+        #expect(hair.fix == .hair)
+        // Tipped up again.
+        for _ in 0 ..< SetupCheck.looks { check.add(BodyPoints(points: body.points.merging([.ear: [0.4, 0.1]]) { $1 }, tall: 0.5625, earSureness: 0.8)) }
+        #expect(check.fix != .headOut)
+    }
+
     @Test func oneGlanceSaysNothing() { #expect(fix(.right, elbow: 140, forearm: 0, looks: 1) == nil) }
 }

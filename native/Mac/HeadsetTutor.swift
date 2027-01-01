@@ -19,16 +19,18 @@ extension Station {
         }
         let layers = ["Nav", "Sym", "Mouse"], held = layer - 1
         let tests: Activity.Tests? = thumbRun.map { $0.phase != .done } == true ? .reach : currentActivity?.tests
-        return TutorScreen(
+        var shown = TutorScreen(
             instruction: stopping ? "Keep holding Esc to stop." : [[activityNote, seatStep, wristStep, holdStep, arrowStep, typingStep, lessonStep, thumbStep].first { !$0.isEmpty }, holdProblemDuringTest].compactMap { $0 }
                 .filter { !$0.isEmpty }.joined(separator: " ").ifEmpty(keyboardConnected ? "" : "Plug in the keyboard."),
             layer: layer == 0 ? "" : layers.indices.contains(held) ? layers[held] : "Layer \(layer)",
             targets: targets.sorted(), dimTargets: dimTargets.sorted(), otherTargets: otherTargets.sorted(),
             pressed: windowPressed.sorted(), labels: labels, running: lessonResult == nil && (thumbRun != nil || busy || activityTask != nil), keysHeld: keysHeld,
             targetColors: targetColors.isEmpty ? nil : targetColors, typing: typingLine,
-            wrongKey: lessonRun?.slipped ?? holdRun?.slipped, prompt: introPrompt ?? seatPrompt ?? lessonPrompt ?? arrowPrompt, promptTyped: lessonTyped, bumps: ["F", "J"].compactMap(lessonPosition),
-            next: nextStep, wrists: wristPicture, progress: lessonRun?.share ?? arrowRun?.share ?? holdRun?.share ?? thumbRun.map { Double($0.index) / Double(max(1, $0.plan.count)) }, result: lessonResult, leaning: leanCue, seat: seatShown, chair: chairLean, canSetAside: canSetAside, asksToCount: canSetAside && stoppedEarly, promptWrong: lessonWrong, board: arrowBoard, asksComfort: asksComfort != nil
-        ).following(tests, urgent: stopping ? "Keep holding Esc to stop." : holdProblemDuringTest ?? [wristRun == nil ? "" : wristStep, thumbStep].first { !$0.isEmpty })
+            wrongKey: lessonRun?.slipped ?? holdRun?.slipped, prompt: introPrompt ?? seatPrompt ?? lessonPrompt ?? arrowPrompt ?? flickPrompt, promptTyped: lessonTyped, bumps: ["F", "J"].compactMap(lessonPosition),
+            next: nextStep, wrists: wristPicture, progress: flickRun?.share ?? lessonRun?.share ?? arrowRun?.share ?? holdRun?.share ?? thumbRun.map { Double($0.index) / Double(max(1, $0.plan.count)) }, result: lessonResult, leaning: leanCue, seat: seatShown, chair: chairLean, canSetAside: canSetAside, asksToCount: canSetAside && stoppedEarly, promptWrong: lessonWrong, board: arrowBoard, asksComfort: asksComfort != nil
+        )
+        if seatUnseen { shown.seatUnseen = true }
+        return shown.following(tests, urgent: stopping ? "Keep holding Esc to stop." : holdProblemDuringTest ?? [wristRun == nil ? "" : wristStep, thumbStep].first { !$0.isEmpty })
     }
 
     /// The same for the headset, which is another device: without the keys typed into another app.

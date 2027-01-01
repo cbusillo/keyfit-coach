@@ -2,12 +2,13 @@
 """Plays a person in the headset, in the Vision Pro simulator, so a run that needs one can be gone through without one.
 
     open APP HANDS                  starts the check; HANDS holds recorded looks at two flat hands
-    left|right desk|block           lays a hand flat on the desk, or on its side of the block
+    left|right desk|sheet           lays a hand flat on the desk, or on the leaned sheet
     left|right away|down            lifts a hand, or drops it out of sight
     left|right restless|misread     a hand that will not keep still, or lies right and is read wrongly
-    block 30-left|30-right|away     moves the block, the 30 on that side; both hands lift for it
+    sheet high-left|high-right|away sets up the sheet with the gauge on it; both hands lift for it
+    sheet steeper|flatter           moves the book
     fingers DEGREES                 turns both hands in by so much
-    pinch WORD                      looks at the button with that word and pinches with the right hand
+    pinch left|right WORD...        looks at each button with that word and pinches with that hand
     look DEGREES                    looks that far down: 0 is level, 18 the panel and the hands, 45 the desk
     headset off|on
     other|back                      another app comes to the front, and KeyFit is opened again
@@ -20,6 +21,7 @@ KEYFIT_PRETEND_DEVICE names the simulator, KEYFIT_PRETEND_OUT the folder for the
 import json
 import os
 import pathlib
+import random
 import shutil
 import subprocess
 import sys
@@ -86,20 +88,28 @@ def main() -> None:
         case ("left" | "right") as side, [place]:
             room["hands"][side] = {
                 "desk": "desk",
-                "block": "block",
+                "sheet": "sheet",
                 "away": "air",
                 "down": "lap",
                 "restless": "restless",
                 "misread": "misread",
             }[place]
-        case "block", [("30-left" | "30-right" | "away") as side]:
-            room["thirty"] = None if side == "away" else side[3:]
+        case "sheet", [("high-left" | "high-right") as side]:
+            room["high"] = side.removeprefix("high-")
+            room["angle"] = round(room.get("angle", random.uniform(29, 45)) + random.uniform(-1.4, 1.4), 1)
+            room["hands"] = {"left": "air", "right": "air"}
+        case "sheet", [("steeper" | "flatter") as change]:
+            room["angle"] = round(room["angle"] + (9 if change == "steeper" else -9), 1)
+            room["hands"] = {"left": "air", "right": "air"}
+        case "sheet", ["away"]:
+            room["high"] = None
             room["hands"] = {"left": "air", "right": "air"}
         case "fingers", [degrees]:
             room["turnedIn"] = float(degrees)
-        case "pinch", [word]:
-            room["hands"]["right"] = "air"
-            room["pinch"], room["pinches"] = word, room["pinches"] + 1
+        case "pinch", [("left" | "right") as side, *words] if words:
+            room["hands"][side] = "air"
+            room["pinch"], room["pinches"] = words, room["pinches"] + 1
+            seconds = 1.0 + len(words)
         case "look", [degrees]:
             room["down"], seconds = float(degrees), 0.3
         case "back", []:

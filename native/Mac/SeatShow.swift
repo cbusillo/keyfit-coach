@@ -190,10 +190,12 @@ extension Station {
 
     /// Ten times a second at most, and only while it changes.
     fileprivate func showInHeadsets() async {
-        var last: SeatSetup?
+        var last: SeatSetup?, there: [String] = []
         while !Task.isCancelled {
-            if let now = seatSetup, now != last {
-                last = now
+            // One that has come back shows nothing until it is told again.
+            let here = headsets.map { "\($0.id)" }
+            if let now = seatSetup, now != last || here != there {
+                (last, there) = (now, here)
                 for row in headsets { row.link.send(.seat(now)) }
             }
             try? await Task.sleep(for: .milliseconds(100))

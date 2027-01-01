@@ -5,20 +5,21 @@ import RealityKit
 import SwiftUI
 import simd
 
-/// The simulator has no hands. This plays a person's: hands from a recording, laid on the desk or on a block as `room.json` in Documents says,
+/// The simulator has no hands. This plays a person's: hands from a recording, laid on the desk or on a leaned sheet as `room.json` in Documents says,
 /// and drawn, so a run that needs a person can be gone through without one. Nothing of it is in the headset's app.
 @MainActor
 final class PretendRoom {
     /// Written by native/scripts/pretend.py.
     struct Room: Codable, Equatable {
-        /// Per hand: "desk", "block", "air", "lap" (out of sight) or "restless".
+        /// Per hand: "desk", "sheet", "air", "lap" (out of sight) or "restless".
         var hands: [String: String]
-        /// "left" or "right": the side the 30 is on. nil while the block is away.
-        var thirty: String?
+        /// "left" or "right": the sheet's high side, and how far it leans. nil while it is away.
+        var high: String?
+        var angle: Double?
         /// Degrees each hand is turned in from straight ahead.
         var turnedIn: Double?
-        /// A button's words, pinched once for each new number.
-        var pinch: String?
+        /// The buttons' words, pinched one after the other for each new number.
+        var pinch: [String]?
         var pinches: Int?
         /// The headset is off.
         var off: Bool?
@@ -45,7 +46,8 @@ final class PretendRoom {
     private(set) var room = Room(hands: ["left": "air", "right": "air"])
     private var recording: Recording?
     private var joints: [HandSides.Side: [ModelEntity]] = [:]
-    private var block: Entity?
+    private var sheet: Entity?
+    private static let sheetWide: Float = 0.21
     private var shown: [HandSides.Side: (slope: Double, at: simd_double3)] = [:]
     private var frame = 0
     private let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -58,10 +60,10 @@ final class PretendRoom {
         while !Task.isCancelled {
             if frame % 5 == 0, let data = try? Data(contentsOf: folder.appendingPathComponent("room.json")), let new = try? JSONDecoder().decode(Room.self, from: data), new != room {
                 if (new.off ?? false) != (room.off ?? false) { worn(!(new.off ?? false)) }
-                if let words = new.pinch, new.pinches ?? 0 > pinches { pinched(words) }
+                if let words = new.pinch, new.pinches ?? 0 > pinches { words.forEach(pinched) }
                 pinches = new.pinches ?? 0
                 room = new
-                drawBlock()
+                drawSheet()
             }
             if room.paused != true { Self.ms += 20 }
             if room.paused != true, room.off != true { for side in HandSides.Side.allCases { move(side, into: inbox) } }
@@ -80,11 +82,12 @@ final class PretendRoom {
         guard let moments = side == .left ? recording?.left : recording?.right, !moments.isEmpty else { return }
         var goal = (slope: 0.0, at: simd_double3(out * 0.10, Self.desk, Self.ahead))
         switch place {
-        case "block":
-            let thirty = room.thirty == side.rawValue
-            goal = room.thirty == nil ? goal : (thirty ? 30 : 60, simd_double3(out * (thirty ? 0.03 : 0.075), Self.desk + 0.045, Self.ahead - 0.06))
-        case "air": // A hand held up sways a little.
-        goal = (20, simd_double3(out * 0.18 + 0.05 * sin(Double(frame) / 25), Self.desk + 0.06, Self.ahead))
+        case "sheet":
+            if let high = room.high, let angle = room.angle {
+                goal = (high == side.rawValue ? -angle : angle, simd_double3(0, Self.desk + Double(Self.sheetWide) / 2 * sin(angle * .pi / 180), Self.ahead - 0.06))
+            }
+        // A hand held up sways a little.
+        case "air": goal = (20, simd_double3(out * 0.18 + 0.05 * sin(Double(frame) / 25), Self.desk + 0.06, Self.ahead))
         // Lying right and read wrongly.
         case "misread": goal = (20, simd_double3(out * 0.05, Self.desk + 0.045, Self.ahead - 0.06))
         case "restless": goal = (12 * sin(Double(frame) / 12), simd_double3(out * 0.10, Self.desk + 0.02, Self.ahead + 0.02 * sin(Double(frame) / 9)))
@@ -135,31 +138,32 @@ final class PretendRoom {
     }
 
     /// The printed block, its near end toward the person.
-    private func drawBlock() {
-        block?.removeFromParent()
-        block = nil
-        guard let thirty = room.thirty else { return }
-        let ridge: Float = thirty == "left" ? 0.0475 : -0.0475
-        let near: Float = 0.06, far: Float = -0.09
-        let p: [simd_float3] = [[-0.095, 0, near], [0.095, 0, near], [ridge, 0.0823, near], [-0.095, 0, far], [0.095, 0, far], [ridge, 0.0823, far]]
-        let faces: [[Int]] = [[0, 1, 2], [4, 3, 5], [1, 4, 5], [1, 5, 2], [3, 0, 2], [3, 2, 5]]
-        var mesh = MeshDescriptor()
-        mesh.positions = .init(faces.flatMap { $0.map { p[$0] } })
-        mesh.normals = .init(faces.flatMap { face -> [simd_float3] in
-            let n = simd_normalize(simd_cross(p[face[1]] - p[face[0]], p[face[2]] - p[face[0]]))
-            return [n, n, n]
-        })
-        mesh.primitives = .triangles((0 ..< UInt32(faces.count * 3)).map { $0 })
-        guard let made = try? MeshResource.generate(from: [mesh]) else { return }
-        let body = ModelEntity(mesh: made, materials: [SimpleMaterial(color: .init(white: 0.8, alpha: 1), isMetallic: false)])
+    private func drawSheet() {
+        sheet?.removeFromParent()
+        sheet = nil
+        guard let high = room.high, let angle = room.angle else { return }
+        let low: Float = high == "left" ? 1 : -1, lean = Float(angle) * .pi / 180, half = Self.sheetWide / 2
+        let body = Entity()
         body.position = [0, Float(Self.desk), Float(Self.ahead) - 0.06]
-        for (words, x) in [("30", thirty == "left" ? Float(-0.035) : 0.012), ("60", thirty == "left" ? 0.045 : Float(-0.075))] {
-            let number = ModelEntity(mesh: .generateText(words, extrusionDepth: 0.001, font: .boldSystemFont(ofSize: words == "30" ? 0.03 : 0.022)), materials: [UnlitMaterial(color: .black)])
-            number.position = [x, 0.006, near + 0.001]
-            body.addChild(number)
+        let steel = ModelEntity(mesh: .generateBox(width: 2 * half, height: 0.002, depth: 0.19), materials: [SimpleMaterial(color: .init(white: 0.8, alpha: 1), isMetallic: false)])
+        steel.orientation = simd_quatf(angle: -low * lean, axis: [0, 0, 1])
+        steel.position.y = half * sin(lean)
+        body.addChild(steel)
+        let tall = 1.7 * half * sin(lean), book = ModelEntity(mesh: .generateBox(width: 0.05, height: tall, depth: 0.16), materials: [SimpleMaterial(color: .brown, isMetallic: false)])
+        book.position = [-low * (0.74 * half * cos(lean) + 0.03), tall / 2, 0]
+        body.addChild(book)
+        // Lying on the lower part of the sheet, until a hand takes its place.
+        if !room.hands.values.contains("sheet") {
+            let gauge = ModelEntity(mesh: .generateBox(width: 0.075, height: 0.012, depth: 0.045), materials: [SimpleMaterial(color: .black, isMetallic: false)])
+            gauge.position = [0, 0.007, 0.05]
+            let number = ModelEntity(mesh: .generateText(String(format: "%.1f°", angle), extrusionDepth: 0.0005, font: .boldSystemFont(ofSize: 0.022)), materials: [UnlitMaterial(color: .green)])
+            number.orientation = simd_quatf(angle: -.pi / 2, axis: [1, 0, 0])
+            number.position = [-0.03, 0.0065, 0.009]
+            gauge.addChild(number)
+            steel.addChild(gauge)
         }
         root.addChild(body)
-        block = body
+        sheet = body
     }
 }
 

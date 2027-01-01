@@ -31,10 +31,7 @@ extension Station {
         var sentences: [TypingTest.Sentence]
         var fingers: FingerReview.Result?
 
-        /// A whole test of that kind: a full one stopped after eight sentences is no short one.
-        func finished(short: Bool) -> Bool {
-            sentences.count == (short ? TypingTest.shortScored : TypingTest.scored) && sentences.allSatisfy { TypingTest.isShort($0.number) == short }
-        }
+        var isWhole: Bool { sentences.count == TypingTest.scored }
     }
 
     private static let typingView = "text box"
@@ -45,25 +42,25 @@ extension Station {
         return text.split(separator: "\n").compactMap { try? JSONDecoder().decode(Earlier.self, from: Data($0.utf8)) }
     }
 
-    /// The old keyboard's latest finished test: the speed to reach.
-    var logiSpeed: Double? { earlierTests.last { $0.keyboard == .logi && $0.view == Self.typingView && $0.finished(short: false) }?.wordsPerMinute }
+    /// Finished tests that compare with each other, oldest first.
+    private func speeds(_ keyboard: TypingTestSetup.Keyboard) -> [Double] {
+        earlierTests.filter { $0.keyboard == keyboard && $0.view == Self.typingView && $0.isWhole }.map(\.wordsPerMinute)
+    }
+
+    /// The old keyboard's speed, the one to reach.
+    var logiSpeed: Double? { TypingTest.middle(speeds(.logi)) }
 
     /// Letters the old keyboard's tests mostly saw another finger press.
     var oldKeyboardHabits: Set<String> { FingerReview.habits(earlierTests.filter { $0.keyboard == .logi }.compactMap(\.fingers)) }
 
     /// When each finished test in the present view was taken.
     func typingTestDays(_ keyboard: TypingTestSetup.Keyboard) -> [Date] {
-        earlierTests.filter { $0.keyboard == keyboard && $0.view == Self.typingView && $0.finished(short: false) }
+        earlierTests.filter { $0.keyboard == keyboard && $0.view == Self.typingView && $0.isWhole }
             .compactMap { $0.at.flatMap { ISO8601DateFormatter().date(from: $0) } }
     }
 
-    /// When each finished short test was taken.
-    func shortTestDays(_ keyboard: TypingTestSetup.Keyboard) -> [Date] {
-        earlierTests.filter { $0.keyboard == keyboard && $0.finished(short: true) }.compactMap { $0.at.flatMap { ISO8601DateFormatter().date(from: $0) } }
-    }
-
     /// keyfit://typing/start?keyboard=logi|split, typing/stop.
-    func startTypingTest(on keyboard: TypingTestSetup.Keyboard, short: Bool = false) {
+    func startTypingTest(on keyboard: TypingTestSetup.Keyboard) {
         guard !busy else { return }
         if keyboard == .split, lessonPosition("a") == nil || lessonPosition("Enter") == nil {
             notice = "The typing test needs the keyboard's keymap and drawing: is the keyboard plugged in, and the firmware folder set?"
@@ -80,7 +77,7 @@ extension Station {
         let ownsSession = recorder == nil
         startSession()
         var random = SystemRandomNumberGenerator()
-        let numbers = TypingTest.pick(earlier: earlierTests.flatMap { $0.sentences.map(\.number) }, short: short, using: &random)
+        let numbers = TypingTest.pick(earlier: earlierTests.flatMap { $0.sentences.map(\.number) }, using: &random)
         typingSetup = TypingTestSetup(keyboard: keyboard, session: recorder?.folder.lastPathComponent, ownsSession: ownsSession)
         typingRun = TypingTest.Run(numbers: numbers)
         recorder?.note("typingStart", ["keyboard": keyboard.rawValue, "sentences": numbers])
@@ -170,15 +167,11 @@ extension Station {
         refreshTypingHistory()
     }
 
-    /// Each keyboard's finished tests: the middle speed, and the range once there are several.
+    /// Each keyboard's speed and, once there are enough tests, the one before.
     func refreshTypingHistory() {
-        typingHistory = [false, true].flatMap { short in TypingTestSetup.Keyboard.allCases.map { (short, $0) } }.compactMap { short, keyboard in
-            let speeds = earlierTests.filter { $0.finished(short: short) && $0.view == Self.typingView && $0.keyboard == keyboard }.map(\.wordsPerMinute).sorted()
-            guard let first = speeds.first, let last = speeds.last else { return nil }
-            let name = (short ? "Short, " : "") + keyboard.name
-            return speeds.count == 1 ? String(format: "%@: %.0f WPM (1 test)", name, first)
-                : String(format: "%@: %.0f WPM (middle of %d tests, %.0f to %.0f)", name, speeds[speeds.count / 2], speeds.count, first, last)
-        }.joined(separator: ". ")
+        typingHistory = TypingTestSetup.Keyboard.allCases.compactMap { keyboard in
+            TypingTest.words(speeds(keyboard), chance: keyboard == .logi ? 9 : 4).map { "\(keyboard.name): \($0)" }
+        }.joined(separator: " ")
     }
 
     /// The words above the sentence while it is typed, and the result after.

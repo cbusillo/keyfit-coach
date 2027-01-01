@@ -50,13 +50,34 @@ What that rests on, and how far it reaches:
 | [Schorn and Knowlton 2021](https://pmc.ncbi.nlm.nih.gov/articles/PMC8476370/) | 83 people pressed U, I, O and P in repeating orders. Orders mixed together went slower at first and held better a day later than one order at a time | It measured speed. Mistakes a day later were no fewer either way |
 | [Czyż and others 2024](https://pmc.ncbi.nlm.nih.gov/articles/PMC11237090/) | 54 studies together: mixing helps what is kept, clearly in the laboratory | Outside it the gain was small and may be none. The studies differ widely |
 | [Verwey and others 2022](https://pmc.ncbi.nlm.nih.gov/articles/PMC9090686/) | The gain came with short orders of keys and little practice | With much practice it was gone |
-| [Hardwick and others 2019](https://doi.org/10.1038/s41562-019-0725-0), read in the abstract only | A practised response comes out when an answer is forced within about 0.3 to 0.6 seconds, before the right one is ready | Whether practising without hurry mends it |
+| [Hardwick and others 2019](https://baslaboratory.github.io/papers/Hardwick_2019_Habit.pdf) | A practised response comes out when an answer is forced within about 0.3 to 0.6 seconds, before the right one is ready | Whether practising without hurry mends it |
 
 None of them is about two neighboring fingers mixed up on a keyboard. This is the best guess from nearby work.
 
 **Learned** takes two things: three of the last four tries right and before the light, and a right first try on a later day. How well practice goes says little of what is kept ([Soderstrom and Bjork 2015](https://pubmed.ncbi.nlm.nih.gov/25910388/), read in the abstract only). That one later day is enough is KeyFit's own rule. The next stage opens on the first alone, so nobody waits a day.
 
 **A letter right alone and missed after the same letter in a word** is practised in pieces that grow, spread through the lesson. No clear answer from studies was found for that; it is kept for as long as it helps.
+
+## Which numbers are ours
+
+Checked December 29, 2026: of 94 rules, 13 have a source. The rest are judgment, good enough until something shows otherwise. A number not on this page and not in the first group is ours as well.
+
+**From a study or from the person's own recordings:** at most six lessons a day; mixed-up letters come at random; the typing test, its 15 sentences and how slips are counted ([Dhakal and others 2018](https://www.pokristensson.com/pubs/DhakalEtAlCHI2018.pdf)); elbow and wrist; how surely the ear has to be seen, and what counts as looking down.
+
+**Ours, and why they stand:**
+
+| Number | Why it stays |
+| --- | --- |
+| Each keyboard's full test once a week; the old one's on three days first | Fits studies of short reading tests, where every one to three weeks served about equally well. None is about typing |
+| The split keyboard is tested before the old one | So old habits are not warm. No study found |
+| Speed is the middle of the last three tests. It has moved once it is more than 9 words a minute from the three before on the Logi, 4 on the split keyboard | Two single Logi tests differ by up to about 9 by chance alone, worked out from this person's own sentences |
+| Lessons compare only with the same kind of sentences, in the same position | Easy sentences are quicker |
+| 60 minutes between lessons; six minutes each | Advice, and what fits a day |
+| 3 seconds before a light for mixed-up keys and a key's first try of the day | An old habit breaks through mostly at 0.3 to 0.6 seconds (Hardwick, above). That going slowly mends it is not shown |
+| A key goes well at three of its last four; nearly all sentences after 95% in three lessons | Strict enough to move on, and nothing stops being practised |
+| Letters are practised as mixed up once two of them are hit for each other 5 times. Then up to three together, each missed 3 times and 15% of the times it is wanted | No study found |
+| How a lesson's time is shared out | No study found |
+| The head reminder waits 3, then 10, then 30 seconds | Sooner may work better for posture, and costs typing |
 
 ## How a key's place is decided
 
@@ -70,7 +91,7 @@ None of them is about two neighboring fingers mixed up on a keyboard. This is th
 - All of it is in the headset: every step shown large, near the hands and never over them, and spoken there. No window in the way of the desk.
 - Nothing needs the Mac's keyboard or screen, and nothing on the Mac takes the focus.
 - It goes on by itself once a hand is held still. Where something has to be set up, there is a large Next to pinch, or "next" said aloud.
-- No number is read or typed. What has to be known is built into a thing he can lay a hand on, checked beforehand with the headset off.
+- No number is read or typed. What has to be known is built into a thing he can lay a hand on, checked beforehand with the headset off. One exception, his own choice on December 27: the leaned sheet, whose angle he reads from a gauge and enters by looking and pinching.
 - As few steps as can still pass or fail.
 
 ## Before asking anyone for a run

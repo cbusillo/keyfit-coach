@@ -216,6 +216,18 @@ public enum FingerReview {
         }
     }
 
+    /// What to think of before a lesson, for letters that keep going wrong: the finger where it was another one's, and the way where the finger was right
+    /// but went to the key beside. On straight columns the bottom row lies straight below; on an ordinary keyboard it lies half a key over, and the
+    /// finger still goes there.
+    public static func cues(for letters: [String], from reviews: [Result]) -> [String] {
+        letters.compactMap { letter in
+            let slips = reviews.flatMap { $0.slips ?? [] }.filter { $0.key.lowercased() == letter }
+            let place = slips.filter { $0.kind == .place }.map(\.times).reduce(0, +), other = slips.filter { $0.kind != .place }
+            if let meant = other.first?.meant.split(separator: " ").last, other.map(\.times).reduce(0, +) >= max(2, place) { return "\(letter.uppercased()) with the \(meant) finger" }
+            return place >= 2 && "zxcvbnm".contains(letter) ? "\(letter.uppercased()) straight down" : nil
+        }
+    }
+
     /// Keys mostly pressed with another finger than the one meant for them, over several reviews: on the old keyboard these are
     /// the habits a new one has to undo.
     public static func habits(_ results: [Result]) -> Set<String> {

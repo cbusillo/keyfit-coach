@@ -72,6 +72,8 @@ final class LinkStream<Incoming: Decodable & Sendable, Outgoing: Encodable & Sen
     var onUnreadable: ((String) -> Void)?
     private var lastUnreadable: String?
     private var ended = false
+    /// Reads no faster than this many bytes a second, to try out a slow link; nil reads as it comes.
+    var readsAtMost: Double?
 
     init(_ connection: NWConnection) {
         self.connection = connection
@@ -127,6 +129,8 @@ final class LinkStream<Incoming: Decodable & Sendable, Outgoing: Encodable & Sen
                 end("\(error)")
             } else if complete {
                 end("closed by the other side")
+            } else if let limit = readsAtMost, let count = data?.count, let queue = connection.queue {
+                queue.asyncAfter(deadline: .now() + Double(count) / limit) { [self] in if !ended { receive() } }
             } else {
                 receive()
             }
@@ -264,6 +268,9 @@ public final class MacLink: @unchecked Sendable {
     private let queue: DispatchQueue
     private var stream: LinkStream<DeviceMessage, MacMessage>?
     private var clock = ClockEstimator()
+    private var lag = LinkLag()
+    /// The last question that was answered, by when it was asked.
+    private var answeredMs = 0.0
     private let latestEstimate = NSLock()
     private var published: ClockEstimator.Estimate?
     private var running = false
@@ -323,6 +330,16 @@ public final class MacLink: @unchecked Sendable {
         queue.async { [self] in stream?.send(message) }
     }
 
+    /// Makes the link slow on purpose, in bytes a second; nil ends it. Kept over a connection started afresh.
+    public func slow(to limit: Double?) {
+        queue.async { [self] in
+            readsAtMost = limit
+            stream?.readsAtMost = limit
+        }
+    }
+
+    private var readsAtMost: Double?
+
     /// The current clock estimate, safe to read from any thread, the link's own queue included.
     public var estimate: ClockEstimator.Estimate? {
         latestEstimate.withLock { published }
@@ -335,6 +352,7 @@ public final class MacLink: @unchecked Sendable {
             connected = true
             failures = 0
             clock = ClockEstimator()
+            answeredMs = Link.nowMs()
             latestEstimate.withLock { published = nil }
             onConnection?(true, "connected")
             startPinging()
@@ -346,7 +364,10 @@ public final class MacLink: @unchecked Sendable {
                 let estimate = clock.estimate
                 latestEstimate.withLock { published = estimate }
                 if let estimate { onClock?(estimate) }
+                answeredMs = reply.macSentMs
+                if lag.add(roundTripMs: received - reply.macSentMs, ms: received) { return startAfresh() }
             }
+            if case let .picture(picture) = message { stream?.send(.pictureArrived(captureS: picture.captureS)) }
             onMessage?(message, received, latestEstimate.withLock { published })
         }
         next.onUnreadable = { [self] reason in onUnreadable?(reason) }
@@ -360,17 +381,29 @@ public final class MacLink: @unchecked Sendable {
             queue.asyncAfter(deadline: .now() + (hurried ? 0.3 : Self.retryAfter)) { [self] in connect() }
         }
         stream = next
+        next.readsAtMost = readsAtMost
         next.start(on: queue)
         queue.asyncAfter(deadline: .now() + (hurried ? 2 : Self.giveUpAfter)) { [self, weak next] in
             if let next, stream === next, !connected { next.cancel() }
         }
     }
 
+    /// What waits on the device goes with the old connection.
+    private func startAfresh() {
+        hurriedUntil = Date() + 5
+        stream?.cancel()
+    }
+
     private func startPinging() {
         pinging?.cancel()
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: Self.pingEvery)
-        timer.setEventHandler { [self] in stream?.send(.clock(macSentMs: Link.nowMs())) }
+        timer.setEventHandler { [self] in
+            let now = Link.nowMs()
+            // Answers that do not come at all say so as well.
+            if now - answeredMs > 5 * Self.pingEvery * 1000, lag.add(roundTripMs: now - answeredMs, ms: now) { return startAfresh() }
+            stream?.send(.clock(macSentMs: now))
+        }
         timer.resume()
         pinging = timer
     }

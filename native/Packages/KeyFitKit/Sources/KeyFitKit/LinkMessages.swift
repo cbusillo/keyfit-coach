@@ -50,8 +50,11 @@ public struct CameraPicture: Codable, Equatable, Sendable {
     public var wallMs: Double
     /// The hands found in this very frame, in the picture's own coordinates, so the drawing matches the picture.
     public var hands: [TrackedHand]?
+    /// How the camera is tipped up or down, in degrees; nil from a device that cannot tell.
+    public var tilt: Double?
 
-    public init(jpeg: Data, captureS: Double, wallMs: Double, hands: [TrackedHand]? = nil) {
+    public init(jpeg: Data, captureS: Double, wallMs: Double, hands: [TrackedHand]? = nil, tilt: Double? = nil) {
+        self.tilt = tilt
         self.jpeg = jpeg
         self.captureS = captureS
         self.wallMs = wallMs
@@ -162,6 +165,8 @@ public struct TutorScreen: Codable, Equatable, Sendable {
     public var leaning: Bool?
     /// What it is.
     public var seat: SeatFix?
+    /// The camera at the side cannot see how the person sits, so nothing shown would mean nothing.
+    public var seatUnseen: Bool?
     /// How far the back of the person's own chair leans, in degrees, so the figure sits in theirs.
     public var chair: Double?
     /// The lesson just finished can still be taken back; and it was stopped early, so whether it counts is asked.
@@ -280,6 +285,8 @@ public enum MacMessage: Codable, Equatable, Sendable {
     case clock(macSentMs: Double)
     /// Send live pictures (true) or stop (false). The device also stops when the Mac disconnects.
     case pictures(Bool)
+    /// This picture has arrived, so the next may be made.
+    case pictureArrived(captureS: Double)
     /// Measure regions and grids for the LED flicker test, or stop with nil.
     case watch(WatchRequest?)
     /// Track the buffered frames around a key press at full rate.

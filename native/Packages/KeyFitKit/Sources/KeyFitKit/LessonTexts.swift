@@ -15,6 +15,12 @@ extension Lessons {
         "when", "will", "win", "window", "woman", "wonder", "wrong", "young",
     ]
 
+    /// Words with a mark inside.
+    static let markedWords = [
+        "and/or", "he/she", "his/her", "yes/no", "on/off", "in/out", "day/night", "this/that", "one/two", "big/small", "black/white", "open/close", "men/women",
+        "don't", "it's", "can't", "I'm", "that's", "let's", "we're", "you're", "isn't", "didn't", "won't", "there's", "I've", "couldn't", "what's",
+    ]
+
     /// Sentences of the first two letter rows and Space alone.
     static let firstRowsSentences = [
         "we had a good look at the old house", "the dog follows us to the lake", "all of these are for your sister", "just tell her that it is the last day",

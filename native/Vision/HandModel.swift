@@ -9,7 +9,7 @@ import os
 /// Runs ARKit hand tracking while the immersive space is open and sends every hand update to the Mac as a frame.
 @MainActor @Observable
 final class HandModel {
-    static let spaceID = "hands", windowID = "main"
+    static let spaceID = "hands"
 
     /// The Mac's (or the button's) wish; the window opens or closes the space to match. It outlives the space, which
     /// the system closes when the headset comes off.
@@ -19,7 +19,7 @@ final class HandModel {
     /// Changes whenever the space should be opened or closed again.
     private(set) var spaceRequest = 0
     private(set) var spaceOpen = false
-    @ObservationIgnored private(set) var windowInFront = false
+    @ObservationIgnored private var windowInFront = false
     /// The system has said that the space is open; what is in it can appear before that, and even when it then fails.
     var spaceStands = false
     @ObservationIgnored private var asking: Task<Void, Never>?
@@ -49,8 +49,6 @@ final class HandModel {
     private var power = DevicePower()
     /// The check against the printed block, while it runs.
     var slopeCheck: SlopeCheckRunner?
-    /// The check is over and nothing should take its place: KeyFit goes away, as when its window is closed.
-    private(set) var leavesQuietly = false
     @ObservationIgnored let inbox = HandInbox()
     #if targetEnvironment(simulator)
     @ObservationIgnored let pretend = PretendRoom()
@@ -61,10 +59,7 @@ final class HandModel {
     init(arguments: [String] = ProcessInfo.processInfo.arguments) {
         // Tracking starts at launch unless told otherwise, so nothing on the headset needs a tap.
         wantsTracking = !arguments.contains("-noautostart")
-        if arguments.contains("-slopecheck") { slopeCheck = SlopeCheckRunner(inbox: inbox) { [weak self] atTheEnd in
-            self?.leavesQuietly = atTheEnd
-            self?.slopeCheck = nil
-        } }
+        if arguments.contains("-slopecheck") { slopeCheck = SlopeCheckRunner(inbox: inbox) { [weak self] in self?.slopeCheck = nil } }
         Task { await readAuthorization() }
         report("launch")
         reportTracking()
@@ -182,6 +177,9 @@ final class HandModel {
                 case "Start" where runner.check == nil: runner.start()
                 case "Next" where runner.check?.offersNext == true: runner.next()
                 case "Stop", "Close": runner.close()
+                case "Done": runner.enter()
+                case "Change": runner.change()
+                case let key where SlopeCheck.Entry.keys.contains(key): runner.press(key)
                 default: break
                 }
             }, worn: { worn in

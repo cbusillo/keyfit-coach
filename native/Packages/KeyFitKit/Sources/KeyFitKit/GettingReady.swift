@@ -55,12 +55,12 @@ extension Activity {
     /// The headset sees the hands and shows the words, and the iPhone above sees them too: most things only gain from them.
     public func need(_ device: GettingReady.Device) -> GettingReady.Need {
         switch (self, device) {
-        case (.logiTest, .keyboard), (.shortLogi, .keyboard), (.arrowsLogi, .keyboard): .no
+        case (.logiTest, .keyboard), (.arrowsLogi, .keyboard): .no
         case (_, .keyboard): .must
         case (.wristCheck, _): .must
         case (_, .headset): .helps
         // From above it tells the fingers apart when no headset is worn.
-        case (.lesson, .phone), (.splitTest, .phone), (.shortSplit, .phone), (.arrows, .phone): .helps
+        case (.lesson, .phone), (.splitTest, .phone), (.arrows, .phone): .helps
         case (_, .phone): .no
         }
     }
