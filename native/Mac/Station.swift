@@ -34,6 +34,7 @@ final class DeviceRow: @MainActor Identifiable {
     @ObservationIgnored var askingLock = false
     /// When it was taken, in Mac time.
     var pictureMacMs: Double?
+    @ObservationIgnored var pictureTilt: Double?
     /// The hands it has just seen, kept off the main thread. Read when something is drawn or judged, never watched.
     @ObservationIgnored let recent = RecentHands()
     var hands: [TrackedHand] { recent.hands }
@@ -207,10 +208,6 @@ final class Station {
         guard blanksKnown, let run = lessonRun else { return [] }
         return Lessons.knownLetters(run.items, progress: run.progress).subtracting(targets)
     }
-    /// When a lesson's keys light up. The rule by each key's own time is a trial.
-    var lessonLight = Station.stored.string(forKey: "lessonLight").flatMap(Lessons.LightRule.init) ?? .growing {
-        didSet { Self.stored.set(lessonLight.rawValue, forKey: "lessonLight") }
-    }
     var lessonStageNames: [String] = []
     /// The level line and streak for the lesson panel and the headset line.
     var lessonLevel = ""
@@ -289,6 +286,8 @@ final class Station {
     /// Where the near hand was when a step that needs it on the keys was right.
     @ObservationIgnored var seatHand: [Double]?
     var leanCue: Bool?
+    /// The side camera has not been able to judge for a while.
+    var seatUnseen = false
     /// What to put right before a lesson, while it waits.
     var setupFix: SetupCheck.Fix?
     /// The device whose camera stands elsewhere than at the last lesson, and each one's last picture.
@@ -296,6 +295,10 @@ final class Station {
     /// When each camera app was last opened again by itself.
     @ObservationIgnored var reopenedMs: [String: Double] = [:]
     @ObservationIgnored var seatTally: SeatSteps.Tally?
+    @ObservationIgnored let replaying = Replay()
+    @ObservationIgnored var roomTally: RoomView.Tally?
+    @ObservationIgnored var roomBusy = false
+    @ObservationIgnored var roomLookMs = 0.0
     @ObservationIgnored var looksDown = LooksDown()
     /// One for each device.
     @ObservationIgnored var stillsTasks: [String: Task<Void, Never>] = [:]
@@ -308,6 +311,8 @@ final class Station {
     @ObservationIgnored var wristRun: WristPoseRun?
     /// The hold test while it runs (HoldTestRunner.swift), its last result, and how far the wrist moved in each try.
     var holdRun: HoldTest.Run?
+    var flickRun: BallFlicks?
+    @ObservationIgnored var flickTask: Task<Void, Never>?
     var holdResult = ""
     /// Learning the arrows while it runs (ArrowLearner.swift), its keys, whether Space is held, and the run whose comfort is asked about.
     var arrowRun: ArrowLearning.Run?
@@ -329,7 +334,7 @@ final class Station {
         (thumbRun.map { $0.phase != .done } ?? false) || lessonRun != nil || holdRun != nil || arrowRun?.keyboard == .split || finishing || introPrompt != nil || seatPrompt != nil || typingSetup?.keyboard == .split
     }
     /// Something is running that no other drill or test may interrupt.
-    var busy: Bool { drilling || arrowRun != nil || typingRun != nil || wristTask != nil || introPrompt != nil || preparing || settingAside || seatPrompt != nil }
+    var busy: Bool { drilling || flickRun != nil || arrowRun != nil || typingRun != nil || wristTask != nil || introPrompt != nil || preparing || settingAside || seatPrompt != nil }
     var targetColors: [String: UInt32] = [:] {
         didSet { updateLEDs() }
     }
@@ -551,7 +556,8 @@ final class Station {
                 // Holding ; scrolls with the right ball: always meant, and not the ball on trial.
                 if let hold = lessonPosition(";"), pressedKeys.contains(hold) || macTime(boardMs: boardMs, receivedMacMs: macMs) - scrollKeyUpMs < 100 { break }
                 countScrolls { $0.scrolled(ms: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
-            case let .move(side, _, _, boardMs):
+            case let .move(side, x, y, boardMs):
+                if side == .left { flickRun?.moved(x: x, y: y, ms: macTime(boardMs: boardMs, receivedMacMs: macMs)) }
                 thumbBall(side: side, at: macTime(boardMs: boardMs, receivedMacMs: macMs))
             default:
                 break
@@ -597,13 +603,15 @@ final class Station {
 
     private func add(_ key: LinkKey, wanted: CaptureSettings) {
         let row = DeviceRow(key: key, wanted: wanted)
-        let recording = recording, recent = row.recent, wrists = wristsWanted
+        let recording = recording, replaying = replaying, recent = row.recent, wrists = wristsWanted
         let name = key.name
         row.link.onMessage = { [weak row] message, received, clock in
-            recording.current?.record(message, from: name, receivedMacMs: received, offsetMs: clock?.offsetMs)
+            // A clock that is unsure would put a hand at the wrong key, so nothing is placed by it.
+            let offsetMs = clock.flatMap { $0.isSure ? $0.offsetMs : nil }
+            recording.current?.record(message, from: name, receivedMacMs: received, offsetMs: offsetMs)
             switch message {
             case let .frame(frame):
-                recent.add(frame, offsetMs: clock?.offsetMs)
+                recent.add(frame, offsetMs: offsetMs)
                 if recent.takeWrongWayUp() { Task { @MainActor [weak row, weak self] in row.map { self?.turnView($0) } } }
                 if frame.hands?.first?.forearm != nil, wrists.wanted { Task { @MainActor [weak self] in self?.followWrists(frame) } }
             case let .grid(grid):
@@ -614,7 +622,8 @@ final class Station {
                 Task { @MainActor [weak self] in
                     if self?.ledWatch?.device == name { self?.ledWatch?.take(sample) }
                 }
-            case let .picture(picture):
+            case let .picture(taken):
+                let picture = replaying.stand(in: taken, for: name)
                 let delay = clock.map { received - (picture.wallMs - $0.offsetMs) }
                 Task { @MainActor [weak row, weak self] in
                     // Set together, so the joints drawn are the ones in this very picture.
@@ -634,6 +643,7 @@ final class Station {
                     row?.picture = picture.jpeg
                     row?.pictureMacMs = delay.map { received - $0 }
                     row?.pictureHands = picture.hands ?? []
+                    row?.pictureTilt = picture.tilt
                     row?.pictureDelayMs = delay
                     if let row { self?.lookForDoubt(row) }
                 }
@@ -685,10 +695,7 @@ final class Station {
         settings.dimScreen = !camerasShown
         // From above, a still hand scored just under the usual pick-up limit and went unseen for a minute and a half, though it
         // was then tracked without a break. A region taken for a hand by mistake still has to pass the landmark model.
-        settings.tall = row.role == .above
         settings.turned = row.role == .above && turnedCameras.contains(row.id)
-        // Handed the camera's own 1920 by 1440 frame, the hand tracker never answered, on the iPhone; a copy of it, as large, it takes.
-        if settings.tall { settings.trackWidth = settings.trackWidth ?? 1920 }
         if row.role == .above { settings.pickUp = min(settings.pickUp, 0.4) }
         row.link.send(.start(settings))
         recorder?.note("start", ["device": row.key.name, "settings": Self.describe(settings)])
@@ -902,7 +909,12 @@ final class Station {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let query = Dictionary(items.compactMap { item in item.value.map { (item.name, $0) } }, uniquingKeysWith: { $1 })
         let targets = rows.filter { row in query["device"].map { $0 == "all" || $0 == row.key.name } ?? true }
-        switch (url.host() ?? "") + url.path() {
+        let command = (url.host() ?? "") + url.path()
+        // Any app, and a web page, can send a link. What writes camera pictures, stands in for the person or slows a device is for trials only.
+        if command.hasPrefix("debug/") || ["stills", "link/slow"].contains(command), !UserDefaults.standard.bool(forKey: "allowsTrials") {
+            return notice = "\(command) is for trials: defaults write com.shinycomputers.keyfit allowsTrials -bool YES"
+        }
+        switch command {
         case "settings":
             // keyfit://settings?sessions=<folder>&firmware=<keyfit-coach checkout>: stored, and used from now on.
             if let folder = query["sessions"] { sessionsRoot = URL(fileURLWithPath: folder, isDirectory: true) }
@@ -961,6 +973,8 @@ final class Station {
             makeSheets(query["session"], show: false)
         case "posture/show":
             showSeat()
+        case "posture/room":
+            trustsRoom = query["trust"] == "1"
         case "posture/confirm":
             seatGuide?.confirm()
         case "posture/skip":
@@ -980,13 +994,12 @@ final class Station {
         case "lesson/blanks":
             // keyfit://lesson/blanks?on=1, or 0: leave known letters blank on the picture until their light comes.
             if let on = query["on"], lessonRun == nil { blanksKnown = on == "1" }
-        case "lesson/light":
-            // keyfit://lesson/light?rule=own, or growing: when keys light up, from the next lesson on.
-            if let rule = query["rule"].flatMap(Lessons.LightRule.init), lessonRun == nil { lessonLight = rule }
         case "begin":
             begin(query["activity"].flatMap(Activity.init))
         case "halt":
             halt()
+        case "flicks/start":
+            startFlicks(rehearsal: query["rehearsal"] == "1")
         case "hold/start":
             begin(query["question"] == "command" ? .compareCommand : .compareShift)
         case "hold/stop":
@@ -1029,6 +1042,16 @@ final class Station {
             showsPostureCue = query["on"] == "1"
         case "stills/stop":
             stillsTasks.values.forEach { $0.cancel() }
+        case "debug/replay":
+            // keyfit://debug/replay?device=iPad&folder=<saved pictures>: they stand in for the live ones, to see what KeyFit makes of them.
+            // Without a folder it ends.
+            replaying.play(query["folder"].map { URL(fileURLWithPath: $0) }, as: query["device"] ?? "")
+        case "debug/tap":
+            // The tap on F that begins an activity, for a trial with nobody there.
+            if introPrompt != nil, let home = lessonPosition("F") { drillTap = (home, Self.nowMs) }
+        case "link/slow":
+            // keyfit://link/slow?device=iPhone&bytes=300000, or without bytes to end it.
+            for row in targets { row.link.slow(to: query["bytes"].flatMap(Double.init)) }
         case "debug/picture":
             // One picture and the hands found in it, written to the given folder for an alignment check; the caller
             // deletes them right after. Never part of a session.
@@ -1106,7 +1129,7 @@ final class Station {
     /// `status.json` in the sessions folder: each device's status line, so an agent can read what the window shows.
     func writeStatus() {
         let devices: [[String: Any]] = rows.map { row in
-            var fields: [String: Any] = ["name": row.key.name, "status": row.status, "connected": row.connected]
+            var fields: [String: Any] = ["name": row.key.name, "status": row.status, "connected": row.connected, "tilt": row.pictureTilt ?? NSNull()]
             if let clock = row.clock { fields["clockErrorMs"] = clock.errorMs }
             if let camera = row.camera { fields["running"] = camera.running }
             fields["hands"] = row.hands.map { hand -> String in

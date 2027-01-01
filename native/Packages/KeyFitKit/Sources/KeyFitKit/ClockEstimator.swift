@@ -8,6 +8,10 @@ public struct ClockEstimator: Sendable {
         public var offsetMs: Double
         /// The offset is right to within this many milliseconds: half the round trip it came from.
         public var errorMs: Double
+
+        /// Good enough to say which hand was where at a key press. Far behind, an iPhone's clock was nine seconds unsure.
+        public var isSure: Bool { errorMs <= Self.sureMs }
+        static let sureMs = 50.0
     }
 
     private struct Sample {

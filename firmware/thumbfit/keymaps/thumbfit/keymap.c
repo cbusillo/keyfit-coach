@@ -110,6 +110,10 @@ static bool left_scrolls = false;
 // A thumb coming off a key can brush the ball, so it is not listened to for this long after one.
 #define LEFT_QUIET_AFTER_KEY_MS 300
 static uint32_t last_key = 0;
+// A roll scrolls once it has gone this far without a pause, about 3 mm, and then from its beginning. In 12 lessons
+// a resting thumb left the ball 142 counts away at most, and one of 49 touches went past this on its way; flicks went 281 and more.
+#define LEFT_START_COUNTS 180.0f
+#define LEFT_PAUSE_MS 150
 static float    move_x = 0, move_y = 0;
 static float scroll_h = 0, scroll_v = 0, left_v = 0, snipe_x = 0, snipe_y = 0;
 // Ball motion and wheel steps since the last console line, for the coach (see "console lines" below).
@@ -154,6 +158,28 @@ static bool holds_still(float x, float y) {
     return !dragging;
 }
 
+static float    left_roll_x = 0, left_roll_y = 0;
+static bool     left_rolling = false;
+static uint32_t left_last_moved = 0;
+
+// Whether the left ball's movement is a roll by now. The report that makes it one stands for all of it so far.
+static bool left_roll_starts(float *x, float *y) {
+    if (*x == 0 && *y == 0) return left_rolling;
+    if (timer_elapsed32(left_last_moved) > LEFT_PAUSE_MS) {
+        left_roll_x = left_roll_y = 0;
+        left_rolling = false;
+    }
+    left_last_moved = timer_read32();
+    if (left_rolling) return true;
+    left_roll_x += *x;
+    left_roll_y += *y;
+    if (hypotf(left_roll_x, left_roll_y) < LEFT_START_COUNTS) return false;
+    left_rolling = true;
+    *x = left_roll_x;
+    *y = left_roll_y;
+    return true;
+}
+
 report_mouse_t pointing_device_task_combined_user(report_mouse_t left, report_mouse_t right) {
     float lx, ly, rx, ry;
     rotate(LEFT_BALL_ANGLE, left.x, left.y, &lx, &ly);
@@ -166,11 +192,12 @@ report_mouse_t pointing_device_task_combined_user(report_mouse_t left, report_mo
     // tabs. Its motion reaches the console either way, so the coach can see the thumb rest on it.
     left = (report_mouse_t){0};
     if (left_scrolls && timer_elapsed32(last_key) >= LEFT_QUIET_AFTER_KEY_MS) {
-        if (fabsf(lx) <= 2.0f * fabsf(ly)) left_v += -ly * scroll_pct / 100.0f / SCROLL_DIVISOR;
+        if (left_roll_starts(&lx, &ly) && fabsf(lx) <= 2.0f * fabsf(ly)) left_v += -ly * scroll_pct / 100.0f / SCROLL_DIVISOR;
         left.v = (int8_t)left_v;
         left_v -= left.v;
     } else {
-        left_v = 0;
+        left_v = left_roll_x = left_roll_y = 0;
+        left_rolling = false;
     }
     bool still = holds_still(rx, ry);
     if (drag_scroll) {

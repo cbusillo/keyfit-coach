@@ -26,7 +26,7 @@ extension Lessons {
         public init(moves: [Move] = [], keys: [String] = [], mixup: Mixup? = nil) { (self.moves, self.keys, self.mixup) = (moves, keys, mixup) }
     }
 
-    /// Two letters taken for each other, such as I and O: how often one was hit for the other, of the times either was wanted.
+    /// Letters taken for others, such as I for O: practised together, or which one comes next could be guessed.
     public struct Mixup: Equatable, Sendable {
         /// The letters, the one more often missed first.
         public var letters: [String]
@@ -39,6 +39,8 @@ extension Lessons {
 
     /// Judgement: this often between the two, and this share of the times the first was wanted.
     static let mixedUp = (times: 5, share: 0.15)
+    /// Up to this many letters are practised together: those missed this often, and at least the share above. What is hit for them is not drilled for that.
+    static let mixedAtOnce = 3, mixedMissed = 3
 
     static func mixup(_ tries: [Trial], items: [Item]) -> Mixup? {
         let letters = Dictionary(items.filter { $0.word == nil && $0.prompt.count == 1 && $0.prompt.first!.isLetter }.map { ($0.keys[0], $0.prompt.lowercased()) }, uniquingKeysWith: { first, _ in first })
@@ -58,15 +60,24 @@ extension Lessons {
                 worst = (a, b, times + back)
             }
         }
-        return worst.map { Mixup(letters: [$0.a, $0.b]) }
+        guard let worst else { return nil }
+        var missed: [(letter: String, share: Double)] = []
+        for (letter, others) in hit {
+            let times = others.values.reduce(0, +), share = Double(times) / Double(max(wanted[letter] ?? 0, times))
+            if times >= mixedMissed, share >= mixedUp.share { missed.append((letter, share)) }
+        }
+        missed.sort { $0.share == $1.share ? $0.letter < $1.letter : $0.share > $1.share }
+        // One alone needs the other beside it.
+        return Mixup(letters: missed.count > 1 ? missed.prefix(mixedAtOnce).map(\.letter) : [worst.a, worst.b])
     }
 
     /// Judgement: a move is worked on once missed this often and at least this share of the time; a single letter once missed twice, or this much slower than most.
     static let moveMissed = (times: 3, share: 0.2), keyMissed = 2, keySlow = 1.2
     static let movesAtOnce = 2, keysAtOnce = 5
 
-    /// `trials` are those of the latest lessons, `items` what is open.
-    public static func focus(_ trials: [Trial], items: [Item]) -> Focus {
+    /// `trials` are those of the latest two lessons, `items` what is open. `lately`: those of a few more, since letters taken for each other come up
+    /// too seldom to be told from two.
+    public static func focus(_ trials: [Trial], items: [Item], lately: [Trial]? = nil) -> Focus {
         let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
         let tries = trials.filter { $0.taught != true }
         var keys: [String: (tries: Int, missed: Int, ms: [Double])] = [:]
@@ -115,7 +126,7 @@ extension Lessons {
         }
         need.sort { $0.much == $1.much ? $0.id < $1.id : $0.much > $1.much }
         let worst = moves.sorted { $0.missed == $1.missed ? $0.pair < $1.pair : $0.missed > $1.missed }
-        guard var mixup = mixup(tries, items: items) else { return Focus(moves: Array(worst.prefix(movesAtOnce)), keys: need.prefix(keysAtOnce).map(\.id)) }
+        guard var mixup = mixup(lately?.filter { $0.taught != true } ?? tries, items: items) else { return Focus(moves: Array(worst.prefix(movesAtOnce)), keys: need.prefix(keysAtOnce).map(\.id)) }
         // What is missed on the way to either letter is the mix-up again.
         let own = worst.filter { mixup.letters.contains(String($0.pair.suffix(1))) }
         (mixup.piece, mixup.word) = (own.first?.pair, own.first?.word)
@@ -132,7 +143,7 @@ extension Lessons {
 
     static let piecePrefix = "piece "
 
-    /// What is asked for two mixed-up letters over a lesson, to be drawn from at random: each alone, many different words with either, and a little of
+    /// What is asked for mixed-up letters over a lesson, to be drawn from at random: each alone, many different words with any of them, and a little of
     /// the piece and word they were missed in.
     static func deck(_ mixup: Mixup, items: [Item]) -> [Item] {
         let keys = Dictionary(items.filter { $0.word == nil && $0.prompt.count == 1 }.map { (Character($0.prompt.lowercased()), $0.keys[0]) }, uniquingKeysWith: { first, _ in first })
@@ -141,14 +152,15 @@ extension Lessons {
             let places = text.compactMap { keys[$0] }
             return places.count == text.count ? Item(id: (whole ? "word " : piecePrefix) + text, prompt: text, keys: places + (whole ? space : []), word: text) : nil
         }
-        let alone = items.filter { $0.word == nil && mixup.letters.contains($0.prompt.lowercased()) }.flatMap { Array(repeating: $0, count: 9) }
-        // As many words for the one as for the other, and those with both.
-        let words = commonWords.filter { $0 != mixup.word }.compactMap { item($0, whole: true) }, first = Character(mixup.letters[0]), second = Character(mixup.letters[1])
-        let mixed = words.filter { $0.prompt.contains(first) && $0.prompt.contains(second) }
-        let ones = words.filter { $0.prompt.contains(first) && !$0.prompt.contains(second) }, others = words.filter { $0.prompt.contains(second) && !$0.prompt.contains(first) }
-        let each = min(12, ones.count, others.count)
+        let alone = items.filter { $0.word == nil && mixup.letters.contains($0.prompt.lowercased()) }.flatMap { Array(repeating: $0, count: 18 / mixup.letters.count) }
+        // As many words for the one as for the other, and those with more than one of them.
+        let known = items.compactMap { $0.id.hasPrefix("word ") ? $0.word : nil }.filter { !commonWords.contains($0) && $0.allSatisfy(\.isLetter) && $0 == $0.lowercased() }
+        let words = (commonWords + known).filter { $0 != mixup.word }.compactMap { item($0, whole: true) }, letters = mixup.letters.map { Character($0) }
+        func holds(_ word: Item) -> [Character] { letters.filter { word.prompt.contains($0) } }
+        let mixed = words.filter { holds($0).count > 1 }, own = letters.map { letter in words.filter { holds($0) == [letter] } }
+        let each = min(24 / letters.count, own.map(\.count).min() ?? 0)
         func spread(_ from: [Item]) -> [Item] { each == 0 ? [] : (0 ..< each).map { from[$0 * from.count / each] } }
-        return alone + mixed.prefix(4) + spread(ones) + spread(others)
+        return alone + mixed.prefix(4) + own.flatMap(spread)
             + (mixup.piece.flatMap { item($0, whole: false) }.map { Array(repeating: $0, count: 3) } ?? []) + (mixup.word.flatMap { item($0, whole: true) }.map { [$0, $0] } ?? [])
     }
 

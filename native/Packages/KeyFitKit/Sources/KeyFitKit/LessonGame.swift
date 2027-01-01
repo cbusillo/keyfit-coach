@@ -12,6 +12,14 @@ extension Lessons {
         public var accuracy: Double
         /// The share right within sentences; nil in a lesson without enough of them.
         public var sentences: Double?
+        public var standing: Bool?
+        /// The sentences were ordinary ones, with capitals and marks. Those of the first two rows are easier.
+        public var everyday: Bool?
+
+        /// Only like stands beside like: the same kind of sentences, and standing beside standing.
+        func compares(with other: Speed) -> Bool {
+            (sentences == nil) == (other.sentences == nil) && (everyday == true) == (other.everyday == true) && (standing == true) == (other.standing == true)
+        }
 
         public init(session: String?, endedMs: Double, wpm: Double?, accuracy: Double) {
             self.session = session
@@ -41,6 +49,14 @@ extension Lessons {
     public static func sentenceAccuracy(_ trials: [Trial]) -> Double? {
         let sentences = trials.filter { $0.item.hasPrefix("sentence ") }
         return sentences.compactMap(\.pressed?.count).reduce(0, +) >= 50 ? accuracy(sentences) : nil
+    }
+
+    static let newFor = 3
+
+    /// Whether the sentences typed were ordinary ones; nil without any.
+    public static func everyday(_ trials: [Trial]) -> Bool? {
+        let typed = trials.filter { $0.item.hasPrefix("sentence ") }.map { String($0.item.dropFirst(9)) }
+        return typed.isEmpty ? nil : typed.count { firstRowsSentences.contains($0) } * 2 < typed.count
     }
 
     /// Of everything typed, the share that was right. nil before anything was.
@@ -129,15 +145,29 @@ extension Lessons {
         public var goal: Double?
         public var missedMost: [String]
         public var details: [String]
+        /// Why the graph has begun again.
+        public var newLine: String?
         /// The share of the time the head was over the shoulder, and in the lesson before; nil when it could not be told.
         public var headOver: Double?
         public var headOverBefore: Double?
+        /// The camera at the side could not see how they sat.
+        public var postureUnseen: Bool?
         /// The ear was behind hair, so nothing is said of the head.
         public var hidEar: Bool?
+        /// Suggested once, after several lessons in one position.
+        public var position: String?
         /// How often the head went down to the keys; nil when it could not be told.
         public var lookedDown: Int?
         /// The wrong finger used most, in a few words; nil when there was none to speak of, or it could not be told.
         public var wrongFinger: String?
+    }
+
+    /// After every third lesson in a row in the same position on one day. Not between, so it is said and then left alone.
+    public static func otherPosition(_ speeds: [Speed], calendar: Calendar = .current) -> String? {
+        guard let last = speeds.last, let standing = last.standing else { return nil }
+        func day(_ speed: Speed) -> Date { calendar.startOfDay(for: Date(timeIntervalSince1970: speed.endedMs / 1000)) }
+        let row = speeds.reversed().prefix { $0.standing == standing && day($0) == day(last) }.count
+        return row > 0 && row % 3 == 0 ? "Try the next one \(standing ? "sitting" : "standing")" : nil
     }
 
     public static func result(_ trials: [Trial], speeds: [Speed], goal: Double?, newBests: [(id: String, ms: Double)],
@@ -151,7 +181,11 @@ extension Lessons {
         let bests = Set(newBests.map(\.id)).count
         if bests > 0 { details.append("New bests: \(bests)") }
         if speeds.last?.wpm != nil { details.append(speeds.last?.sentences == nil ? "WPM here is from single words, each from its first letter to its space. The Logi's is from whole sentences." : "WPM is from the sentences.") }
-        return Result(speeds: speeds, goal: goal, missedMost: missedMost(trials), details: details)
+        let alike = speeds.last.map { last in speeds.filter { $0.compares(with: last) } } ?? []
+        var result = Result(speeds: alike, goal: goal, missedMost: missedMost(trials), details: details)
+        // A new line in the graph would else look like everything before it had been lost.
+        if speeds.last?.everyday == true, alike.count <= newFor, speeds.contains(where: { $0.everyday != true }) { result.newLine = "New graph: ordinary sentences" }
+        return result
     }
 }
 

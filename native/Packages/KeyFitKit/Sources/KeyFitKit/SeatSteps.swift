@@ -11,6 +11,8 @@ public struct SeatLesson: Codable, Equatable, Sendable {
     public var looks: Int
     /// When it ended, as it is written in the file; nil in lessons from before it was read.
     public var at: String?
+    /// Standing is another position, with steps of its own.
+    public var standing: Bool?
 
     public init(off: [String: Double], headOver: Double, wentBack: Bool, looks: Int, at: String? = nil) {
         (self.off, self.headOver, self.wentBack, self.looks, self.at) = (off, headOver, wentBack, looks, at)

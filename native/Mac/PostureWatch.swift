@@ -42,19 +42,23 @@ extension Station {
         return row.moved ? [:] : row.body.flatMap { SeatLook($0, camera: role) }.flatMap { seatJudge?.off($0) } ?? [:]
     }
 
+    private static let unseenAfterMs = 8000.0
     private static let seatLessonsFile = "posture-lessons.jsonl"
     /// How the lessons so far went, oldest first.
     var seatLessons: [SeatLesson] {
         ((try? String(contentsOf: sessionsRoot.appendingPathComponent(Self.seatLessonsFile), encoding: .utf8)) ?? "").split(separator: "\n")
             .compactMap { try? JSONDecoder().decode(SeatLesson.self, from: Data($0.utf8)) }
+            .map { var lesson = $0; if !trustsRoom { lesson.standing = nil }; return lesson }
     }
 
     /// A lesson counted: this one's posture, and the one before it to compare with.
     func endSeatLesson(counts: Bool) -> (now: Double, before: Double?)? {
         guard showsPostureCue, let lesson = seatTally?.lesson else { return nil }
-        let before = seatLessons.last?.headOver
-        if counts, let data = try? JSONEncoder().encode(lesson), var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+        let standing = standsNow, before = seatLessons.last { ($0.standing == true) == (standing == true) }?.headOver
+        // Which position it was has to be known once that is told apart at all.
+        if counts, !trustsRoom || standing != nil, let data = try? JSONEncoder().encode(lesson), var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             fields["lesson"] = lessonID
+            if let standing { fields["standing"] = standing }
             fields["at"] = ISO8601DateFormatter().string(from: Date())
             append(fields, to: Self.seatLessonsFile)
         }
@@ -74,10 +78,13 @@ extension Station {
             seatMarks = nil
             seatShown = nil
             leanCue = nil
+            seatUnseen = false
             setupFix = nil
         }
-        var setup = SetupCheck(camera: role), placeChecked = false, seenMs = 0.0, hairMs: Double?
+        var setup = SetupCheck(camera: role), placeChecked = false, seenMs = 0.0, judgedMs = 0.0, hairMs: Double?
+        startRoom()
         while !Task.isCancelled {
+            lookAtRoom(row)
             // While a lesson waits for its first tap: one thing to put right, gone as soon as it is.
             if introPrompt != nil {
                 if let taken = row.pictureMacMs, taken > lastPictureMs, Self.nowMs - taken < 2000 {
@@ -111,16 +118,20 @@ extension Station {
                     }
                     recorder?.note("setup", ["fix": setupFix?.rawValue ?? NSNull()])
                 }
-                try? await Task.sleep(for: .milliseconds(500))
+                // The first looks quickly: someone ready taps within two or three seconds.
+                try? await Task.sleep(for: .milliseconds(setup.sawEnough ? 500 : 150))
                 continue
             }
             if !cueReady, introPrompt == nil, !preparing {
                 cueReady = true
+                judgedMs = setup.headOut ? 0 : Self.nowMs
                 // Learned anew each time: carried from one session to the next, it called level shoulders raised.
                 acceptView(row)
                 // A headset hides the ear: such a lesson teaches nothing here and is not counted.
                 if currentActivity == .lesson, !wearsHeadset {
-                    steps = SeatSteps(seatLessons)
+                    // Told from the looks before the first word; else as in the last lesson.
+                    let standing = standsNow ?? (trustsRoom ? lessonSpeeds.last?.standing : nil)
+                    steps = SeatSteps(seatLessons.filter { ($0.standing == true) == (standing == true) })
                     seatTally = SeatSteps.Tally()
                 }
                 seatJudge = SeatJudge(camera: role, headLimit: steps == nil ? SeatJudge.clearlyAhead : SeatSteps.headLimit)
@@ -132,6 +143,7 @@ extension Station {
                 lastPictureMs = taken
                 if let look = row.body.flatMap({ SeatLook($0, camera: role) }) {
                     seenMs = taken
+                    judgedMs = Self.nowMs
                     let was = cue.now, view = look.view
                     // Under a headset nothing is learned: its band moves the ear.
                     cue.add(wearsHeadset ? SeatJudge(camera: role).off(look) : seatJudge?.add(look, ms: taken) ?? [:], ms: taken)
@@ -160,6 +172,12 @@ extension Station {
                     // Sitting back clears it at once; it comes on between tries.
                     if showsPostureCue, cue.now == nil || (was == nil && lessonRun == nil) { showLean() }
                 }
+            }
+            // Also when its picture has stopped coming.
+            let unseen = cueReady && showsPostureCue && canJudgeSeat && currentActivity == .lesson && Self.nowMs - judgedMs > Self.unseenAfterMs
+            if seatUnseen != unseen {
+                seatUnseen = unseen
+                recorder?.note("seatUnseen", ["unseen": unseen])
             }
             if seatNow != nil, Self.nowMs - seenMs > SeatCue.gapMs {
                 cue.lost()

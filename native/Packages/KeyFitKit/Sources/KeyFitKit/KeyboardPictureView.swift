@@ -132,10 +132,13 @@ public struct KeyboardPictureView: View {
         .overlay(alignment: .bottomTrailing) {
             if !screen.running, let result = screen.result {
                 VStack(alignment: .trailing, spacing: 4) {
+                    if let new = result.newLine { Text(verbatim: new) }
                     if let over = result.headOver {
                         Text("Head over shoulder \(Int((over * 100).rounded()))%" + (result.headOverBefore.map { ", was \(Int(($0 * 100).rounded()))%" } ?? ""))
                     }
+                    if result.postureUnseen == true { Text("Posture wasn't seen") }
                     if result.hidEar == true { Text("Hair was over your ear") }
+                    if let position = result.position { Text(verbatim: position) }
                     if let times = result.lookedDown { Text("Looked down \(times) time\(times == 1 ? "" : "s")") }
                 }
                 .font(.system(size: 16)).padding(6)
@@ -244,7 +247,7 @@ public struct InstructionView: View {
         // In the gap under the words, so it takes no room from them and nothing moves when it comes or goes.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .overlay(alignment: .topTrailing) {
-            if let leaning = screen.leaning { SeatFigure(fix: leaning ? screen.seat : nil, chair: screen.chair ?? 0) }
+            if screen.seatUnseen == true { SeatFigure.unseen(chair: screen.chair ?? 0) } else if let leaning = screen.leaning { SeatFigure(fix: leaning ? screen.seat : nil, chair: screen.chair ?? 0) }
         }
         .overlay(alignment: .bottom) {
             if let progress = screen.progress { ProgressLine(share: progress).offset(y: 6) }
@@ -259,6 +262,11 @@ public struct SeatFigure: View {
     let fix: SeatFix?
     /// How far the chair's back leans, in degrees. The person sits tall in front of it: matching an upright chair would mean leaning into theirs.
     var chair = 0.0
+
+    /// Faded, with an eye crossed out: grey alone is someone sitting well.
+    static func unseen(chair: Double) -> some View {
+        SeatFigure(fix: nil, chair: chair).opacity(0.3).overlay { Image(systemName: "eye.slash.fill").font(.system(size: 30, weight: .bold)).foregroundStyle(.secondary) }
+    }
 
     public init(fix: SeatFix?, chair: Double = 0) {
         self.fix = fix

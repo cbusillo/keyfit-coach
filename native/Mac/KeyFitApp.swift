@@ -47,6 +47,8 @@ struct StationView: View {
     @AppStorage("showsCameras") private var showsCameras = false
     @AppStorage("showsKeyboardSettings") private var showsKeyboardSettings = false
 
+    @State private var scrolled = ScrollPosition(edge: .top)
+
     var body: some View {
         ScrollView {
         VStack(alignment: .leading, spacing: 16) {
@@ -84,6 +86,10 @@ struct StationView: View {
         }
         .padding()
         }
+        // What to do is at the top: nothing starts out of sight, and the flicks do not scroll it away.
+        .scrollPosition($scrolled)
+        .scrollDisabled(station.flickRun != nil)
+        .onChange(of: station.screen.running) { if station.screen.running { scrolled.scrollTo(edge: .top) } }
         .toolbar {
             Button("Look for devices", systemImage: "arrow.clockwise") {
                 Task {

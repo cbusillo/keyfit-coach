@@ -18,7 +18,7 @@ struct LessonCourseTests {
 
     /// A whole set, each key right after `ms`; what was asked in each block, and how long each took.
     private func set(_ plan: Lessons.Plan, _ progress: [String: Lessons.Progress], ms: Double = 350) -> (trials: [Lessons.Trial], seconds: [String: Double]) {
-        var random = LessonsTests.Fixed(), run = Lessons.Run(items: plan.items, progress: progress, at: 0, today: "2", eraseKey: "<", light: .own, plan: plan, shiftKeys: ["shift"]), at = 0.0
+        var random = LessonsTests.Fixed(), run = Lessons.Run(items: plan.items, progress: progress, at: 0, today: "2", eraseKey: "<", plan: plan, shiftKeys: ["shift"]), at = 0.0
         run.next(at: at, using: &random)
         while let item = run.current {
             for i in item.keys.indices { at += ms; _ = run.press(item.keys[i], shift: item.capitals?.contains(i) ?? false, at: at) }
@@ -51,7 +51,9 @@ struct LessonCourseTests {
 
     @Test func eachStageGetsItsShare() {
         let bottom = set(Lessons.plan(stages, progress: rows), rows)
-        #expect(abs(bottom.seconds["new keys"]! - 120) < 5 && abs(bottom.seconds["sentences"]! - 60) < 15 && bottom.seconds["practice"]! > 60)
+        // New keys take what they need, two minutes at most, and the sentences get the rest of it.
+        let (new, sentences) = (bottom.seconds["new keys"]!, bottom.seconds["sentences"]!)
+        #expect(new > 20 && new < 125 && sentences > 45 && abs(new + sentences - 180) < 20 && bottom.seconds["practice"]! > 60)
         let shown = set(Lessons.plan(stages, progress: all), all)
         #expect(shown.seconds["new keys"] == nil && abs(shown.seconds["sentences"]! - 180) < 18 && shown.seconds["warm-up"]! < 35)
         var plan = Lessons.plan(stages, progress: all)
@@ -59,8 +61,8 @@ struct LessonCourseTests {
         #expect(abs(set(plan, all).seconds["sentences"]! - 270) < 18)
         // The same measured block at every stage, and no sentence twice.
         for trials in [bottom.trials, shown.trials] { #expect(trials.count { $0.block == "measure" } == Lessons.measuredItems) }
-        let sentences = shown.trials.filter { $0.block == "sentences" }.map(\.item)
-        #expect(Set(sentences).count == sentences.count && Lessons.sentenceAccuracy(shown.trials) == 1 && Lessons.wordsPerMinute(shown.trials) != nil)
+        let asked = shown.trials.filter { $0.block == "sentences" }.map(\.item)
+        #expect(Set(asked).count == asked.count && Lessons.sentenceAccuracy(shown.trials) == 1 && Lessons.wordsPerMinute(shown.trials) != nil)
     }
 
     @Test func aNewKeyIsShownTwiceBeforeItIsAsked() {
@@ -74,6 +76,28 @@ struct LessonCourseTests {
             let shown = Set(trials.prefix(i).filter { $0.item.hasPrefix("key ") }.map { $0.item.last! })
             #expect(Set(trial.item.dropFirst(5)).intersection("zxcv").isSubset(of: shown), "\(trial.item)")
         }
+    }
+
+    /// Breaks when a mark is drilled by itself, as 134 times in the lesson of December 28, or a key no word holds is asked on and on.
+    @Test func newKeysComeInWordsAndSeldomAlone() {
+        let letters = "zxcvbnm".map(String.init), marks = rows.merging(progress(letters)) { $1 }, last = marks.merging(progress([",", ".", "/"])) { $1 }
+        for (known, new) in [(marks, [",", ".", "/"]), (last, ["'", "Enter", "Tab", "Esc"])] {
+            let plan = Lessons.plan(stages, progress: known), all = set(plan, known).trials, trials = all.filter { $0.block == "new keys" }
+            #expect(plan.newKeys.map(\.prompt) == new)
+            for key in new { #expect((3 ... Lessons.aloneAtMost).contains(trials.count { $0.item == "key \(key)" }), "\(key)") }
+            #expect(trials.contains { $0.item.hasPrefix("word ") && !Set($0.item.dropFirst(5)).isDisjoint(with: new.joined()) })
+        }
+        let words = set(Lessons.plan(stages, progress: marks), marks).trials.filter { $0.block == "new keys" && $0.item.hasPrefix("word ") }.map(\.item)
+        #expect(words.count > 15 && [",", ".", "/"].allSatisfy { mark in words.contains { $0.contains(mark) } })
+    }
+
+    /// Breaks when letters brought in lately are dropped again until every key has been shown.
+    @Test func lettersOfTheLastLessonsStayInUse() {
+        let known = rows.merging(progress("zxcvbnm,./".map(String.init))) { $1 }, plan = Lessons.plan(stages, progress: known), trials = set(plan, known).trials
+        for block in ["sentences", "practice"] { #expect(trials.contains { $0.block == block && !Set($0.item.split(separator: " ", maxSplits: 1).last!).isDisjoint(with: "cvb") }, "\(block)") }
+        #expect(plan.sentences.allSatisfy { !$0.prompt.contains("'") })
+        // A word that is in two lists counts once.
+        #expect(Set(plan.items.map(\.id)).count == plan.items.count)
     }
 
     @Test func aCapitalTakesShift() throws {

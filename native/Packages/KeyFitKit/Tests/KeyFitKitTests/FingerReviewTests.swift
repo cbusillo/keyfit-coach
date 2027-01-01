@@ -111,6 +111,14 @@ struct FingerReviewTests {
         #expect(FingerReview.flattened(Array(right.prefix(2)), spots: spots) == nil)
     }
 
+    /// Breaks when someone is told the finger where only the way was wrong, or the way where it was the finger.
+    @Test func theCueNamesWhatWentWrong() {
+        func review(_ slips: [FingerReview.Slip]) -> FingerReview.Result { var one = FingerReview.Result(presses: 10, clear: 10, others: []); one.slips = slips; return one }
+        let reviews = [review([.init(key: "V", seen: "left index", meant: "left index", times: 5, hit: "B"), .init(key: "C", seen: "left index", meant: "left middle", times: 3, hit: "V")]),
+                       review([.init(key: "V", seen: "left index", meant: "left index", times: 3, hit: "B"), .init(key: "X", seen: "left index", meant: "left ring", times: 1, hit: "V")])]
+        #expect(FingerReview.cues(for: ["c", "v", "x", "p"], from: reviews) == ["C with the middle finger", "V straight down"])
+    }
+
     /// Breaks when a finger used now and then counts as a habit, or a real one across two tests does not.
     @Test func onlyAFingerUsedMostlyIsAHabit() {
         func result(_ key: String, _ times: Int, _ of: Int) -> FingerReview.Result {
